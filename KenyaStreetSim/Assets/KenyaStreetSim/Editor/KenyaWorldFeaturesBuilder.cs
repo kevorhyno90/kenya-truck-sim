@@ -88,10 +88,10 @@ namespace KenyaStreetSim.Editor
             // Real geographic offsets beside Nairobi, Kisumu, Eldoret & Mombasa — all verified clear of highways!
             (string code, string label, Vector2 xz, float yawDeg, float orbitRx, float orbitRz, float phase)[] airports =
             {
-                ("JKIA_Nairobi",    "JKIA — NAIROBI INTL AIRPORT",    new Vector2(  135f,  -45f),  28f, 185f, 125f, 0.2f),
-                ("KIS_Kisumu",      "KISUMU INTL AIRPORT",            new Vector2(-1615f,  915f), -35f, 175f, 115f, 1.8f),
-                ("EDL_Eldoret",     "ELDORET INTL AIRPORT",           new Vector2(-1075f, 1085f),  48f, 175f, 115f, 3.4f),
-                ("MBA_Mombasa",     "MOI INTL AIRPORT — MOMBASA",     new Vector2(  840f, -455f),  62f, 180f, 120f, 5.0f),
+                ("JKIA_Nairobi",    "JKIA — NAIROBI INTL AIRPORT",    KenyaNetworkData.ScaleXZ(  135f,  -45f),  28f, 225f, 155f, 0.2f),
+                ("KIS_Kisumu",      "KISUMU INTL AIRPORT",            KenyaNetworkData.ScaleXZ(-1615f,  915f), -35f, 215f, 145f, 1.8f),
+                ("EDL_Eldoret",     "ELDORET INTL AIRPORT",           KenyaNetworkData.ScaleXZ(-1075f, 1085f),  48f, 215f, 145f, 3.4f),
+                ("MBA_Mombasa",     "MOI INTL AIRPORT — MOMBASA",     KenyaNetworkData.ScaleXZ(  840f, -455f),  62f, 220f, 150f, 5.0f),
             };
 
             for (int i = 0; i < airports.Length; i++)
@@ -918,6 +918,17 @@ namespace KenyaStreetSim.Editor
             rockRoot.SetParent(parent, false);
             var rng = new System.Random(254888);
 
+            // Never spawn volcanic boulders inside any Highway Hotel, Bus Station, School or Petrol Station!
+            var clearZones = new List<Vector2>(96);
+            foreach (var m in Object.FindObjectsByType<KenyaMealStopZone>(FindObjectsInactive.Include))
+                clearZones.Add(new Vector2(m.transform.position.x, m.transform.position.z));
+            foreach (var b in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
+                clearZones.Add(new Vector2(b.transform.position.x, b.transform.position.z));
+            foreach (var s in Object.FindObjectsByType<KenyaSchoolCrossingZone>(FindObjectsInactive.Include))
+                clearZones.Add(new Vector2(s.transform.position.x, s.transform.position.z));
+            foreach (var f in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
+                clearZones.Add(new Vector2(f.transform.position.x, f.transform.position.z));
+
             // Dramatic Kenyan escarpment rocky walls: Mai Mahiu (H7), Salgaa-Total (H12), Timboroa (H13), Tsavo Red Kopjes (H14), Kisii Hills (H4)
             int[] rockyHighways = { 7, 12, 13, 14, 4 };
             for (int r = 0; r < rockyHighways.Length; r++)
@@ -944,6 +955,8 @@ namespace KenyaStreetSim.Editor
                     bool nearTown = false;
                     for (int h = 0; h < KenyaNetworkData.Hubs.Length; h++)
                         if (Vector2.Distance(rpXZ, KenyaNetworkData.Hubs[h].xz) < 58f) { nearTown = true; break; }
+                    for (int cz = 0; !nearTown && cz < clearZones.Count; cz++)
+                        if (Vector2.Distance(rpXZ, clearZones[cz]) < 46f) { nearTown = true; break; }
                     if (nearTown) continue;
 
                     rp.y = KenyaNetworkData.GetElevationAt(rp.x, rp.z) - 0.35f;

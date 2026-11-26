@@ -71,10 +71,17 @@ namespace KenyaStreetSim
             }
         }
 
+        public void RestoreFullRestAndComfort()
+        {
+            DriverRest01 = 1.0f;
+            PassengerComfort01 = 1.0f;
+        }
+
         private void Update()
         {
             var loop = StreetGameLoop.Instance;
-            bool playing = loop != null && loop.State == StreetGameLoop.RunState.Running && loop.ActiveVehicle != null;
+            bool garageOpen = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
+            bool playing = loop != null && loop.State == StreetGameLoop.RunState.Running && loop.ActiveVehicle != null && !garageOpen;
             if (advisorCard != null)
             {
                 advisorCard.SetActive(playing && IsAdvisorVisible);

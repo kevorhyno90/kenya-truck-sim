@@ -111,26 +111,26 @@ def make_mat(name, base_col=(0.7, 0.7, 0.7), metallic=0.0, roughness=0.55,
 
 def init_materials():
     m = {}
-    # Kenyan architectural plasters with real CC0 plaster texture!
-    m["plaster_cream"]      = make_mat("KW_PlasterCream",      (0.86, 0.80, 0.68), roughness=0.78, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(2.4, 2.4), tint_mix=0.72)
-    m["plaster_ochre"]      = make_mat("KW_PlasterOchre",      (0.82, 0.64, 0.42), roughness=0.76, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(2.6, 2.6), tint_mix=0.78)
-    m["plaster_terracotta"] = make_mat("KW_PlasterTerracotta", (0.72, 0.41, 0.30), roughness=0.78, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(2.6, 2.6), tint_mix=0.80)
-    m["plaster_sage"]       = make_mat("KW_PlasterSage",       (0.68, 0.74, 0.66), roughness=0.76, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(2.2, 2.2), tint_mix=0.74)
-    m["concrete"]           = make_mat("KW_Concrete",          (0.60, 0.59, 0.56), roughness=0.82, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(2.0, 2.0), tint_mix=0.60)
-    m["concrete_dark"]      = make_mat("KW_ConcreteDark",      (0.32, 0.32, 0.33), roughness=0.86, tex_file="CC0_Cabro_Albedo.jpg",   uv_scale=(2.5, 2.5), tint_mix=0.55)
-    m["cabro_pad"]          = make_mat("KW_CabroPad",          (0.66, 0.63, 0.58), roughness=0.78, tex_file="CC0_Cabro_Albedo.jpg",   uv_scale=(4.0, 5.0), tint_mix=0.45)
-    m["stone_masonry"]      = make_mat("KW_StoneMasonry",      (0.58, 0.54, 0.47), roughness=0.85, tex_file="CC0_Cabro_Albedo.jpg",   uv_scale=(3.0, 2.0), tint_mix=0.55)
+    # Kenyan architectural plasters with clean non-streaked sunlit architectural finish!
+    m["plaster_cream"]      = make_mat("KW_PlasterCream",      (0.92, 0.87, 0.77), roughness=0.72, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(0.85, 0.85), tint_mix=0.72)
+    m["plaster_ochre"]      = make_mat("KW_PlasterOchre",      (0.88, 0.72, 0.48), roughness=0.72, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(0.85, 0.85), tint_mix=0.78)
+    m["plaster_terracotta"] = make_mat("KW_PlasterTerracotta", (0.78, 0.46, 0.34), roughness=0.74, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(0.85, 0.85), tint_mix=0.80)
+    m["plaster_sage"]       = make_mat("KW_PlasterSage",       (0.75, 0.82, 0.73), roughness=0.72, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(0.85, 0.85), tint_mix=0.74)
+    m["concrete"]           = make_mat("KW_Concrete",          (0.72, 0.71, 0.68), roughness=0.78, tex_file="CC0_Plaster_Albedo.jpg", uv_scale=(0.90, 0.90), tint_mix=0.60)
+    m["concrete_dark"]      = make_mat("KW_ConcreteDark",      (0.38, 0.38, 0.40), roughness=0.82, tex_file="CC0_Cabro_Albedo.jpg",   uv_scale=(1.4, 1.4), tint_mix=0.55)
+    m["cabro_pad"]          = make_mat("KW_CabroPad",          (0.68, 0.65, 0.60), roughness=0.76, tex_file="CC0_Cabro_Albedo.jpg",   uv_scale=(2.6, 3.2), tint_mix=0.45)
+    m["stone_masonry"]      = make_mat("KW_StoneMasonry",      (0.62, 0.58, 0.52), roughness=0.82, tex_file="CC0_Cabro_Albedo.jpg",   uv_scale=(1.8, 1.4), tint_mix=0.55)
 
     # Corrugated Mabati roofs & awnings
-    m["mabati_red"]         = make_mat("KW_MabatiRed",         (0.56, 0.16, 0.12), metallic=0.35, roughness=0.48, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(4.0, 2.5), tint_mix=0.85)
-    m["mabati_blue"]        = make_mat("KW_MabatiBlue",        (0.12, 0.30, 0.56), metallic=0.35, roughness=0.46, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(4.0, 2.5), tint_mix=0.85)
-    m["mabati_galv"]        = make_mat("KW_MabatiGalv",        (0.62, 0.65, 0.68), metallic=0.68, roughness=0.38, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(4.0, 2.0), tint_mix=0.55)
-    m["shutter_steel"]      = make_mat("KW_ShutterSteel",      (0.42, 0.46, 0.50), metallic=0.55, roughness=0.46, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(2.0, 3.0), tint_mix=0.65)
+    m["mabati_red"]         = make_mat("KW_MabatiRed",         (0.62, 0.17, 0.13), metallic=0.38, roughness=0.44, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(3.2, 2.0), tint_mix=0.85)
+    m["mabati_blue"]        = make_mat("KW_MabatiBlue",        (0.14, 0.34, 0.64), metallic=0.38, roughness=0.42, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(3.2, 2.0), tint_mix=0.85)
+    m["mabati_galv"]        = make_mat("KW_MabatiGalv",        (0.68, 0.71, 0.75), metallic=0.72, roughness=0.36, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(3.2, 2.0), tint_mix=0.55)
+    m["shutter_steel"]      = make_mat("KW_ShutterSteel",      (0.46, 0.51, 0.56), metallic=0.58, roughness=0.42, tex_file="CC0_Mabati_Albedo.jpg", uv_scale=(1.6, 2.4), tint_mix=0.65)
 
-    # Glass, frames, metals, wood, plastics
-    m["glass_tint"]         = make_mat("KW_GlassTint",         (0.10, 0.18, 0.26), metallic=0.22, roughness=0.08, coat=1.0)
-    m["glass_shop"]         = make_mat("KW_GlassShopWarm",     (0.18, 0.25, 0.30), metallic=0.18, roughness=0.10, emission=(0.95, 0.80, 0.52), emission_strength=0.22, coat=1.0)
-    m["alu_frame"]          = make_mat("KW_AluFrame",          (0.20, 0.22, 0.25), metallic=0.72, roughness=0.35)
+    # Glossy Sky-Reflecting Architectural Glass, Bright Aluminum Frames, Metals, Wood
+    m["glass_tint"]         = make_mat("KW_GlassTint",         (0.09, 0.22, 0.34), metallic=0.42, roughness=0.04, coat=1.0)
+    m["glass_shop"]         = make_mat("KW_GlassShopWarm",     (0.16, 0.28, 0.36), metallic=0.32, roughness=0.05, emission=(0.98, 0.84, 0.56), emission_strength=0.42, coat=1.0)
+    m["alu_frame"]          = make_mat("KW_AluFrame",          (0.76, 0.79, 0.83), metallic=0.78, roughness=0.28)
     m["galv_steel"]         = make_mat("KW_GalvSteel",         (0.68, 0.71, 0.74), metallic=0.82, roughness=0.32)
     m["dark_steel"]         = make_mat("KW_DarkSteel",         (0.16, 0.18, 0.20), metallic=0.75, roughness=0.42)
     m["gold_brass"]         = make_mat("KW_GoldBrass",         (0.85, 0.64, 0.18), metallic=0.86, roughness=0.26)

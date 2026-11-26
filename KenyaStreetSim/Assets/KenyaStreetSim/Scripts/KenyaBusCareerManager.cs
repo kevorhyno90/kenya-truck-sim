@@ -55,39 +55,21 @@ namespace KenyaStreetSim
         {
             new FleetOffer
             {
-                id = "matatu",
-                title = "14-Seater Matatu (Migori Shuttle)",
-                subtitle = "Ch 1 Starter • Nimble town feeder • 30% owner hesabu until you buy your own!",
+                id = "scania",
+                title = "Scania MF 1200 Executive Coach (KDK 057M)",
+                subtitle = "Long-Distance Flagship Coach • 51 Seats • Nairobi–Mombasa–Kisumu–Migori!",
                 priceKes = 0,
-                matchKeyword = "Matatu",
+                matchKeyword = "Scania",
                 requiredChapter = 1
             },
             new FleetOffer
             {
-                id = "lorry",
-                title = "Savanna Parcel Lorry / Shuttle",
-                subtitle = "Ch 2 Owner-Operator • Keep 100% fares & parcels • Unlock SACCO!",
-                priceKes = 9500,
-                matchKeyword = "Parcel",
+                id = "man",
+                title = "MAN Lion's Coach Express (KDM 700N)",
+                subtitle = "German Long-Distance Coach • High Torque & VIP Comfort • All 46 Kenyan Towns!",
+                priceKes = 12000,
+                matchKeyword = "MAN",
                 requiredChapter = 1
-            },
-            new FleetOffer
-            {
-                id = "coach",
-                title = "51-Seater Savanna Express Coach",
-                subtitle = "Ch 3 Inter-City Flagship • High passenger capacity • Nairobi–Kisumu–Eldoret–Malaba!",
-                priceKes = 24000,
-                matchKeyword = "Coach",
-                requiredChapter = 2
-            },
-            new FleetOffer
-            {
-                id = "police",
-                title = "Highway Escort Land Cruiser 79",
-                subtitle = "Special VIP Escort & Road Patrol Utility • 4x4 Rift Valley & Tsavo!",
-                priceKes = 38000,
-                matchKeyword = "Police",
-                requiredChapter = 2
             }
         };
 
@@ -147,12 +129,12 @@ namespace KenyaStreetSim
         public float BusCondition { get; private set; } = 1.0f; // 1.0 = 100% healthy tires/brakes
         public float ReputationStars { get; private set; } = 3.2f;
         public int StagesCompletedCareer { get; private set; }
-        public bool[] OwnedOffers { get; private set; } = new bool[4];
+        public bool[] OwnedOffers { get; private set; } = new bool[2];
         public bool[] HiredDrivers { get; private set; } = new bool[4];
 
         public bool IsOfficeOpen => officeRoot != null && officeRoot.activeSelf;
         public string SaccoName => SaccoPresets[Mathf.Clamp(SaccoNameIndex, 0, SaccoPresets.Length - 1)];
-        public bool IsOwnerOperator => OwnedOffers != null && (OwnedOffers[1] || OwnedOffers[2]);
+        public bool IsOwnerOperator => OwnedOffers != null && OwnedOffers.Length > 1 && OwnedOffers[1];
 
         public int ActiveContractIndex { get; private set; } = -1;
         public string ActiveRivalName { get; private set; } = "EASY RIFT EXPRESS";
@@ -374,24 +356,20 @@ namespace KenyaStreetSim
             if (loop == null) return;
 
             CloseOffice();
-            // Switch to Matatu if present in fleet for authentic Chapter 1 Migori hustle!
-            int matatuIdx = FindFleetIndexByKeyword("Matatu");
-            if (matatuIdx >= 0)
+            // Select Scania MF 1200 long-distance coach & Migori -> Narok -> Nairobi -> Mombasa 4:30 PM Expedition!
+            int scaniaIdx = FindFleetIndexByKeyword("Scania");
+            if (scaniaIdx >= 0)
             {
-                loop.SelectVehicleIndex(matatuIdx);
+                loop.SelectVehicleIndex(scaniaIdx);
             }
-
-            // Select Migori–Kisii–Nairobi corridor (route index 0) or jump straight to Migori Hub (#13)!
+            loop.SelectRoute(1); // Migori -> Narok Hotel -> Nairobi -> Mombasa (4:30 PM departure!)
             if (loop.State == StreetGameLoop.RunState.Ready)
             {
                 loop.StartRun();
             }
-            loop.TeleportToTownHub(13); // Migori / Sirare Border Hub!
-            // Set next GPS target north along A1 -> Awendo (#12)!
-            loop.SetActiveStageByIndex(12);
             loop.hud?.ShowMilestoneBanner(
-                "CH 1: THE MIGORI HUSTLE",
-                "Uncle Ochieng: 'Pick passengers in Awendo, Rongo & Kisii — pay hesabu & save for your own coach!'");
+                "MIGORI – MOMBASA 4:30 PM EXPRESS!",
+                "Depart Migori Bus Station at 16:30! Stop at Narok Highway Hotel for passengers to eat, then drive through the night to Mombasa!");
         }
 
         private void HandleStageBoarded(BusStageZone stage)
@@ -461,7 +439,7 @@ namespace KenyaStreetSim
                     "CHAPTER 2 UNLOCKED: YOUR OWN SACCO!",
                     "You broke free from daily hesabu! Press [B] to name your SACCO, hire a Makanga & expand to Nairobi!");
             }
-            else if (StoryChapter == 2 && (OwnedOffers[2] || (HasConductor && LifetimeEarnedKes >= 24000)))
+            else if (StoryChapter == 2 && ((OwnedOffers.Length > 1 && OwnedOffers[1]) || (HasConductor && LifetimeEarnedKes >= 24000)))
             {
                 StoryChapter = 3;
                 BankKes += 5000;

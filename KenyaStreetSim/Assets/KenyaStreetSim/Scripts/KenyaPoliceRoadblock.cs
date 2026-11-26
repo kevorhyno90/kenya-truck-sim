@@ -4,21 +4,30 @@ namespace KenyaStreetSim
 {
     /// <summary>
     /// Authentic Kenyan Police Highway Roadblock Inspection System:
-    /// - Movable Red/White boom barrier + STOP POLICE CHECK sign + traffic cones + parked KCP patrol vehicle
-    /// - 2 Uniformed Kenyan Police Officers (Royal Navy uniform + bright reflective lime-green vest)
-    /// - When the player approaches and slows down (< 14 km/h), Officer #1 LITERALLY WALKS ALL THE WAY
-    ///   AROUND THE PLAYER'S VEHICLE (front -> right -> rear -> left inspection), returns to post,
-    ///   waves the driver through, and raises the boom barrier ("POLICE CHECK CLEARED - SAFARI NJEMA!")!
+    /// - Movable Red/White boom barrier + STOP POLICE CHECK sign + traffic cones + sculpted KCP patrol pickup
+    /// - 2 Real 49-bone Rigged Uniformed Kenyan Police Officers (Royal Navy uniform + neon-lime traffic vest + peaked cap!)
+    /// - Automatically relaxes rigged T-pose into natural guard stance, walks ALL THE WAY AROUND the player's bus
+    ///   with smooth skeletal leg/arm stride, waves driver through, and raises the boom barrier!
     /// </summary>
     public class KenyaPoliceRoadblock : MonoBehaviour
     {
         public string checkpointName = "KENYA POLICE HIGHWAY CHECK";
         public Transform boomBarrierPivot;
         public Transform inspectorOfficer;
+        public bool officerUsesSkeletalRig;
+        public Transform officerLeftArm;
         public Transform officerRightArm;
+        public Transform officerRightForeArm;
         public Transform officerLeftLeg;
+        public Transform officerLeftShin;
         public Transform officerRightLeg;
+        public Transform officerRightShin;
         public Renderer beaconLightRenderer;
+
+        // Guard officer #2 static arm relaxation
+        public Transform guardLeftArm;
+        public Transform guardRightArm;
+        public Transform guardRoot;
 
         private enum CheckState { IdleWaiting, PromptSlowDown, InspectingWalkAround, ClearedWaveThrough }
         private CheckState state = CheckState.IdleWaiting;
@@ -34,6 +43,10 @@ namespace KenyaStreetSim
         private MaterialPropertyBlock mpb;
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
+        private Quaternion restArmL, restArmR, restForeR, restLegL, restShinL, restLegR, restShinR;
+        private Quaternion restGuardArmL, restGuardArmR;
+        private bool cachedRest;
+
         private void Awake()
         {
             mpb = new MaterialPropertyBlock();
@@ -42,11 +55,52 @@ namespace KenyaStreetSim
                 officerHomePos = inspectorOfficer.position;
                 officerHomeRot = inspectorOfficer.rotation;
             }
+            CacheRestPose();
+        }
+
+        private void Start()
+        {
+            CacheRestPose();
+            RelaxOfficerIdlePose();
+            RelaxGuardPose();
+        }
+
+        private void CacheRestPose()
+        {
+            if (cachedRest) return;
+            cachedRest = true;
+            if (officerLeftArm != null) restArmL = officerLeftArm.localRotation;
+            if (officerRightArm != null) restArmR = officerRightArm.localRotation;
+            if (officerRightForeArm != null) restForeR = officerRightForeArm.localRotation;
+            if (officerLeftLeg != null) restLegL = officerLeftLeg.localRotation;
+            if (officerLeftShin != null) restShinL = officerLeftShin.localRotation;
+            if (officerRightLeg != null) restLegR = officerRightLeg.localRotation;
+            if (officerRightShin != null) restShinR = officerRightShin.localRotation;
+            if (guardLeftArm != null) restGuardArmL = guardLeftArm.localRotation;
+            if (guardRightArm != null) restGuardArmR = guardRightArm.localRotation;
+        }
+
+        private void RelaxGuardPose()
+        {
+            if (!officerUsesSkeletalRig || guardRoot == null) return;
+            ApplyWorldDelta(guardRoot, guardLeftArm, restGuardArmL, 83f, -4f, 0f);
+            ApplyWorldDelta(guardRoot, guardRightArm, restGuardArmR, -83f, -4f, 0f);
+        }
+
+        private void RelaxOfficerIdlePose()
+        {
+            if (!officerUsesSkeletalRig || inspectorOfficer == null) return;
+            ApplyWorldDelta(inspectorOfficer, officerLeftArm, restArmL, 83f, -4f, 0f);
+            ApplyWorldDelta(inspectorOfficer, officerRightArm, restArmR, -83f, -4f, 0f);
+            ApplyWorldDelta(inspectorOfficer, officerRightForeArm, restForeR, 0f, -12f, 0f);
+            ApplyWorldDelta(inspectorOfficer, officerLeftLeg, restLegL, 0f, 0f, 0f);
+            ApplyWorldDelta(inspectorOfficer, officerLeftShin, restShinL, 0f, 0f, 0f);
+            ApplyWorldDelta(inspectorOfficer, officerRightLeg, restLegR, 0f, 0f, 0f);
+            ApplyWorldDelta(inspectorOfficer, officerRightShin, restShinR, 0f, 0f, 0f);
         }
 
         private void Update()
         {
-            // Gently pulse roadblock amber/blue warning beacon
             if (beaconLightRenderer != null && mpb != null)
             {
                 bool pulse = Mathf.Sin(Time.time * 7f) > 0f;
@@ -58,17 +112,13 @@ namespace KenyaStreetSim
             if (cooldownTimer > 0f)
             {
                 cooldownTimer -= Time.deltaTime;
-                if (cooldownTimer <= 0f)
-                {
-                    state = CheckState.IdleWaiting;
-                }
+                if (cooldownTimer <= 0f) state = CheckState.IdleWaiting;
             }
 
             var loop = StreetGameLoop.Instance;
             var veh = (loop != null && loop.State == StreetGameLoop.RunState.Running) ? loop.ActiveVehicle : null;
             float dist = veh != null ? Vector3.Distance(transform.position, veh.transform.position) : 999f;
 
-            // Smoothly raise/lower boom barrier (0° = closed horizontal across left lane, -76° = raised open!)
             float targetBarrier = (state == CheckState.ClearedWaveThrough) ? -76f : 0f;
             barrierAngle = Mathf.MoveTowards(barrierAngle, targetBarrier, Time.deltaTime * 68f);
             if (boomBarrierPivot != null)
@@ -81,9 +131,9 @@ namespace KenyaStreetSim
             switch (state)
             {
                 case CheckState.IdleWaiting:
+                    RelaxOfficerIdlePose();
                     if (dist < 28f)
                     {
-                        // Fellow Kenya Police Unit (KCP 380D): Salute immediately & raise boom barrier!
                         if (veh.jobRole == KenyaStreetVehicle.VehicleJobRole.PolicePatrol)
                         {
                             state = CheckState.ClearedWaveThrough;
@@ -100,16 +150,9 @@ namespace KenyaStreetSim
                     break;
 
                 case CheckState.PromptSlowDown:
-                    // Wave hand to signal slow down
                     AnimateOfficerWave(1.0f);
-                    if (dist > 45f)
-                    {
-                        state = CheckState.IdleWaiting;
-                    }
-                    else if (dist < 17f && veh.SpeedKmh < 14f)
-                    {
-                        BeginWalkAroundInspection(veh);
-                    }
+                    if (dist > 45f) state = CheckState.IdleWaiting;
+                    else if (dist < 17f && veh.SpeedKmh < 14f) BeginWalkAroundInspection(veh);
                     break;
 
                 case CheckState.InspectingWalkAround:
@@ -118,7 +161,7 @@ namespace KenyaStreetSim
 
                 case CheckState.ClearedWaveThrough:
                     waveTimer += Time.deltaTime;
-                    AnimateOfficerWave(2.2f);
+                    AnimateOfficerWave(2.0f);
                     if (dist > 34f || waveTimer > 12f)
                     {
                         cooldownTimer = 18f;
@@ -133,7 +176,6 @@ namespace KenyaStreetSim
             state = CheckState.InspectingWalkAround;
             currentWp = 0;
 
-            // Compute 6 smooth waypoints completely circling the player's actual vehicle!
             Transform vt = veh.transform;
             float halfW = veh.isCoach ? 2.15f : 1.75f;
             float halfL = veh.isCoach ? 6.6f : (veh.plateNumber == "KCP 380D" ? 3.2f : 4.8f);
@@ -146,7 +188,7 @@ namespace KenyaStreetSim
             Vector3 pDriverDoor = vt.position + vt.forward * (halfL * 0.4f) + vt.right * (halfW + 0.2f); pDriverDoor.y = y;
 
             walkWaypoints = new[] { pFrontLeft, pFrontRight, pRearRight, pRearLeft, pDriverDoor, officerHomePos };
-            StreetGameLoop.Instance?.hud?.ShowToast("OFFICER INSPECTING VEHICLE — PLEASE HOLD A MOMENT...");
+            StreetGameLoop.Instance?.hud?.ShowToast("KENYA POLICE INSPECTING VEHICLE — PLEASE HOLD A MOMENT...");
         }
 
         private void UpdateWalkAround(KenyaStreetVehicle veh)
@@ -157,7 +199,6 @@ namespace KenyaStreetSim
                 return;
             }
 
-            // If player drives away mid-check, gently open anyway without freezing
             if (Vector3.Distance(transform.position, veh.transform.position) > 32f)
             {
                 inspectorOfficer.SetPositionAndRotation(officerHomePos, officerHomeRot);
@@ -168,8 +209,7 @@ namespace KenyaStreetSim
             Vector3 target = walkWaypoints[currentWp];
             Vector3 to = target - inspectorOfficer.position;
             to.y = 0f;
-            float d = to.magnitude;
-            if (d < 0.45f)
+            if (to.magnitude < 0.45f)
             {
                 currentWp++;
                 if (currentWp >= walkWaypoints.Length)
@@ -180,24 +220,38 @@ namespace KenyaStreetSim
                 return;
             }
 
-            float speed = 3.2f; // Brisk realistic officer walk-around (~5 seconds total circle!)
+            float speed = 3.1f;
             inspectorOfficer.position += to.normalized * (speed * Time.deltaTime);
             Quaternion look = Quaternion.LookRotation(to.normalized, Vector3.up);
             inspectorOfficer.rotation = Quaternion.Slerp(inspectorOfficer.rotation, look, Time.deltaTime * 8f);
 
-            walkCycle += Time.deltaTime * 9.5f;
-            float legSwing = Mathf.Sin(walkCycle) * 28f;
-            if (officerLeftLeg != null) officerLeftLeg.localRotation = Quaternion.Euler(legSwing, 0f, 0f);
-            if (officerRightLeg != null) officerRightLeg.localRotation = Quaternion.Euler(-legSwing, 0f, 0f);
-            if (officerRightArm != null) officerRightArm.localRotation = Quaternion.Euler(-legSwing * 0.6f, 0f, 0f);
+            walkCycle += Time.deltaTime * 9.0f;
+            float s = Mathf.Sin(walkCycle);
+            float legSwing = s * 28f;
+
+            if (officerUsesSkeletalRig)
+            {
+                ApplyWorldDelta(inspectorOfficer, officerLeftArm, restArmL, 74f, -legSwing * 0.65f, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerRightArm, restArmR, -74f, legSwing * 0.65f, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerRightForeArm, restForeR, 0f, -16f, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerLeftLeg, restLegL, 0f, legSwing, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerRightLeg, restLegR, 0f, -legSwing, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerLeftShin, restShinL, 0f, Mathf.Max(0f, -s) * 30f, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerRightShin, restShinR, 0f, Mathf.Max(0f, s) * 30f, 0f);
+            }
+            else
+            {
+                if (officerLeftLeg != null) officerLeftLeg.localRotation = Quaternion.Euler(legSwing, 0f, 0f);
+                if (officerRightLeg != null) officerRightLeg.localRotation = Quaternion.Euler(-legSwing, 0f, 0f);
+                if (officerRightArm != null) officerRightArm.localRotation = Quaternion.Euler(-legSwing * 0.6f, 0f, 0f);
+            }
         }
 
         private void FinishInspection()
         {
             state = CheckState.ClearedWaveThrough;
             waveTimer = 0f;
-            if (officerLeftLeg != null) officerLeftLeg.localRotation = Quaternion.identity;
-            if (officerRightLeg != null) officerRightLeg.localRotation = Quaternion.identity;
+            RelaxOfficerIdlePose();
             KenyaStreetAudio.Instance?.PlayPickupBlip();
             StreetGameLoop.Instance?.hud?.ShowToast("ALL CLEAR — SAFARI NJEMA! BARRIER RAISED, PROCEED");
         }
@@ -206,7 +260,25 @@ namespace KenyaStreetSim
         {
             if (officerRightArm == null) return;
             float wave = Mathf.Sin(Time.time * 6.5f * speed) * 22f;
-            officerRightArm.localRotation = Quaternion.Euler(-135f + wave, 0f, 18f);
+            if (officerUsesSkeletalRig && inspectorOfficer != null)
+            {
+                ApplyWorldDelta(inspectorOfficer, officerLeftArm, restArmL, 76f, -4f, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerRightArm, restArmR, 40f + wave, -16f, 0f);
+                ApplyWorldDelta(inspectorOfficer, officerRightForeArm, restForeR, 0f, -34f, 0f);
+            }
+            else
+            {
+                officerRightArm.localRotation = Quaternion.Euler(-135f + wave, 0f, 18f);
+            }
+        }
+
+        private static void ApplyWorldDelta(Transform root, Transform bone, Quaternion restLocal, float rollZ, float pitchX, float yawY)
+        {
+            if (root == null || bone == null || bone.parent == null) return;
+            Quaternion charDelta = Quaternion.Euler(pitchX, yawY, rollZ);
+            Quaternion worldDelta = root.rotation * charDelta * Quaternion.Inverse(root.rotation);
+            Quaternion parentWorld = bone.parent.rotation;
+            bone.localRotation = Quaternion.Inverse(parentWorld) * worldDelta * parentWorld * restLocal;
         }
     }
 }

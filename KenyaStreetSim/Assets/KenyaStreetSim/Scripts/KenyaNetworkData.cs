@@ -73,9 +73,81 @@ namespace KenyaStreetSim
             public float innerRadius;
         }
 
-        // Expanded ETS2-scale National Kenya Bounds (Sori W -> Malindi E, Migori S -> Kitale/Malaba N)
-        public static readonly Vector2 WorldMinXZ = new Vector2(-2140f, -540f);
-        public static readonly Vector2 WorldMaxXZ = new Vector2(1420f, 1680f);
+        // Massive BUSSID-Scale National Republic of Kenya Multiplier (3.0x):
+        // Turns Kenya into an ~11.0 km x 6.7 km playable country (~4.1 km Nairobi->Mombasa through 8 towns,
+        // ~10.2 km Migori->Narok->Nairobi->Mombasa epic evening-to-morning expedition!)
+        public const float MapScale = 3.0f;
+        public static Vector2 ScaleXZ(Vector2 baseXZ) => baseXZ * MapScale;
+        public static Vector2 ScaleXZ(float x, float z) => new Vector2(x * MapScale, z * MapScale);
+
+        // Scaled National Kenya Bounds (Sori W -> Malindi E, Migori S -> Kitale/Malaba N)
+        public static Vector2 WorldMinXZ = new Vector2(-2140f, -540f);
+        public static Vector2 WorldMaxXZ = new Vector2(1420f, 1680f);
+
+        static KenyaNetworkData()
+        {
+            ApplyNationalMapScale();
+        }
+
+        private static void ApplyNationalMapScale()
+        {
+            if (Mathf.Approximately(MapScale, 1f)) return;
+
+            // Snapshot original unscaled roundabout centers so highway junctions stay EXACTLY flush on roundabout rings!
+            var baseRbtCenters = new Vector2[Roundabouts.Length];
+            for (int r = 0; r < Roundabouts.Length; r++)
+            {
+                baseRbtCenters[r] = Roundabouts[r].center;
+                Roundabouts[r].center *= MapScale;
+            }
+
+            WorldMinXZ *= MapScale;
+            WorldMaxXZ *= MapScale;
+
+            for (int h = 0; h < Hubs.Length; h++)
+            {
+                Hubs[h].xz *= MapScale;
+            }
+
+            for (int p = 0; p < Plateaus.Length; p++)
+            {
+                Plateaus[p].x *= MapScale;
+                Plateaus[p].z *= MapScale;
+                Plateaus[p].radius *= MapScale;
+            }
+
+            for (int hi = 0; hi < Highways.Length; hi++)
+            {
+                var cps = Highways[hi].controlPoints;
+                if (cps == null) continue;
+                for (int c = 0; c < cps.Length; c++)
+                {
+                    Vector2 basePt = cps[c];
+                    int nearRbt = -1;
+                    float bestD = float.MaxValue;
+                    for (int r = 0; r < baseRbtCenters.Length; r++)
+                    {
+                        float d = Vector2.Distance(basePt, baseRbtCenters[r]);
+                        if (d <= Roundabouts[r].outerRadius + 14f && d < bestD)
+                        {
+                            bestD = d;
+                            nearRbt = r;
+                        }
+                    }
+
+                    if (nearRbt >= 0)
+                    {
+                        // Preserve exact 1:1 physical meter offset onto roundabout apron so ZERO gaps ever appear!
+                        Vector2 radialOffset = basePt - baseRbtCenters[nearRbt];
+                        cps[c] = Roundabouts[nearRbt].center + radialOffset;
+                    }
+                    else
+                    {
+                        cps[c] = basePt * MapScale;
+                    }
+                }
+            }
+        }
 
         public static readonly RoundaboutDef[] Roundabouts =
         {
@@ -144,12 +216,17 @@ namespace KenyaStreetSim
             new TownHub { index = 34, name = "Kericho Town",      corridorTag = "B1 Emerald Tea Plantation Capital",    xz = new Vector2(-1055f,  520f), roadYawDeg =  -20f, biome = KenyaBiome.TeaHighlands,   tier = TownTier.RegionalHub, fareKes = 2100, passengers = 13 },
             new TownHub { index = 35, name = "Eldoret City",      corridorTag = "A104 North Rift, Airport & Trailers",  xz = new Vector2( -920f, 1145f), roadYawDeg =  -22f, biome = KenyaBiome.RiftSavanna,    tier = TownTier.MajorCity,   fareKes = 2600, passengers = 15 },
 
-            // A109 Mombasa Road & B8 North Coast (Mtito Andei -> Voi -> Mombasa -> Kilifi -> Malindi)
-            new TownHub { index = 36, name = "Mtito Andei",       corridorTag = "A109 Mombasa Rd Halfway Truck Hub",    xz = new Vector2(  355f,  -25f), roadYawDeg =  124f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.TransitTown, fareKes = 1900, passengers = 10 },
-            new TownHub { index = 37, name = "Voi / Tsavo",       corridorTag = "A109 Tsavo Wildlife Crossing Gate",    xz = new Vector2(  655f, -195f), roadYawDeg =  120f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.RegionalHub, fareKes = 2350, passengers = 12 },
-            new TownHub { index = 38, name = "Mombasa City",      corridorTag = "A109 Moi Ave Tusks, Airport & Port",   xz = new Vector2(  965f, -355f), roadYawDeg =  116f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.MajorCity,   fareKes = 3100, passengers = 18 },
-            new TownHub { index = 39, name = "Kilifi Town",       corridorTag = "B8 Coastal Creek & Palms",             xz = new Vector2( 1145f, -165f), roadYawDeg =   32f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.TransitTown, fareKes = 3350, passengers = 11 },
-            new TownHub { index = 40, name = "Malindi Coast",     corridorTag = "B8 North Coast Beach Terminus",        xz = new Vector2( 1245f,   65f), roadYawDeg =   18f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.RegionalHub, fareKes = 3650, passengers = 15 },
+            // A109 Mombasa Road & B8 North Coast (Mlolongo -> Emali -> Makindu -> Kibwezi -> Mtito Andei -> Voi -> Mariakani -> Mombasa -> Kilifi -> Malindi!)
+            new TownHub { index = 36, name = "Mtito Andei",       corridorTag = "A109 Mombasa Rd Halfway Hotel Hub",    xz = new Vector2(  355f,  -25f), roadYawDeg =  124f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.RegionalHub, fareKes = 1900, passengers = 12 },
+            new TownHub { index = 37, name = "Voi / Tsavo",       corridorTag = "A109 Tsavo Wildlife Crossing Gate",    xz = new Vector2(  655f, -195f), roadYawDeg =  120f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.RegionalHub, fareKes = 2350, passengers = 14 },
+            new TownHub { index = 38, name = "Mombasa City",      corridorTag = "A109 Moi Ave Tusks, Airport & Port",   xz = new Vector2(  965f, -355f), roadYawDeg =  116f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.MajorCity,   fareKes = 3600, passengers = 20 },
+            new TownHub { index = 39, name = "Kilifi Town",       corridorTag = "B8 Coastal Creek & Palms",             xz = new Vector2( 1145f, -165f), roadYawDeg =   32f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.TransitTown, fareKes = 3850, passengers = 11 },
+            new TownHub { index = 40, name = "Malindi Coast",     corridorTag = "B8 North Coast Beach Terminus",        xz = new Vector2( 1245f,   65f), roadYawDeg =   18f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.RegionalHub, fareKes = 4200, passengers = 15 },
+            new TownHub { index = 41, name = "Mlolongo Town",     corridorTag = "A109 Nairobi Expressway Gateway",      xz = new Vector2(  110f,  125f), roadYawDeg =  118f, biome = KenyaBiome.UrbanNairobi,   tier = TownTier.TransitTown, fareKes = 1350, passengers = 10 },
+            new TownHub { index = 42, name = "Emali Town",        corridorTag = "A109 Kajiado–Makueni Highway Stop",    xz = new Vector2(  185f,   85f), roadYawDeg =  122f, biome = KenyaBiome.RiftSavanna,    tier = TownTier.TransitTown, fareKes = 1550, passengers = 10 },
+            new TownHub { index = 43, name = "Makindu Town",      corridorTag = "A109 Sikh Temple & Highway Oasis",     xz = new Vector2(  265f,   32f), roadYawDeg =  124f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.TransitTown, fareKes = 1700, passengers =  9 },
+            new TownHub { index = 44, name = "Kibwezi Town",      corridorTag = "A109 Makueni Baobab Corridor",         xz = new Vector2(  505f, -112f), roadYawDeg =  121f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.TransitTown, fareKes = 2150, passengers =  9 },
+            new TownHub { index = 45, name = "Mariakani Town",    corridorTag = "A109 Mombasa Coast Weighbridge",       xz = new Vector2(  815f, -280f), roadYawDeg =  118f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.RegionalHub, fareKes = 2900, passengers = 12 },
         };
 
         // 15 AUTHENTIC INTERCONNECTED NATIONAL KENYA HIGHWAYS!
@@ -536,8 +613,8 @@ namespace KenyaStreetSim
                 float d = Vector2.Distance(xz, Hubs[bigCities[i]].xz);
                 if (d < minD) minD = d;
             }
-            // 1.0 inside 115m radius, smoothly tapering to 0.0 at 180m!
-            float t = Mathf.Clamp01((180f - minD) / 65f);
+            // 1.0 inside 220m radius of Major Cities (so multi-block city boulevards stay wide 6-lane!), smoothly tapering to 0.0 at 320m!
+            float t = Mathf.Clamp01((320f - minD) / 100f);
             return t * t * (3f - 2f * t);
         }
 

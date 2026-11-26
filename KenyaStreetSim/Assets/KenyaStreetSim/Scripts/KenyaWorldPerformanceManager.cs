@@ -142,13 +142,13 @@ namespace KenyaStreetSim
                     OptimizeSmallPropShadows(rootChild, disableSmallShadows: true);
                     AddChunk(rootChild, -1, propEnableDist, propDisableDist);
                 }
-                else if (nm == "Kenya_Police_Highway_Roadblocks" || nm == "Kenya_Landmarks_And_KeNHA_Gantries")
+                else if (nm == "Kenya_Police_Highway_Roadblocks" || nm == "Kenya_Landmarks_And_KeNHA_Gantries" || nm == "Kenya_Modern_Cities_Flyovers_Hotels_Schools")
                 {
                     for (int k = 0; k < rootChild.childCount; k++)
                     {
                         var sub = rootChild.GetChild(k);
                         OptimizeSmallPropShadows(sub, disableSmallShadows: true);
-                        AddChunk(sub, -1, propEnableDist, propDisableDist);
+                        AddChunk(sub, -1, townEnableDist + 140f, townDisableDist + 180f);
                     }
                 }
                 else if (nm == "Kenya_Authentic_World_Features")

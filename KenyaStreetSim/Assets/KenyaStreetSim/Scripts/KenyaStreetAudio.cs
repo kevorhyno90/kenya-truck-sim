@@ -38,7 +38,10 @@ namespace KenyaStreetSim
 
         private AudioSource ambientSource;
         private AudioSource engineSource;
+        private AudioSource engineLoadSource;
+        private AudioSource turboSource;
         private AudioLowPassFilter engineLowPass;
+        private AudioLowPassFilter engineLoadLowPass;
         private AudioSource sirenSource;
         private AudioSource rainSource;
         private AudioLowPassFilter rainLowPass;
@@ -46,6 +49,19 @@ namespace KenyaStreetSim
         private AudioSource doorSource;
         private AudioSource sfxSource;
         private AudioSource uiSource;
+
+        private AudioClip scaniaIdleStudioClip;
+        private AudioClip scaniaLoadStudioClip;
+        private AudioClip scaniaTurboSpoolClip;
+        private AudioClip scaniaTurboFlutterClip;
+        private AudioClip scaniaAirBrakeStudioClip;
+        private AudioClip scaniaDoorStudioClip;
+
+        private float currentLoadVolumeFactor = 0.0f;
+        private float currentLoadPitch = 0.88f;
+        private float currentTurboVolumeFactor = 0.0f;
+        private float currentTurboPitch = 0.85f;
+        private float lastFlutterTime = -5f;
 
         private AudioClip ambientClip;
         private AudioClip coachEngineClip;
@@ -65,6 +81,16 @@ namespace KenyaStreetSim
         private AudioClip bumpClip;
         private AudioClip airBrakeClip;
         private AudioClip indicatorTickClip;
+        private AudioClip[] teloletClips;
+
+        public int ActiveHornIndex { get; private set; } = 1; // 0 = Real Air Horn, 1..3 = BUSSID Telolet Basuri!
+        public string ActiveHornLabel => ActiveHornIndex switch
+        {
+            1 => "TELOLET BASURI V1 (CLASSIC)",
+            2 => "TELOLET EXPRESS V2 (KENYA)",
+            3 => "TELOLET HIGHWAY V3 (PARTY)",
+            _ => "REAL COACH AIR HORN"
+        };
 
         private EngineProfile currentEngineProfile = EngineProfile.HeavyCoachDiesel;
         private float currentEngineVolumeFactor = 0.22f;
@@ -103,11 +129,25 @@ namespace KenyaStreetSim
             ambientSource.Play();
 
             engineSource = CreateSource("EngineLoop", loop: true, spatial: false);
-            engineSource.clip = realCoachEngineClip != null ? realCoachEngineClip : coachEngineClip;
-            engineSource.pitch = 0.90f;
+            engineSource.clip = scaniaIdleStudioClip != null ? scaniaIdleStudioClip : (realCoachEngineClip != null ? realCoachEngineClip : coachEngineClip);
+            engineSource.pitch = 0.94f;
             engineLowPass = engineSource.gameObject.AddComponent<AudioLowPassFilter>();
-            engineLowPass.cutoffFrequency = 1450f;
+            engineLowPass.cutoffFrequency = 1150f;
             engineSource.Play();
+
+            engineLoadSource = CreateSource("EngineLoadLoop", loop: true, spatial: false);
+            engineLoadSource.clip = scaniaLoadStudioClip != null ? scaniaLoadStudioClip : engineSource.clip;
+            engineLoadSource.pitch = 0.86f;
+            engineLoadSource.volume = 0f;
+            engineLoadLowPass = engineLoadSource.gameObject.AddComponent<AudioLowPassFilter>();
+            engineLoadLowPass.cutoffFrequency = 1450f;
+            engineLoadSource.Play();
+
+            turboSource = CreateSource("TurboSpoolLoop", loop: true, spatial: false);
+            turboSource.clip = scaniaTurboSpoolClip;
+            turboSource.pitch = 0.82f;
+            turboSource.volume = 0f;
+            if (scaniaTurboSpoolClip != null) turboSource.Play();
 
             sirenSource = CreateSource("PoliceSirenLoop", loop: true, spatial: false);
             sirenSource.clip = realPoliceSirenClip != null ? realPoliceSirenClip : policeSirenClip;
@@ -166,6 +206,16 @@ namespace KenyaStreetSim
                 engineSource.volume = currentEngineVolumeFactor * sfxVolume * duck;
                 engineSource.pitch = currentEnginePitch;
             }
+            if (engineLoadSource != null)
+            {
+                engineLoadSource.volume = currentLoadVolumeFactor * sfxVolume * duck;
+                engineLoadSource.pitch = currentLoadPitch;
+            }
+            if (turboSource != null)
+            {
+                turboSource.volume = currentTurboVolumeFactor * sfxVolume * duck;
+                turboSource.pitch = currentTurboPitch;
+            }
             if (sirenSource != null)
             {
                 sirenSource.volume = sirenSource.isPlaying ? 0.24f * sfxVolume * duck : 0f;
@@ -191,16 +241,19 @@ namespace KenyaStreetSim
         {
             currentEngineProfile = profile;
             if (engineSource == null) return;
-            AudioClip target = profile switch
-            {
-                EngineProfile.IsuzuCargoDiesel => (realTruckEngineClip != null ? realTruckEngineClip : isuzuEngineClip),
-                EngineProfile.PoliceLandCruiserV8 => (realLandCruiserEngineClip != null ? realLandCruiserEngineClip : landCruiserEngineClip),
-                _ => (realCoachEngineClip != null ? realCoachEngineClip : coachEngineClip)
-            };
+            // Always prefer our silky 44.1kHz Studio Scania DC13 / V8 audio layers for long-distance coaches!
+            AudioClip target = scaniaIdleStudioClip != null
+                ? scaniaIdleStudioClip
+                : (realCoachEngineClip != null ? realCoachEngineClip : coachEngineClip);
             if (target != null && engineSource.clip != target)
             {
                 engineSource.clip = target;
                 engineSource.Play();
+            }
+            if (engineLoadSource != null && scaniaLoadStudioClip != null && engineLoadSource.clip != scaniaLoadStudioClip)
+            {
+                engineLoadSource.clip = scaniaLoadStudioClip;
+                engineLoadSource.Play();
             }
         }
 
@@ -223,14 +276,14 @@ namespace KenyaStreetSim
 
         public void PlayDoorPneumatic(bool open)
         {
-            if (doorSource != null && realBusDoorClip != null)
+            if (doorSource != null && scaniaDoorStudioClip != null)
             {
                 CancelInvoke(nameof(StopDoorBurst));
-                doorSource.clip = realBusDoorClip;
+                doorSource.clip = scaniaDoorStudioClip;
                 doorSource.time = 0f;
-                doorSource.pitch = open ? 1.0f : 0.92f;
+                doorSource.pitch = open ? 1.02f : 0.90f;
                 doorSource.Play();
-                Invoke(nameof(StopDoorBurst), 1.35f);
+                Invoke(nameof(StopDoorBurst), scaniaDoorStudioClip.length + 0.05f);
                 return;
             }
             if (sfxSource == null) return;
@@ -255,22 +308,45 @@ namespace KenyaStreetSim
         public void UpdateEngine(float speedKmh, float throttleAbs, bool isRunning, float rpmNormalized = 0f)
         {
             if (engineSource == null) return;
-            float driveLoad = Mathf.Max(Mathf.Clamp01(speedKmh / 95f) * 0.65f, rpmNormalized * 0.75f);
-            // Smooth natural diesel pitch window (no harsh high-pitched synth whine!)
-            float targetPitch = isRunning
-                ? Mathf.Lerp(0.84f, 1.28f, driveLoad * 0.75f + throttleAbs * 0.25f)
-                : 0.80f;
-            float targetFactor = isRunning
-                ? Mathf.Lerp(0.16f, 0.34f, driveLoad * 0.55f + throttleAbs * 0.45f)
-                : 0.06f;
+            float rpm = Mathf.Clamp01(rpmNormalized);
+            float load = Mathf.Clamp01(throttleAbs * 0.72f + rpm * 0.42f);
 
-            currentEnginePitch = Mathf.Lerp(currentEnginePitch, targetPitch, Time.unscaledDeltaTime * 6f);
-            currentEngineVolumeFactor = Mathf.Lerp(currentEngineVolumeFactor, targetFactor, Time.unscaledDeltaTime * 6f);
+            // 1. Silky warm Scania 650-RPM idle bed fades gently as sweet throaty DC13 load roar rises!
+            float targetIdlePitch = isRunning ? Mathf.Lerp(0.92f, 1.44f, rpm * 0.85f + throttleAbs * 0.15f) : 0.86f;
+            float targetIdleVol   = isRunning ? Mathf.Lerp(0.28f, 0.14f, load) : 0.09f;
+
+            // 2. Sweet throaty Scania V8/DC13 pull under throttle & climbing hills!
+            float targetLoadPitch = isRunning ? Mathf.Lerp(0.72f, 1.34f, rpm * 0.88f + throttleAbs * 0.12f) : 0.70f;
+            float targetLoadVol   = isRunning ? Mathf.Lerp(0.05f, 0.44f, load * (0.45f + 0.55f * throttleAbs)) : 0.0f;
+
+            // 3. Musical Garrett Turbocharger Spool Whistle soaring smoothly under throttle!
+            float boost = Mathf.Clamp01(throttleAbs * 0.80f + Mathf.Max(0f, rpm - 0.25f) * 0.65f);
+            float targetTurboPitch = Mathf.Lerp(0.76f, 1.48f, rpm * 0.65f + boost * 0.35f);
+            float targetTurboVol   = isRunning ? Mathf.Lerp(0.0f, 0.19f, boost * boost) : 0.0f;
+
+            float dt = Time.unscaledDeltaTime;
+            currentEnginePitch = Mathf.Lerp(currentEnginePitch, targetIdlePitch, dt * 7f);
+            currentEngineVolumeFactor = Mathf.Lerp(currentEngineVolumeFactor, targetIdleVol, dt * 6f);
+            currentLoadPitch = Mathf.Lerp(currentLoadPitch, targetLoadPitch, dt * 7f);
+            currentLoadVolumeFactor = Mathf.Lerp(currentLoadVolumeFactor, targetLoadVol, dt * 6f);
+            currentTurboPitch = Mathf.Lerp(currentTurboPitch, targetTurboPitch, dt * 4.2f);
+            currentTurboVolumeFactor = Mathf.Lerp(currentTurboVolumeFactor, targetTurboVol, dt * 3.8f);
+
             if (engineLowPass != null)
-            {
-                engineLowPass.cutoffFrequency = Mathf.Lerp(1150f, 3400f, driveLoad * 0.6f + throttleAbs * 0.4f);
-            }
+                engineLowPass.cutoffFrequency = Mathf.Lerp(680f, 1450f, rpm * 0.6f + throttleAbs * 0.4f);
+            if (engineLoadLowPass != null)
+                engineLoadLowPass.cutoffFrequency = Mathf.Lerp(820f, 2200f, load);
+
             ApplyVolumes();
+        }
+
+        public void PlayTurboFlutter()
+        {
+            if (sfxSource == null || scaniaTurboFlutterClip == null) return;
+            if (Time.time - lastFlutterTime < 0.45f) return;
+            lastFlutterTime = Time.time;
+            sfxSource.pitch = Random.Range(0.95f, 1.07f);
+            sfxSource.PlayOneShot(scaniaTurboFlutterClip, 0.34f);
         }
 
         public void SetPoliceSiren(bool active)
@@ -289,11 +365,12 @@ namespace KenyaStreetSim
 
         public void PlayAirBrakeHiss()
         {
-            if (sfxSource == null || airBrakeClip == null) return;
-            if (Time.time - lastAirBrakeTime < 2.2f) return;
+            AudioClip clip = scaniaAirBrakeStudioClip != null ? scaniaAirBrakeStudioClip : airBrakeClip;
+            if (sfxSource == null || clip == null) return;
+            if (Time.time - lastAirBrakeTime < 0.95f) return;
             lastAirBrakeTime = Time.time;
             sfxSource.pitch = Random.Range(0.94f, 1.06f);
-            sfxSource.PlayOneShot(airBrakeClip, 0.58f);
+            sfxSource.PlayOneShot(clip, 0.66f);
         }
 
         public void PlayIndicatorTick(bool highTone)
@@ -324,11 +401,69 @@ namespace KenyaStreetSim
             uiSource.PlayOneShot(uiClickClip, 0.65f);
         }
 
+        public void CycleHornProfile()
+        {
+            ActiveHornIndex = (ActiveHornIndex + 1) % 4;
+            PlayerPrefs.SetInt("KenyaBussid_HornIdx", ActiveHornIndex);
+            PlayUiClick();
+            StreetGameLoop.Instance?.hud?.ShowToast($"HORN SELECTED: {ActiveHornLabel}");
+        }
+
+        public void PlaySelectedHornOnce()
+        {
+            if (ActiveHornIndex > 0 && teloletClips != null && ActiveHornIndex - 1 < teloletClips.Length)
+            {
+                PlayTeloletRiff(ActiveHornIndex - 1);
+            }
+            else
+            {
+                PlayHornForProfile(currentEngineProfile);
+            }
+        }
+
+        public void PlayTeloletRiff(int riffIndex)
+        {
+            if (teloletClips == null || teloletClips.Length == 0) return;
+            int idx = Mathf.Clamp(riffIndex, 0, teloletClips.Length - 1);
+            var clip = teloletClips[idx];
+            if (clip == null || hornSource == null) return;
+
+            CancelInvoke(nameof(StopHornBurst));
+            CancelInvoke(nameof(ResetHornCooldown));
+            isHornPlaying = true;
+            hornSource.Stop();
+            hornSource.clip = clip;
+            hornSource.time = 0f;
+            hornSource.pitch = 1.0f;
+            hornSource.Play();
+            Invoke(nameof(StopHornBurst), clip.length + 0.05f);
+            Invoke(nameof(ResetHornCooldown), Mathf.Min(clip.length, 1.8f));
+
+            // BUSSID Magic: Nearby Kenyan pedestrians wave happily when you blast Telolet Basuri!
+            var veh = StreetGameLoop.Instance?.ActiveVehicle;
+            if (veh != null)
+            {
+                Vector3 vPos = veh.transform.position;
+                foreach (var ped in FindObjectsByType<KenyaPedestrianAI>())
+                {
+                    if (ped != null && (ped.transform.position - vPos).sqrMagnitude < 1600f)
+                    {
+                        ped.TriggerTeloletWave();
+                    }
+                }
+            }
+        }
+
         public void PlayHorn(bool isCoach)
         {
             if (currentEngineProfile == EngineProfile.PoliceLandCruiserV8)
             {
                 PlayHornForProfile(EngineProfile.PoliceLandCruiserV8);
+                return;
+            }
+            if (ActiveHornIndex > 0 && teloletClips != null && ActiveHornIndex - 1 < teloletClips.Length)
+            {
+                PlayTeloletRiff(ActiveHornIndex - 1);
                 return;
             }
             PlayHornForProfile(isCoach ? EngineProfile.HeavyCoachDiesel : EngineProfile.IsuzuCargoDiesel);
@@ -381,6 +516,14 @@ namespace KenyaStreetSim
 
         private void BuildClips()
         {
+            // Load 44.1 kHz Studio Scania DC13 / V8, Garrett Turbo, Air-Brake & Pneumatic Door WAVs from Resources/Audio/!
+            scaniaIdleStudioClip     = Resources.Load<AudioClip>("Audio/Scania_Engine_Idle");
+            scaniaLoadStudioClip     = Resources.Load<AudioClip>("Audio/Scania_Engine_Load");
+            scaniaTurboSpoolClip     = Resources.Load<AudioClip>("Audio/Scania_Turbo_Spool");
+            scaniaTurboFlutterClip   = Resources.Load<AudioClip>("Audio/Scania_Turbo_Flutter");
+            scaniaAirBrakeStudioClip = Resources.Load<AudioClip>("Audio/Scania_AirBrake_Hiss");
+            scaniaDoorStudioClip     = Resources.Load<AudioClip>("Audio/Scania_Door_Pneumatic");
+
             const int sr = 22050;
             ambientClip = SynthesizeAmbientBed(sr, 6.0f);
             coachEngineClip = SynthesizeTurboDieselEngine(sr, 2.0f);
@@ -400,6 +543,107 @@ namespace KenyaStreetSim
             bumpClip = SynthesizeBump(sr, 0.18f);
             airBrakeClip = SynthesizeAirBrake(sr, 0.42f);
             indicatorTickClip = SynthesizeIndicatorTick(sr, 0.018f);
+            ActiveHornIndex = PlayerPrefs.GetInt("KenyaBussid_HornIdx", 1);
+            teloletClips = new[]
+            {
+                // BUSSID Telolet Basuri V1 — Classic bouncy 6-note pneumatic bus melody!
+                SynthesizeTeloletMelody(sr, new[]
+                {
+                    (523.25f, 0.14f), (659.25f, 0.14f), (783.99f, 0.14f), (659.25f, 0.12f),
+                    (587.33f, 0.14f), (659.25f, 0.14f), (783.99f, 0.34f)
+                }),
+                // BUSSID Telolet Express V2 — Kenyan Highway Fanfare!
+                SynthesizeTeloletMelody(sr, new[]
+                {
+                    (440.00f, 0.13f), (554.37f, 0.13f), (659.25f, 0.18f), (0f, 0.05f),
+                    (659.25f, 0.13f), (739.99f, 0.13f), (880.00f, 0.36f)
+                }),
+                // BUSSID Telolet Highway V3 — Fast Celebration Riff!
+                SynthesizeTeloletMelody(sr, new[]
+                {
+                    (587.33f, 0.11f), (659.25f, 0.11f), (783.99f, 0.11f), (880.00f, 0.14f),
+                    (783.99f, 0.11f), (880.00f, 0.11f), (1046.5f, 0.32f)
+                })
+            };
+            muffledThunderClip = SynthesizeMuffledCabinThunder(sr, 3.8f);
+        }
+
+        private AudioClip muffledThunderClip;
+
+        public void PlayMuffledThunder()
+        {
+            if (sfxSource == null || muffledThunderClip == null) return;
+            // Intentionally subtle & cozy muffled inside-cabin thunder (never loud or harsh!)
+            sfxSource.PlayOneShot(muffledThunderClip, sfxVolume * 0.24f);
+        }
+
+        private static AudioClip SynthesizeMuffledCabinThunder(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(90901);
+            // Triple low-pass cascade emulates thick coach glass & roof insulation muffling distant thunder!
+            float lp1 = 0f, lp2 = 0f, lp3 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)sr;
+                float nt = i / (float)n;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                // Rolling multi-boom cloud rumble envelope
+                float boom = Mathf.Exp(-t * 1.15f) * (0.65f + 0.35f * Mathf.Sin(t * 7.2f))
+                           + 0.48f * Mathf.Exp(-Mathf.Abs(t - 0.85f) * 2.4f)
+                           + 0.28f * Mathf.Exp(-Mathf.Abs(t - 1.75f) * 2.0f);
+                float attack = Mathf.Clamp01(t * 5.5f);
+                float tail = Mathf.Clamp01((1f - nt) * 4f);
+                // Very warm low-pass (~140 Hz cutoff -> deep muted distant rumble inside cabin!)
+                lp1 += 0.022f * (white - lp1);
+                lp2 += 0.018f * (lp1 - lp2);
+                lp3 += 0.014f * (lp2 - lp3);
+                float sub = Mathf.Sin(2f * Mathf.PI * 46f * t) * 0.22f * Mathf.Exp(-t * 1.4f);
+                data[i] = Mathf.Clamp((lp3 * 9.5f + sub) * boom * attack * tail, -0.85f, 0.85f);
+            }
+            ApplyFade(data, sr, 0.05f);
+            return CreateClip("MuffledCabinThunder", data, sr);
+        }
+
+        private static AudioClip SynthesizeTeloletMelody(int sr, (float freq, float dur)[] notes)
+        {
+            float totalSec = 0.05f;
+            for (int i = 0; i < notes.Length; i++) totalSec += notes[i].dur + 0.025f;
+            int totalSamples = Mathf.CeilToInt(sr * totalSec);
+            float[] data = new float[totalSamples];
+
+            int cursor = 0;
+            for (int n = 0; n < notes.Length; n++)
+            {
+                float f = notes[n].freq;
+                int len = Mathf.RoundToInt(notes[n].dur * sr);
+                int gap = Mathf.RoundToInt(0.025f * sr);
+                if (f > 20f)
+                {
+                    for (int i = 0; i < len && cursor + i < totalSamples; i++)
+                    {
+                        float t = i / (float)sr;
+                        float nt = i / (float)Mathf.Max(1, len);
+                        // Crisp pneumatic air-horn envelope with tiny brass pitch scoop
+                        float env = Mathf.Min(1f, nt * 18f) * Mathf.Min(1f, (1f - nt) * 14f);
+                        float scoop = f * (1f - 0.025f * Mathf.Exp(-t * 45f));
+                        // Stacked brass air-horn reed harmonics (dual detuned trumpets!)
+                        float s1 = Mathf.Sin(2f * Mathf.PI * scoop * t) * 0.48f
+                                 + Mathf.Sin(2f * Mathf.PI * scoop * 2.0f * t) * 0.28f
+                                 + Mathf.Sin(2f * Mathf.PI * scoop * 3.0f * t) * 0.15f
+                                 + Mathf.Sin(2f * Mathf.PI * scoop * 4.0f * t) * 0.08f;
+                        float s2 = Mathf.Sin(2f * Mathf.PI * (scoop * 1.006f) * t) * 0.36f
+                                 + Mathf.Sin(2f * Mathf.PI * (scoop * 0.5f) * t) * 0.22f; // sub-octave bus bass horn!
+                        float raw = (s1 + s2) * 0.42f;
+                        // Warm brass soft-clipping
+                        data[cursor + i] += Mathf.Clamp((float)System.Math.Tanh(raw * 1.35f) * env * 0.85f, -0.95f, 0.95f);
+                    }
+                }
+                cursor += len + gap;
+            }
+            ApplyFade(data, sr, 0.008f);
+            return CreateClip("TeloletBasuri", data, sr);
         }
 
         private static void ApplyFade(float[] samples, int sampleRate, float fadeSeconds = 0.005f)

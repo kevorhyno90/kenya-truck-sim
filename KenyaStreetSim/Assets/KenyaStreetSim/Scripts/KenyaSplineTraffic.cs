@@ -32,6 +32,13 @@ namespace KenyaStreetSim
         public float wheelRadius = 0.36f;
         public Transform[] wheelVisuals;
 
+        [Header("Police AI Patrol Unit (Non-Drivable Highway Patrol)")]
+        public bool isPolicePatrolUnit;
+        public Renderer policeLightbarL;
+        public Renderer policeLightbarR;
+        private MaterialPropertyBlock policeMpb;
+        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
         private struct OutgoingEdge
         {
             public int highwayIdx;
@@ -524,11 +531,15 @@ namespace KenyaStreetSim
 
             if (!visualsVisible)
             {
-                // Lightweight background cruise at ~5 Hz when >390m away so traffic keeps circulating across Kenya!
+                // Dynamic Proximity Traffic Director: on our huge 3.0x National Kenya map, smoothly recycle
+                // distant (>520m) non-regional AI vehicles onto the player's current highway 165m–320m ahead
+                // so bustling oncoming & same-lane Kenyan traffic is ALWAYS clearly visible everywhere you drive!
                 farAccumDt += Time.deltaTime;
-                if (farAccumDt < 0.20f) return;
+                if (farAccumDt < 0.25f) return;
                 float stepDt = farAccumDt;
                 farAccumDt = 0f;
+
+                if (TryRecycleNearPlayerHighway()) return;
 
                 currentSpeed = Mathf.MoveTowards(currentSpeed, cruiseSpeed * 0.85f, 4f * stepDt);
                 float nextFar = currentDist + currentSpeed * stepDt;
@@ -546,6 +557,35 @@ namespace KenyaStreetSim
             float dt = Time.deltaTime;
             Vector2 posXZ = new Vector2(transform.position.x, transform.position.z);
             float targetSpeed = cruiseSpeed;
+
+            // Animate AI Kenya Police Patrol flashing red/blue roof beacons!
+            if (isPolicePatrolUnit && (policeLightbarL != null || policeLightbarR != null))
+            {
+                if (policeMpb == null) policeMpb = new MaterialPropertyBlock();
+                bool phase = Mathf.Sin(Time.time * 12f + trafficUid) > 0f;
+                if (policeLightbarL != null)
+                {
+                    policeLightbarL.GetPropertyBlock(policeMpb);
+                    policeMpb.SetColor(EmissionColorId, phase ? new Color(0.10f, 0.45f, 1.0f) * 4.5f : Color.black);
+                    policeLightbarL.SetPropertyBlock(policeMpb);
+                }
+                if (policeLightbarR != null)
+                {
+                    policeLightbarR.GetPropertyBlock(policeMpb);
+                    policeMpb.SetColor(EmissionColorId, !phase ? new Color(1.0f, 0.12f, 0.10f) * 4.5f : Color.black);
+                    policeLightbarR.SetPropertyBlock(policeMpb);
+                }
+            }
+
+            // Realistic MOVING Major-City Traffic Jams (Nairobi, Kisumu, Nakuru, Eldoret, Mombasa!)
+            // Traffic slows smoothly into creeping rolling queues (16-32 km/h) that keep flowing without deadlocking!
+            float cityJamBlend = KenyaNetworkData.GetMajorCityBlend(posXZ);
+            if (cityJamBlend > 0.35f && !isPolicePatrolUnit)
+            {
+                float wave = 0.5f + 0.5f * Mathf.Sin(Time.time * 0.42f + currentDist * 0.045f + highwayIndex * 1.7f);
+                float jamSpeed = Mathf.Lerp(4.4f, 9.2f, wave); // Moving 16-33 km/h urban traffic wave!
+                targetSpeed = Mathf.Min(targetSpeed, Mathf.Lerp(cruiseSpeed, jamSpeed, cityJamBlend));
+            }
 
             // 1. Track Roundabout state & slow smoothly BEFORE curves/roundabouts using real look-ahead curvature!
             CurrentRoundaboutIndex = KenyaNetworkData.FindRoundaboutNear(posXZ, 2.5f);
@@ -629,6 +669,82 @@ namespace KenyaStreetSim
                         wheelVisuals[i].Rotate(axleWorld, deg, Space.World);
                 }
             }
+        }
+
+        private static float lastGlobalRecycleTime = -10f;
+
+        private bool TryRecycleNearPlayerHighway()
+        {
+            // Keep Tuk-Tuks in Kisumu/Mombasa and Milk Tankers in Highland Milk Zones; recycle general highway traffic & patrol cars!
+            if (gameObject.name.Contains("TukTuk") || gameObject.name.Contains("Milk")) return false;
+            if (Time.time - lastGlobalRecycleTime < 0.85f) return false;
+
+            var loop = StreetGameLoop.Instance;
+            if (loop == null || loop.State != StreetGameLoop.RunState.Running || loop.ActiveVehicle == null) return false;
+            Vector3 pPos = loop.ActiveVehicle.transform.position;
+            Vector3 pFwd = loop.ActiveVehicle.transform.forward;
+
+            // Only recycle if THIS AI car is genuinely far (>540m) away from the player
+            float myD2 = FlatDistSqr(transform.position, pPos);
+            if (myD2 < 540f * 540f) return false;
+
+            // Count how many AI vehicles are currently visible near the player (target 20 lively vehicles in view!)
+            int nearCount = 0;
+            for (int i = 0; i < ActiveTraffic.Count; i++)
+            {
+                var a = ActiveTraffic[i];
+                if (a != null && a.visualsVisible && FlatDistSqr(a.transform.position, pPos) < 380f * 380f)
+                    nearCount++;
+            }
+            if (nearCount >= 20) return false;
+
+            // Pick a target road anchor 165m..320m ahead of the player's bus!
+            float aheadM = 165f + ((trafficUid * 37 + globalRouteCounter * 23) % 155);
+            Vector3 probe = pPos + pFwd * aheadM;
+            int bestH = -1;
+            float bestD = 95f;
+            float bestArc = 0f;
+            Vector3 bestRoadDir = Vector3.forward;
+
+            for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
+            {
+                var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 16f);
+                float acc = 0f;
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    if (i > 0) acc += Vector3.Distance(pts[i - 1], pts[i]);
+                    float d = Vector2.Distance(new Vector2(pts[i].x, pts[i].z), new Vector2(probe.x, probe.z));
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        bestH = h;
+                        bestArc = acc;
+                        if (i + 1 < pts.Count) bestRoadDir = (pts[i + 1] - pts[i]).normalized;
+                    }
+                }
+            }
+            if (bestH < 0) return false;
+
+            // 60% oncoming lane (exciting steady stream passing you!), 40% same direction ahead to overtake!
+            bool sameDir = Vector3.Dot(bestRoadDir, pFwd) >= 0f;
+            bool spawnOncoming = ((globalRouteCounter++) % 5) < 3;
+            bool chosenFwd = spawnOncoming ? !sameDir : sameDir;
+
+            BuildHighwayPath(bestH, chosenFwd, prependConnectorFrom: null, prependTangent: Vector3.zero, connectorRoundabout: -1);
+            if (totalLength < 60f) return false;
+
+            float targetDist = chosenFwd ? bestArc : Mathf.Max(10f, totalLength - bestArc);
+            targetDist = Mathf.Clamp(targetDist, 15f, totalLength - 15f);
+            EvaluateWheelbasePose(targetDist, out Vector3 candPos, out Quaternion candRot);
+            if (FlatDistSqr(candPos, pPos) < 120f * 120f) return false;
+            if (WouldOverlapOtherAi(candPos, candRot)) return false;
+
+            currentDist = targetDist;
+            currentSpeed = cruiseSpeed * 0.85f;
+            transform.SetPositionAndRotation(candPos, candRot);
+            lastGlobalRecycleTime = Time.time;
+            UpdateDistanceLod();
+            return true;
         }
 
         private void UpdateDistanceLod()
@@ -892,6 +1008,7 @@ namespace KenyaStreetSim
             var lights = StreetTrafficLight.ActiveIntersections;
             if (lights.Count == 0) return false;
             Vector3 p = transform.position;
+            if (Mathf.Abs(p.x) > 18f) return false; // Only Nairobi 6-lane boulevard traffic obeys Nairobi CBD signals!
             float dirSign = forwardDirection ? 1f : -1f;
 
             for (int i = 0; i < lights.Count; i++)

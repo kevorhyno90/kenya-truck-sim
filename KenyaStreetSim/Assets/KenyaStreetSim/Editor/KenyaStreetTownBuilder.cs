@@ -31,6 +31,10 @@ namespace KenyaStreetSim.Editor
         private const string OwnedSemiTrailerAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Kenya_SemiTrailer_Transit.glb";
         private const string OwnedMatatuAssetPath = "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Matatu_14Seater_PSV.glb";
         private const string WorldKitFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit";
+        private const string MegaPackFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack";
+        private const string ManCoachAssetPath = "Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/MAN_Lions_Coach_KE.glb";
+        private const string RealTreesFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees";
+        private const string FloraTexFolder = "Assets/KenyaStreetSim/Textures/Flora";
         private const string ScaniaBusAssetPath = "Assets/KenyaStreetSim/ImportedModels/ScaniaTouring2026/Scania_Touring_2026.glb";
         private const string IsuzuFrrAssetPath = "Assets/KenyaStreetSim/ImportedModels/Fleet/Isuzu_FRR_Kenyan.glb";
         private const string IsuzuTxAssetPath = "Assets/KenyaStreetSim/ImportedModels/Fleet/Isuzu_TX_Lorry.glb";
@@ -97,6 +101,7 @@ namespace KenyaStreetSim.Editor
             KenyaPbrTextureGenerator.GenerateAllTextures();
             KenyaSculptedMeshFactory.BuildAllMeshes();
             KenyaOwnedTrafficMeshFactory.BuildAllMeshes();
+            KenyaVegetationBuilder.ConfigureFloraTextures();
             LoadGeneratedTextures();
             DiscoverImportedModels();
 
@@ -130,31 +135,45 @@ namespace KenyaStreetSim.Editor
             // 4. KeNHA Directional Highway Gantries, 10 Roundabout Monuments, Sirare & Malaba Border Arches & Mombasa Crossed Tusks!
             BuildKenyaNationalLandmarksAndGantries(worldRoot.transform);
 
-            // 5. Authentic Batched National Kenyan Forests & Vegetation (Kericho/Chebilat Tea, Mau/Timboroa/Karura Conifers,
-            //    Kakamega Tropical Rainforest, Awendo/Muhoroni/Mumias Sugarcane, Tsavo Baobabs, Savanna Acacias & Coastal Palms!)
+            // 5a. True Multi-Block Modern Cities (Nairobi, Kisumu, Nakuru, Eldoret, Mombasa), Elevated Superhighway Flyovers,
+            //     Metallic Pedestrian Footbridges w/ Overhead Walkers, Banks/Malls on NFS-Closed Side Avenues,
+            //     Highway Traveler Hotels (Narok, Mtito Andei, Kikopey, Kisii) & Schools with Crossing Guards + Kids!
+            var matSharedTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
+            var matSharedWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
+            var matSharedYellow = GetMat("RoadLineYellow", Palette.RoadLineYellow, 0.18f);
+            var matSharedCurb   = GetMat("CurbStone", Palette.CurbStone, 0.22f, 0f, null, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f), 0.9f);
+            var matSharedSteel  = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
+            var matSharedSkyGl  = GetMat("NairobiSkyscraperGlass", Color.white, 0.92f, 0.35f, null, texGlassAlb, texGlassNrm, new Vector2(5f, 14f), 1.0f);
+
+            KenyaCityAndInfraBuilder.BuildAllCitiesFlyoversHotelsAndSchools(
+                worldRoot.transform, matSharedTarmac, matSharedWhite, matSharedYellow, matSharedCurb, matSharedSkyGl, matSharedSteel,
+                importedPeoplePrefabs, realTrafficDropPrefabs, streetLights);
+
+            // 5b. Authentic Batched National Kenyan Forests & Vegetation (automatically clears ALL Hotels, Bus Stations, Petrol Stations & Schools!)
             Physics.SyncTransforms();
             int floraCount = KenyaVegetationBuilder.BuildAllKenyanVegetationAndForests(worldRoot.transform, terrainCollider);
 
-            // 5b. 4 International Airports + Overhead Passing Jets, 10 Roadside Markets, Kericho/Chebilat Tea Plantations,
+            // 5c. 4 International Airports + Overhead Passing Jets, 10 Roadside Markets, Kericho/Chebilat Tea Plantations,
             //     Narok & Tsavo Animated Wildlife Crossings, and Climbing-Lane Escarpment Signage!
-            KenyaWorldFeaturesBuilder.BuildAllKenyaWorldFeatures(
-                worldRoot.transform,
-                GetMat("KenyaHighwayTarmac", Palette.Hex("#888C94"), 0.24f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.35f),
-                GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f),
-                GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f));
+            KenyaWorldFeaturesBuilder.BuildAllKenyaWorldFeatures(worldRoot.transform, matSharedTarmac, matSharedWhite, matSharedSteel);
 
-            // 6. Town-Weighted Anti-Jam Passing Traffic + Heavy 16.5m Semi-Trailers (Kisumu, Nakuru-Eldoret-Malaba & Mombasa Rd!)
+            // 6. Regional Living Kenyan AI Traffic (Moving City Jams, Boda-Bodas, Kisumu/Mombasa Tuk-Tuks, Highland Milk Tankers,
+            //    Coaches, Lorries, Matatus & Non-Drivable AI Kenya Police Patrol Cruisers!)
             int trafficCount = BuildFullKenyaSplineTraffic(worldRoot.transform);
 
-            // 6b. 5 MAJOR Kenyan Police Highway Roadblocks ONLY (Mai Mahiu, Salgaa/Total, Ahero, Mtito Andei, Webuye!)
-            int roadblockCount = KenyaPoliceRoadblockBuilder.BuildAllRoadblocks(worldRoot.transform);
+            // Static Police Roadblocks REMOVED per user preference — Kenya Police now perform live highway patrols in AI cruisers!
+            int roadblockCount = 0;
 
-            // 7. Real 3D Animated Sidewalk & Zebra Pedestrians in Nairobi CBD + Regional Towns
+            // 7. Real 3D Sidewalk-Only Nairobi Pedestrians (ZERO highway jaywalkers — cities use elevated Metallic Footbridges!)
             BuildNairobiPedestrians(worldRoot.transform, nairobiLight);
 
-            // 8. Full Playable Kenyan Fleet (All Selectable on Title Screen & via [V], Grounded to exact 3D Nairobi Elevation!)
+            // 8. PLAYABLE LONG-DISTANCE FLAGSHIP COACHES ONLY: Scania MF 1200 & MAN Lion's Coach!
+            //    Start parked cleanly INSIDE Nairobi Main Off-Road Bus Station Departure Bay (NOT on the road!)
             var fleetRoot = new GameObject("PlayerFleet");
-            Vector3 startPos = new Vector3(-3.6f, KenyaNetworkData.GetElevationAt(-3.6f, -24f) + 0.35f, -24f);
+            Vector3 startPos = (stages != null && stages.Length > 0 && stages[0] != null && stages[0].departureSpawnAnchor != null)
+                ? stages[0].departureSpawnAnchor.position
+                : new Vector3(-25f, KenyaNetworkData.GetElevationAt(-25f, 120f) + 0.35f, 120f);
+            startPos.y = Mathf.Max(startPos.y, KenyaNetworkData.GetElevationAt(startPos.x, startPos.z) + 0.35f);
             var matSharedTire = GetMat("TireRubberPBR", Color.white, 0.22f, 0f, null, texTireAlb, texTireNrm, new Vector2(1f, 3f), 1.3f);
             var matSharedRim = GetMat("WheelRimAlcoa", Palette.WheelRimAlloy, 0.92f, 0.92f);
             var matSharedHead = GetMat("HeadlightWarm", Palette.HeadlightWarm, 0.85f, 0f, Palette.HeadlightWarm * 1.6f);
@@ -164,108 +183,121 @@ namespace KenyaStreetSim.Editor
             var matSharedInt = GetMat("CabInterior", Palette.CabInterior, 0.28f);
             var matSharedBlk = GetMat("EnaStripeBlackGloss", Palette.EnaStripeBlack, 0.75f, 0.12f);
             var matSharedChr = GetMat("EnaChrome", Palette.EnaChrome, 0.96f, 0.94f);
-            var matSharedGlass = GetTransparentGlassMat("EnaPanoramicWindshield", Palette.WithAlpha(Palette.EnaGlassDark, 0.14f));
-
-            // 100%-OWNED COMMERCIAL FLAGSHIP PLAYABLE FLEET FIRST (Blender 5.3 Studio + Original Police LC79)!
-            var savannaCoach = BuildImportedModVehicle(
-                fleetRoot.transform, startPos, OwnedCoachAssetPath,
-                "Savanna_Express_Coach_KDX057M", "Savanna Express Coach (KDX 057M)", "KDX 057M",
-                isCoach: true, targetLength: 13.2f, massKg: 11200f, motorTorque: 4300f, maxSpeedKmh: 112f,
-                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-            var policeLandCruiser = KenyaPoliceLandCruiserBuilder.BuildKenyaPoliceLandCruiser(
-                fleetRoot.transform, startPos,
-                matSharedTire, matSharedHead, matSharedTail, matSharedInd,
-                matSharedPlate, matSharedInt, matSharedBlk, matSharedChr, matSharedGlass);
-            var savannaLorry = BuildImportedModVehicle(
-                fleetRoot.transform, startPos, OwnedLorryAssetPath,
-                "Savanna_Parcel_Lorry_KDX409G", "Savanna Parcel Lorry (KDX 409G)", "KDX 409G",
-                isCoach: false, targetLength: 8.35f, massKg: 7600f, motorTorque: 3350f, maxSpeedKmh: 98f,
-                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-            var migoriMatatu = BuildImportedModVehicle(
-                fleetRoot.transform, startPos, OwnedMatatuAssetPath,
-                "Migori_Shuttle_Matatu_KDM254M", "Migori 14-Seater Matatu (KDM 254M)", "KDM 254M",
-                isCoach: false, targetLength: 5.35f, massKg: 2650f, motorTorque: 1950f, maxSpeedKmh: 108f,
-                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-            if (migoriMatatu != null)
-            {
-                migoriMatatu.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
-            }
 
             var fleetList = new List<KenyaStreetVehicle>();
-            if (savannaCoach != null) fleetList.Add(savannaCoach);
-            fleetList.Add(policeLandCruiser);
-            if (savannaLorry != null) fleetList.Add(savannaLorry);
-            if (migoriMatatu != null) fleetList.Add(migoriMatatu);
 
-            // Prototype reference models remain available while testing, and are automatically excluded when Commercial-Safe Mode is ON!
-            if (!KenyaCommercialManagerWindow.UseCommercialSafeBrands)
+            // Coach #1: SCANIA MF 1200 (Flagship Long-Distance Kenyan Coach!)
+            var scaniaMf1200 = BuildEnaCoach(fleetRoot.transform, startPos);
+            if (scaniaMf1200 != null)
             {
-                var enaScania = BuildEnaCoach(fleetRoot.transform, startPos);
-                if (enaScania != null) fleetList.Add(enaScania);
-                var isuzuFrr = BuildImportedModVehicle(
-                    fleetRoot.transform, startPos, IsuzuFrrAssetPath,
-                    "Kenyan_Isuzu_FRR_KDL409G", "Kenyan Isuzu FRR (KDL 409G)", "KDL 409G",
-                    isCoach: false, targetLength: 8.3f, massKg: 7600f, motorTorque: 3250f, maxSpeedKmh: 98f,
-                    extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-                if (isuzuFrr != null) fleetList.Add(isuzuFrr);
-                var isuzuTx = BuildImportedModVehicle(
-                    fleetRoot.transform, startPos, IsuzuTxAssetPath,
-                    "Kenyan_Isuzu_TX_Lorry_KCY812M", "Kenyan Isuzu TX Lorry (KCY 812M)", "KCY 812M",
-                    isCoach: false, targetLength: 8.0f, massKg: 8200f, motorTorque: 3350f, maxSpeedKmh: 94f,
-                    extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-                if (isuzuTx != null) fleetList.Add(isuzuTx);
-                var marcopoloG7 = BuildImportedModVehicle(
-                    fleetRoot.transform, startPos, MarcopoloG7AssetPath,
-                    "Marcopolo_G7_Volvo_KDR100E", "Marcopolo G7 Volvo (KDR 100E)", "KDR 100E",
-                    isCoach: true, targetLength: 13.6f, massKg: 11400f, motorTorque: 4250f, maxSpeedKmh: 108f,
-                    extraYawDeg: 180f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-                if (marcopoloG7 != null) fleetList.Add(marcopoloG7);
-                var yutongEts2 = BuildImportedModVehicle(
-                    fleetRoot.transform, startPos, YutongEts2AssetPath,
-                    "Yutong_ZK6888H_ETS2_KDT888Y", "Yutong ZK6888H ETS2 (KDT 888Y)", "KDT 888Y",
-                    isCoach: true, targetLength: 9.85f, massKg: 10400f, motorTorque: 3950f, maxSpeedKmh: 112f,
-                    extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-                if (yutongEts2 != null) fleetList.Add(yutongEts2);
-            }
-            else if (savannaCoach == null)
-            {
-                fleetList.Insert(0, BuildEnaCoach(fleetRoot.transform, startPos));
+                scaniaMf1200.name = "Scania_MF1200_KDK057M";
+                scaniaMf1200.displayName = "Scania MF 1200 (KDK 057M)";
+                scaniaMf1200.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                fleetList.Add(scaniaMf1200);
             }
 
-            // Auto-discover any extra user-converted ETS2 mods (*_ETS2.glb) placed in ImportedModels/Fleet/ via the ETS2 Importer!
-            string fleetDir = "Assets/KenyaStreetSim/ImportedModels/Fleet";
-            if (Directory.Exists(fleetDir))
+            // Coach #2: MAN LION'S COACH (Flagship Long-Distance Kenyan MAN Bus!)
+            var manCoach = BuildImportedModVehicle(
+                fleetRoot.transform, startPos, ManCoachAssetPath,
+                "MAN_Lions_Coach_KDM700N", "MAN Lion's Coach (KDM 700N)", "KDM 700N",
+                isCoach: true, targetLength: 13.8f, massKg: 11600f, motorTorque: 4500f, maxSpeedKmh: 114f,
+                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
+            if (manCoach != null)
             {
-                int extraIdx = 1;
-                foreach (var f in Directory.GetFiles(fleetDir, "*_ETS2.glb"))
+                manCoach.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                // Bind real Blender MAN steering wheel directly so the Captain sits 100% IN HIS SEAT gripping the wheel!
+                foreach (var t in manCoach.GetComponentsInChildren<Transform>(true))
                 {
-                    string assetPath = f.Replace("\\", "/");
-                    if (string.Equals(assetPath, YutongEts2AssetPath, System.StringComparison.OrdinalIgnoreCase)) continue;
-                    string modBase = Path.GetFileNameWithoutExtension(f).Replace("_ETS2", "").Replace("_", " ");
-                    string plate = $"KDU {100 + extraIdx:000}E";
-                    var extraMod = BuildImportedModVehicle(
-                        fleetRoot.transform, startPos, assetPath,
-                        $"ETS2Mod_{extraIdx}_{modBase.Replace(" ", "_")}", $"{modBase} ETS2 ({plate})", plate,
-                        isCoach: true, targetLength: 10.5f, massKg: 10500f, motorTorque: 4000f, maxSpeedKmh: 110f,
-                        extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
-                    if (extraMod != null)
+                    if (t.name == "SteeringWheel_MAN")
                     {
-                        fleetList.Add(extraMod);
-                        extraIdx++;
+                        manCoach.steeringWheelVisual = t;
+                        manCoach.steeringWheelSpinAxis = Vector3.forward;
+                        if (manCoach.cockpitCameraAnchor != null)
+                        {
+                            Vector3 swLocal = manCoach.transform.InverseTransformPoint(t.position);
+                            manCoach.cockpitCameraAnchor.localPosition = new Vector3(swLocal.x, swLocal.y + 0.34f, swLocal.z - 0.36f);
+                        }
+                        break;
                     }
                 }
+                fleetList.Add(manCoach);
             }
 
-            // Attach visible 3D seated passenger cabins to all passenger Coaches & Matatus!
+            // Attach Real ETS2 3D Sculpted Backlit Dashboard + Opening Luggage Bays + Modern Painted Accents + Real Cabin to BOTH Playable Coaches!
+            var ets2DashPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_ETS2_Bus_Dashboard.glb");
+            var matModNavy    = GetMat("CoachModNavy",    Palette.Hex("#0E2858"), 0.80f, 0.38f);
+            var matModCrimson = GetMat("CoachModCrimson", Palette.Hex("#B81422"), 0.82f, 0.32f);
+            var matModGold    = GetMat("CoachModGold",    Palette.Hex("#F2BA22"), 0.85f, 0.65f);
+            var matLugDark    = GetMat("CoachLugDark",    Palette.Hex("#181A1F"), 0.25f, 0.10f);
+
             for (int fi = 0; fi < fleetList.Count; fi++)
             {
-                if (fleetList[fi] != null && fleetList[fi].jobRole == KenyaStreetVehicle.VehicleJobRole.BusPassenger)
+                var veh = fleetList[fi];
+                if (veh == null) continue;
+
+                // 1. Mount REAL ETS2-Grade Sculpted 3D Backlit Dashboard right behind the coach's steering wheel!
+                if (ets2DashPrefab != null && veh.steeringWheelVisual != null)
                 {
-                    if (fleetList[fi].GetComponent<KenyaBusPassengerCabin>() == null)
+                    Vector3 swLocal = veh.transform.InverseTransformPoint(veh.steeringWheelVisual.position);
+                    var dashInst = (GameObject)PrefabUtility.InstantiatePrefab(ets2DashPrefab);
+                    dashInst.name = "ETS2_Scania_MAN_RealDashboard";
+                    dashInst.transform.SetParent(veh.transform, false);
+                    dashInst.transform.localPosition = new Vector3(swLocal.x, swLocal.y + 0.13f, swLocal.z + 0.30f);
+                    dashInst.transform.localRotation = Quaternion.identity;
+                    dashInst.transform.localScale = Vector3.one * 1.05f;
+                    foreach (var col in dashInst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+
+                    // Frame Driver Cockpit Camera cleanly right behind steering wheel & glowing backlit ETS2 gauges!
+                    if (veh.cockpitCameraAnchor != null)
                     {
-                        fleetList[fi].gameObject.AddComponent<KenyaBusPassengerCabin>();
+                        veh.cockpitCameraAnchor.localPosition = new Vector3(swLocal.x, swLocal.y + 0.38f, swLocal.z - 0.44f);
+                        veh.cockpitCameraAnchor.localRotation = Quaternion.Euler(7.0f, 0f, 0f);
                     }
                 }
+
+                // 2. For Scania MF 1200: add sleek Modern Kenyan Painted Trim Stripes + Hinged Opening Left Luggage Bay Doors!
+                if (fi == 0)
+                {
+                    var lugBayRoot = new GameObject("Scania_ModernLivery_And_LuggageBays").transform;
+                    lugBayRoot.SetParent(veh.transform, false);
+                    // Sleek modern Crimson + Metallic Gold executive livery ribbons along both sides + rear roof spoiler!
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        CreateBox($"ScaniaGoldRibbon_{side}",    lugBayRoot, new Vector3(side * 1.295f, 1.56f, 0.1f), new Vector3(0.03f, 0.10f, 11.8f), matModGold, false);
+                        if (side > 0)
+                        {
+                            CreateBox($"ScaniaCrimsonRibbon_{side}", lugBayRoot, new Vector3(side * 1.290f, 1.32f, 0.1f), new Vector3(0.03f, 0.36f, 11.4f), matModCrimson, false);
+                            CreateBox($"ScaniaNavySkirt_{side}",     lugBayRoot, new Vector3(side * 1.285f, 0.88f, 0.1f), new Vector3(0.03f, 0.48f, 11.2f), matModNavy, false);
+                        }
+                        else
+                        {
+                            // Split left lower skirt around openable luggage bays (z = -1.8..+2.4) so bay cavity opens cleanly!
+                            CreateBox("ScaniaCrimsonFront_L", lugBayRoot, new Vector3(-1.290f, 1.32f,  4.05f), new Vector3(0.03f, 0.36f, 3.2f), matModCrimson, false);
+                            CreateBox("ScaniaCrimsonRear_L",  lugBayRoot, new Vector3(-1.290f, 1.32f, -3.70f), new Vector3(0.03f, 0.36f, 3.8f), matModCrimson, false);
+                            CreateBox("ScaniaNavyFront_L",    lugBayRoot, new Vector3(-1.285f, 0.88f,  4.05f), new Vector3(0.03f, 0.48f, 3.2f), matModNavy, false);
+                            CreateBox("ScaniaNavyRear_L",     lugBayRoot, new Vector3(-1.285f, 0.88f, -3.70f), new Vector3(0.03f, 0.48f, 3.8f), matModNavy, false);
+                        }
+                    }
+                    CreateBox("ScaniaAeroSpoiler", lugBayRoot, new Vector3(0f, 3.68f, -6.45f), new Vector3(2.44f, 0.14f, 0.42f), matModCrimson, false);
+
+                    // Animated Left-Side Under-Floor Hinged Luggage Bay Doors + dark recessed luggage cavity!
+                    CreateBox("ScaniaLuggageCavity", lugBayRoot, new Vector3(-0.78f, 1.05f, 0.30f), new Vector3(0.95f, 0.86f, 4.10f), matLugDark, false);
+                    float[] lugZs = { 1.35f, -0.75f };
+                    for (int l = 0; l < lugZs.Length; l++)
+                    {
+                        var hinge = new GameObject($"LuggageHinge_L{l + 1}").transform;
+                        hinge.SetParent(lugBayRoot, false);
+                        hinge.localPosition = new Vector3(-1.31f, 1.48f, lugZs[l]);
+                        CreateBox($"LugDoorPanel_{l}", hinge, new Vector3(0f, -0.44f, 0f), new Vector3(0.05f, 0.88f, 1.98f), matModNavy, false);
+                        CreateBox($"LugDoorCrim_{l}",  hinge, new Vector3(-0.028f, -0.18f, 0f), new Vector3(0.02f, 0.30f, 1.94f), matModCrimson, false);
+                        CreateBox($"LugDoorGold_{l}",  hinge, new Vector3(-0.032f, -0.02f, 0f), new Vector3(0.02f, 0.08f, 1.94f), matModGold, false);
+                    }
+                }
+
+                if (veh.GetComponent<KenyaBusPassengerCabin>() == null)
+                    veh.gameObject.AddComponent<KenyaBusPassengerCabin>();
+                if (veh.GetComponent<KenyaBussidBusCustomizer>() == null)
+                    veh.gameObject.AddComponent<KenyaBussidBusCustomizer>();
             }
 
             for (int fi = 1; fi < fleetList.Count; fi++)
@@ -309,6 +341,9 @@ namespace KenyaStreetSim.Editor
             sysRoot.AddComponent<KenyaBusCareerManager>();
             sysRoot.AddComponent<KenyaEts2RouteAdvisor>();
             sysRoot.AddComponent<KenyaWorldPerformanceManager>();
+            sysRoot.AddComponent<KenyaDriverWalkAround>();
+            sysRoot.AddComponent<KenyaBussidGarageUI>();
+            sysRoot.AddComponent<KenyaRouteRoadClosures>();
             var loop = sysRoot.AddComponent<StreetGameLoop>();
             loop.fleet = fleetList.ToArray();
             loop.stages = stages;
@@ -461,7 +496,7 @@ namespace KenyaStreetSim.Editor
             texSavannaNrm = LoadFirstTex($"{cc0}/CC0_SavannaTerrain_Normal.jpg", $"{cc0}/ACG_KenyaHighlandGrass_Normal.jpg", $"{tf}/Murram_Normal.png");
             texCabroAlb = LoadFirstTex($"{cc0}/CC0_Cabro_Albedo.jpg", $"{tf}/Cabro_Albedo.png");
             texCabroNrm = LoadFirstTex($"{cc0}/CC0_Cabro_Normal.jpg", $"{tf}/Cabro_Normal.png");
-            texPlasterAlb = LoadFirstTex($"{cc0}/CC0_Plaster_Albedo.jpg", $"{tf}/Plaster_Albedo.png");
+            texPlasterAlb = LoadFirstTex($"{tf}/Plaster_Albedo.png", $"{cc0}/CC0_Plaster_Albedo.jpg");
             texPlasterNrm = LoadFirstTex($"{cc0}/CC0_Plaster_Normal.jpg", $"{tf}/Plaster_Normal.png");
             texMabatiAlb = LoadFirstTex($"{cc0}/ACG_KenyaMabatiRoof_Albedo.jpg", $"{cc0}/CC0_Mabati_Albedo.jpg", $"{tf}/Mabati_Albedo.png");
             texMabatiNrm = LoadFirstTex($"{cc0}/ACG_KenyaMabatiRoof_Normal.jpg", $"{cc0}/CC0_Mabati_Normal.jpg", $"{tf}/Mabati_Normal.png");
@@ -706,9 +741,9 @@ namespace KenyaStreetSim.Editor
         {
             var camGo = new GameObject("Main Camera");
             camGo.tag = "MainCamera";
-            float nbiY = KenyaNetworkData.GetElevationAt(-3.6f, -24f);
-            camGo.transform.position = new Vector3(-9.5f, nbiY + 4.8f, -38f);
-            camGo.transform.LookAt(new Vector3(-2f, nbiY + 2.4f, 25f));
+            float nbiY = KenyaNetworkData.GetElevationAt(4.5f, 84f);
+            camGo.transform.position = new Vector3(4.5f, nbiY + 5.8f, 84f);
+            camGo.transform.LookAt(new Vector3(-9f, nbiY + 3.2f, 142f));
 
             var cam = camGo.AddComponent<Camera>();
             cam.allowHDR = true;
@@ -733,24 +768,24 @@ namespace KenyaStreetSim.Editor
             // National Republic of Kenya Ecological Biome Terrain:
             // UV0 samples KenyaBiomeMap.png (1:1 exact Kenyan forests, Kericho/Chebilat tea green, Rift savanna, Tsavo red earth, coastal sand)
             // + URP Lit _DETAIL_MULX2 adds crisp per-meter grass/soil micro-grain & normal relief across every square meter!
-            var matTerrain = GetMat("RiftMurramTerrain", Color.white, 0.08f, 0f, null, texKenyaBiomeMap ?? texSavannaAlb, null, Vector2.one, 1.0f);
+            var matTerrain = GetMat("RiftMurramTerrain", Color.white, 0.06f, 0f, null, texKenyaBiomeMap ?? texSavannaAlb, null, Vector2.one, 1.0f);
             if (texTerrainMicroAlb != null || texTerrainMicroNrm != null)
             {
                 matTerrain.EnableKeyword("_DETAIL_MULX2");
                 if (texTerrainMicroAlb != null)
                 {
                     matTerrain.SetTexture("_DetailAlbedoMap", texTerrainMicroAlb);
-                    matTerrain.SetTextureScale("_DetailAlbedoMap", new Vector2(145f, 96f));
-                    matTerrain.SetFloat("_DetailAlbedoMapScale", 0.72f);
+                    matTerrain.SetTextureScale("_DetailAlbedoMap", new Vector2(180f, 120f));
+                    matTerrain.SetFloat("_DetailAlbedoMapScale", 1.10f);
                 }
                 if (texTerrainMicroNrm != null)
                 {
                     matTerrain.SetTexture("_DetailNormalMap", texTerrainMicroNrm);
-                    matTerrain.SetFloat("_DetailNormalMapScale", 1.35f);
+                    matTerrain.SetFloat("_DetailNormalMapScale", 1.85f);
                 }
                 EditorUtility.SetDirty(matTerrain);
             }
-            var matTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#888C94"), 0.24f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.35f);
+            var matTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
             var matMurramShoulder = GetMat("KenyaMurramShoulder", Color.white, 0.10f, 0f, null, texMurramAlb, texMurramNrm, Vector2.one, 1.3f);
             var matWhiteLine = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
             var matYellowLine = GetMat("RoadLineYellow", Palette.RoadLineYellow, 0.18f);
@@ -763,18 +798,21 @@ namespace KenyaStreetSim.Editor
             var terrainGo = CreateCustomMesh("FullKenyaTerrainHills", parent, Vector3.zero, Quaternion.identity, Vector3.one, KenyaSculptedMeshFactory.RiftValleyTerrainMesh, matTerrain, withMeshCollider: true);
             terrainGo.isStatic = true;
 
-            // Deep safety physics floor well below lowest coastal water level so no vehicle can ever fall out of world
-            CreateBox("KenyaPhysicsSubfloor", parent, new Vector3(-360f, -4.2f, 570f), new Vector3(4100f, 0.5f, 2700f), matTerrain, withCollider: true);
+            // Deep safety physics floor well below lowest coastal water level across full scaled-up Kenya
+            float ms = KenyaNetworkData.MapScale;
+            CreateBox("KenyaPhysicsSubfloor", parent, new Vector3(-360f * ms, -4.2f, 570f * ms), new Vector3(4400f * ms, 0.5f, 2900f * ms), matTerrain, withCollider: true);
 
-            // Shimmering Lake Victoria (Sori -> Homa Bay -> Kendu Bay -> Kisumu), Lake Naivasha, Lake Nakuru & Indian Ocean (Mombasa -> Kilifi -> Malindi)!
-            CreateBox("LakeVictoriaWaterPlane",  parent, new Vector3(-2120f, 0.35f,  340f), new Vector3(520f, 0.2f, 1320f), matLakeWater, false);
-            CreateBox("WinamGulfWaterPlane",     parent, new Vector3(-1690f, 0.32f,  660f), new Vector3(260f, 0.2f,  230f), matLakeWater, false);
-            float naivY = KenyaNetworkData.GetElevationAt(-150f, 435f) - 0.22f;
-            float nakuY = KenyaNetworkData.GetElevationAt(-345f, 585f) - 0.22f;
-            CreateBox("LakeNaivashaWaterPlane",  parent, new Vector3( -150f, naivY,  435f), new Vector3(110f, 0.2f,   82f), matLakeWater, false);
-            CreateBox("LakeNakuruWaterPlane",    parent, new Vector3( -345f, nakuY,  585f), new Vector3(115f, 0.2f,   85f), matLakeWater, false);
-            CreateBox("IndianOceanMombasaPlane", parent, new Vector3( 1265f, 0.28f, -385f), new Vector3(520f, 0.2f,  460f), matOceanWater, false);
-            CreateBox("IndianOceanMalindiPlane", parent, new Vector3( 1435f, 0.28f,   35f), new Vector3(340f, 0.2f,  680f), matOceanWater, false);
+            // Shimmering Lake Victoria, Lake Naivasha, Lake Nakuru & Indian Ocean scaled 1:1 with KenyaNetworkData.MapScale!
+            CreateBox("LakeVictoriaWaterPlane",  parent, new Vector3(-2120f * ms, 0.35f,  340f * ms), new Vector3(540f * ms, 0.2f, 1360f * ms), matLakeWater, false);
+            CreateBox("WinamGulfWaterPlane",     parent, new Vector3(-1690f * ms, 0.32f,  660f * ms), new Vector3(260f * ms, 0.2f,  230f * ms), matLakeWater, false);
+            Vector2 naivXZ = KenyaNetworkData.ScaleXZ(-150f, 435f);
+            Vector2 nakuXZ = KenyaNetworkData.ScaleXZ(-345f, 585f);
+            float naivY = KenyaNetworkData.GetElevationAt(naivXZ) - 0.22f;
+            float nakuY = KenyaNetworkData.GetElevationAt(nakuXZ) - 0.22f;
+            CreateBox("LakeNaivashaWaterPlane",  parent, new Vector3(naivXZ.x, naivY, naivXZ.y), new Vector3(110f * ms, 0.2f, 82f * ms), matLakeWater, false);
+            CreateBox("LakeNakuruWaterPlane",    parent, new Vector3(nakuXZ.x, nakuY, nakuXZ.y), new Vector3(115f * ms, 0.2f, 85f * ms), matLakeWater, false);
+            CreateBox("IndianOceanMombasaPlane", parent, new Vector3( 1265f * ms, 0.28f, -385f * ms), new Vector3(540f * ms, 0.2f, 480f * ms), matOceanWater, false);
+            CreateBox("IndianOceanMalindiPlane", parent, new Vector3( 1435f * ms, 0.28f,   35f * ms), new Vector3(360f * ms, 0.2f, 700f * ms), matOceanWater, false);
 
             // 2. Smooth 3D Catmull-Rom Extruded Variable-Width PBR Highways (2-Lane, 3-Lane Climbing & 6-Lane City!) + 10 Roundabouts!
             KenyaRoadSplineBuilder.BuildAllHighwayAndRoundaboutGeometry(
@@ -794,17 +832,23 @@ namespace KenyaStreetSim.Editor
             var matLampGlow = GetMat("LampGlow", Palette.LampGlow, 0.6f, 0f, Palette.LampGlow * 0.5f);
             var matHousing = GetMat("SignalHousing", Palette.SignalHousing, 0.35f, 0.3f);
             var matLens = GetMat("SignalLensBase", Palette.SignalOff, 0.7f, 0.1f, Color.black);
-            var matBark = GetMat("AcaciaBarkPBR", Color.white, 0.10f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
-            var matLeaf = GetMat("AcaciaLeafAlpha", Color.white, 0.12f, 0f, null, texLeafCluster, null, Vector2.one, 1f, alphaClipDoubleSided: true);
+            var matBark = GetMat("AcaciaBarkPBR", new Color(0.76f, 0.70f, 0.62f), 0.08f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
+            var texAcaciaReal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Acacia_Canopy.png") ?? texLeafCluster;
+            var texJacarandaReal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Jacaranda_Blossom.png") ?? texLeafCluster;
+            var matLeaf = GetMat("NairobiAcaciaRealLeaf", new Color(0.95f, 0.98f, 0.90f), 0.14f, 0f, null, texAcaciaReal, null, Vector2.one, 1f, alphaClipDoubleSided: true);
+            var matJacarandaLeaf = GetMat("NairobiJacarandaRealLeaf", Color.white, 0.16f, 0f, null, texJacarandaReal, null, Vector2.one, 1f, alphaClipDoubleSided: true);
+            var realAcaciaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{RealTreesFolder}/Kenya_Tree_Acacia_Real.glb");
+            var realJacarandaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{RealTreesFolder}/Kenya_Tree_Jacaranda_Real.glb");
 
-            // Elevation-following Interlocking Cabro sidewalks flanking Nairobi's 6-Lane Uhuru / Haile Selassie Boulevard (halfW = 10.8m!)
+            // Elevation-following Interlocking Cabro sidewalks flanking Nairobi's grand 6-Lane Uhuru / Haile Selassie Boulevard (Z = -140 .. +420!)
             const float cbdCurbX = 11.10f;
             const float cbdWalkX = 13.75f;
-            for (int seg = 0; seg < 8; seg++)
+            for (int seg = 0; seg < 16; seg++)
             {
-                float z0 = -52f + seg * 22.25f;
-                float z1 = z0 + 22.25f;
+                float z0 = -120f + seg * 32f;
+                float z1 = z0 + 32f;
                 float zMid = (z0 + z1) * 0.5f;
+                // Leave clean driveway breaks at Nairobi Main Bus Station (-X around Z=120) and cross-avenues!
                 float y0 = KenyaNetworkData.GetElevationAt(0f, z0);
                 float y1 = KenyaNetworkData.GetElevationAt(0f, z1);
                 float yMid = (y0 + y1) * 0.5f;
@@ -813,6 +857,7 @@ namespace KenyaStreetSim.Editor
 
                 for (int side = -1; side <= 1; side += 2)
                 {
+                    if (side == -1 && Mathf.Abs(zMid - 120f) < 34f) continue; // Open slip-lane mouth for Nairobi Off-Road Bus Station!
                     var curb = CreateBox($"NairobiCurb_{seg}_{side}", cbd, new Vector3(side * cbdCurbX, yMid + 0.08f, zMid), new Vector3(0.46f, 0.24f, len), matCurb, true);
                     curb.transform.rotation = Quaternion.Euler(pitch, 0f, 0f);
                     var walk = CreateBox($"NairobiSidewalk_{seg}_{side}", cbd, new Vector3(side * cbdWalkX, yMid + 0.08f, zMid), new Vector3(4.85f, 0.24f, len), matCabro, true);
@@ -820,23 +865,18 @@ namespace KenyaStreetSim.Editor
                 }
             }
 
-            // Zebra Crossing & Working 3-Color Traffic Light spanning the 6-Lane Nairobi CBD Plaza (Z = 95)
-            float z95Y = KenyaNetworkData.GetElevationAt(0f, 95f);
-            for (float x = -9.6f; x <= 9.6f; x += 1.25f)
-            {
-                CreateBox($"NairobiZebra_{x:0.0}", cbd, new Vector3(x, z95Y + 0.022f, 95f), new Vector3(0.58f, 0.016f, 3.2f), matWhite, false);
-            }
-
+            // Working 3-Color Traffic Light spanning the 6-Lane Nairobi CBD Plaza (Z = 210, ZERO street jaywalkers — Metallic Footbridge used!)
+            float z95Y = KenyaNetworkData.GetElevationAt(0f, 210f);
             var lightGo = new GameObject("NairobiTrafficLight");
             lightGo.transform.SetParent(cbd, false);
-            lightGo.transform.position = new Vector3(0f, z95Y, 95f);
+            lightGo.transform.position = new Vector3(0f, z95Y, 210f);
             var ctrl = lightGo.AddComponent<StreetTrafficLight>();
-            ctrl.intersectionZ = 95f;
+            ctrl.intersectionZ = 210f;
             var mainRed = new List<Renderer>();
             var mainYel = new List<Renderer>();
             var mainGrn = new List<Renderer>();
-            BuildTrafficGantry(lightGo.transform, new Vector3(-12.2f, KenyaNetworkData.GetElevationAt(-12.2f, 102f) + 0.16f, 102f), 180f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
-            BuildTrafficGantry(lightGo.transform, new Vector3( 12.2f, KenyaNetworkData.GetElevationAt( 12.2f,  88f) + 0.16f,  88f),   0f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
+            BuildTrafficGantry(lightGo.transform, new Vector3(-12.2f, KenyaNetworkData.GetElevationAt(-12.2f, 217f) + 0.16f, 217f), 180f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
+            BuildTrafficGantry(lightGo.transform, new Vector3( 12.2f, KenyaNetworkData.GetElevationAt( 12.2f, 203f) + 0.16f, 203f),   0f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
             ctrl.mainRedLenses = mainRed.ToArray();
             ctrl.mainYellowLenses = mainYel.ToArray();
             ctrl.mainGreenLenses = mainGrn.ToArray();
@@ -844,14 +884,13 @@ namespace KenyaStreetSim.Editor
             // Iconic KICC Tower (Cylindrical Kenyatta International Convention Centre + Helipad!) + Nairobi Glass Skyline
             BuildKiccAndNairobiSkyline(cbd);
 
-            // Nairobi Street Lamps & Branching Acacia Trees + KPLC Power Lines flanking the 6-lane boulevard
-            for (float z = -42f; z <= 118f; z += 26f)
+            // Nairobi Street Lamps & Blooming Jacarandas / Shade Acacias flanking the grand 6-lane boulevard
+            for (float z = -96f; z <= 360f; z += 34f)
             {
-                if (Mathf.Abs(z - 95f) < 12f) continue;
+                if (Mathf.Abs(z - 210f) < 16f || Mathf.Abs(z - 120f) < 36f || Mathf.Abs(z - 42f) < 16f) continue;
                 float zy = KenyaNetworkData.GetElevationAt(0f, z);
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    if (side == -1 && Mathf.Abs(z - 40f) < 14f) continue;
                     var lamp = new GameObject($"NairobiLamp_{z:0}_{side}").transform;
                     lamp.SetParent(cbd, false);
                     lamp.position = new Vector3(side * 11.65f, zy + 0.16f, z);
@@ -878,23 +917,51 @@ namespace KenyaStreetSim.Editor
                         pointLights.Add(pl);
                     }
 
-                    // Branching Acacia tree in stone planter
+                    // Iconic Real Sculpted Nairobi Jacaranda & Shade Acacia in stone planters!
                     float tz = z + 13f;
-                    if (tz < 118f && Mathf.Abs(tz - 95f) > 12f && !(side == -1 && Mathf.Abs(tz - 40f) < 14f))
+                    bool clearOfNbiInfra = tz < 355f &&
+                                           Mathf.Abs(tz - 210f) > 18f &&
+                                           Mathf.Abs(tz - 45f) > 16f &&
+                                           Mathf.Abs(tz - 345f) > 16f &&
+                                           !(side == -1 && Mathf.Abs(tz - 120f) < 38f) &&
+                                           !(side == 1 && Mathf.Abs(tz - 92f) < 30f);
+                    if (clearOfNbiInfra)
                     {
                         float tzy = KenyaNetworkData.GetElevationAt(side * 13.9f, tz);
-                        var tree = new GameObject($"NairobiAcacia_{tz:0}_{side}").transform;
+                        bool useJacaranda = (Mathf.Abs(Mathf.RoundToInt(z)) / 26 + (side > 0 ? 1 : 0)) % 2 == 0;
+                        var tree = new GameObject(useJacaranda ? $"NairobiJacaranda_{tz:0}_{side}" : $"NairobiAcacia_{tz:0}_{side}").transform;
                         tree.SetParent(cbd, false);
                         tree.position = new Vector3(side * 13.9f, tzy + 0.16f, tz);
-                        CreateBox("Planter", tree, new Vector3(0f, 0.22f, 0f), new Vector3(1.65f, 0.44f, 1.65f), matCurb, true);
-                        CreateCustomMesh("Trunk", tree, new Vector3(0f, 0.40f, 0f), Quaternion.Euler(0f, tz * 13f, 0f), Vector3.one, KenyaSculptedMeshFactory.TreeTrunkMesh, matBark, false);
-                        CreateCustomMesh("Crown", tree, new Vector3(0f, 0.40f, 0f), Quaternion.Euler(0f, tz * 13f, 0f), Vector3.one, KenyaSculptedMeshFactory.TreeFoliageMesh, matLeaf, false);
+                        CreateBox("Planter", tree, new Vector3(0f, 0.22f, 0f), new Vector3(1.75f, 0.44f, 1.75f), matCurb, true);
+                        var chosenPrefab = useJacaranda ? (realJacarandaPrefab ?? realAcaciaPrefab) : (realAcaciaPrefab ?? realJacarandaPrefab);
+                        if (chosenPrefab != null)
+                        {
+                            var inst = (GameObject)PrefabUtility.InstantiatePrefab(chosenPrefab);
+                            inst.name = useJacaranda ? "RealJacarandaTree" : "RealAcaciaTree";
+                            inst.transform.SetParent(tree, false);
+                            inst.transform.localPosition = new Vector3(0f, 0.36f, 0f);
+                            inst.transform.localRotation = Quaternion.Euler(0f, tz * 17f + side * 45f, 0f);
+                            float scl = useJacaranda ? 0.86f : 0.92f;
+                            inst.transform.localScale = Vector3.one * scl;
+                            foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
+                            {
+                                bool isCanopy = mr.gameObject.name.IndexOf("Canopy", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                mr.gameObject.name.IndexOf("Leaf", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                                mr.sharedMaterial = isCanopy ? (useJacaranda ? matJacarandaLeaf : matLeaf) : matBark;
+                                mr.shadowCastingMode = ShadowCastingMode.On;
+                            }
+                        }
+                        else
+                        {
+                            CreateCustomMesh("Trunk", tree, new Vector3(0f, 0.40f, 0f), Quaternion.Euler(0f, tz * 13f, 0f), Vector3.one, KenyaSculptedMeshFactory.TreeTrunkMesh, matBark, false);
+                            CreateCustomMesh("Crown", tree, new Vector3(0f, 0.40f, 0f), Quaternion.Euler(0f, tz * 13f, 0f), Vector3.one, KenyaSculptedMeshFactory.TreeFoliageMesh, matLeaf, false);
+                        }
                     }
                 }
             }
 
             // KPLC Utility Poles & Sagging Power Cables along East side of Nairobi CBD (grounded per pole!)
-            BuildKplcPowerStretch(cbd, new Vector3(15.6f, 0f, -45f), new Vector3(15.6f, 0f, 115f), 5);
+            BuildKplcPowerStretch(cbd, new Vector3(15.6f, 0f, -85f), new Vector3(15.6f, 0f, 325f), 10);
 
             // 20 MAJOR KENYAN TOWN REFUELLABLE PETROL STATIONS (TotalEnergies/TotalX, Shell/SavannaFuel, Rubis/Rubix!)
             // Strictly verified OFF all roads AND at least 32m clear of EVERY roundabout outer edge!
@@ -974,20 +1041,20 @@ namespace KenyaStreetSim.Editor
             // Iconic KICC Cylindrical Tower + Revolving Restaurant Crown + Helipad overlooking Nairobi CBD (grounded to 3D elevation!)
             var kicc = new GameObject("KICC_Tower_Nairobi").transform;
             kicc.SetParent(sky, false);
-            float kiccY = KenyaNetworkData.GetElevationAt(-42f, 65f);
-            kicc.position = new Vector3(-42f, kiccY, 65f);
+            float kiccY = KenyaNetworkData.GetElevationAt(-68f, 166f);
+            kicc.position = new Vector3(-68f, kiccY, 166f);
             CreateBox("KiccPodium", kicc, new Vector3(0f, 4.5f, 0f), new Vector3(24f, 9f, 24f), matKiccStone, false);
             CreateCylinder("KiccMainShaft", kicc, new Vector3(0f, 32f, 0f), new Vector3(14f, 26f, 14f), matKiccStone);
             CreateCylinder("KiccGlassBand", kicc, new Vector3(0f, 54f, 0f), new Vector3(16.5f, 2.2f, 16.5f), matGlassTower);
             CreateCylinder("KiccHelipadCrown", kicc, new Vector3(0f, 58.5f, 0f), new Vector3(18.5f, 1.4f, 18.5f), matKiccStone);
             CreateWorldSignText("KiccTitle", kicc, "KICC NAIROBI", new Vector3(8.5f, 58.6f, 0f), new Vector2(12f, 2.2f), 5.5f, Palette.UiAccentAmber, Quaternion.Euler(0f, -90f, 0f), noWrap: true);
 
-            // Britam / UAP-inspired sleek Nairobi skyline glass towers behind the 6-lane boulevard shops
-            float bY = KenyaNetworkData.GetElevationAt(48f, 88f);
-            CreateBox("BritamStyleTower", sky, new Vector3(48f, bY + 34f, 88f), new Vector3(15f, 68f, 15f), matGlassTower, false);
-            CreateBox("BritamSpire", sky, new Vector3(48f, bY + 72f, 88f), new Vector3(5f, 14f, 5f), matSteel, false);
-            CreateBox("UapStyleTower", sky, new Vector3(-48f, KenyaNetworkData.GetElevationAt(-48f, 18f) + 28f, 18f), new Vector3(16f, 56f, 14f), matGlassTower, false);
-            CreateBox("ImStyleTower", sky, new Vector3(48f, KenyaNetworkData.GetElevationAt(48f, -22f) + 23f, -22f), new Vector3(14f, 46f, 14f), matGlassTower, false);
+            // Britam / UAP-inspired sleek Nairobi skyline glass towers behind the 6-lane boulevard & urban blocks
+            float bY = KenyaNetworkData.GetElevationAt(68f, 165f);
+            CreateBox("BritamStyleTower", sky, new Vector3(68f, bY + 34f, 165f), new Vector3(15f, 68f, 15f), matGlassTower, false);
+            CreateBox("BritamSpire", sky, new Vector3(68f, bY + 72f, 165f), new Vector3(5f, 14f, 5f), matSteel, false);
+            CreateBox("UapStyleTower", sky, new Vector3(-68f, KenyaNetworkData.GetElevationAt(-68f, 84f) + 28f, 84f), new Vector3(16f, 56f, 14f), matGlassTower, false);
+            CreateBox("ImStyleTower", sky, new Vector3(68f, KenyaNetworkData.GetElevationAt(68f, 12f) + 23f, 12f), new Vector3(14f, 46f, 14f), matGlassTower, false);
         }
 
         private static BusStageZone[] BuildAllSixteenKenyaTownsAndStages(Transform parent, List<Light> pointLights, List<Renderer> glowRenderers)
@@ -1066,9 +1133,10 @@ namespace KenyaStreetSim.Editor
 
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        if (h == 0 && side == 1 && Mathf.Abs(roadPt.z - 12f) < 26f) continue;
-                        if (h == 0 && Mathf.Abs(roadPt.z - 95f) < 12f) continue;
-                        if (side == -1 && Mathf.Abs(arcOffset - chosenStageArc) < 16f) continue; // clear bay for verified Terminal shelter!
+                        if (h == 0 && side == 1 && Mathf.Abs(roadPt.z - 92f) < 34f) continue; // Clear Nairobi Petrol Station IN/OUT!
+                        if (h == 0 && side == -1 && Mathf.Abs(roadPt.z - 120f) < 42f) continue; // Clear Nairobi Off-Road Main Bus Station!
+                        if (h == 0 && (Mathf.Abs(roadPt.z - 45f) < 18f || Mathf.Abs(roadPt.z - 208f) < 20f || Mathf.Abs(roadPt.z - 345f) < 18f)) continue; // Clear urban cross-avenues & traffic light!
+                        if (side == -1 && Mathf.Abs(arcOffset - chosenStageArc) < 34f) continue; // Clear off-road Bus Terminal Depot!
 
                         float wFront = 13.5f + (float)rng.NextDouble() * 4.0f;
                         float depth = 10.8f;
@@ -1105,18 +1173,32 @@ namespace KenyaStreetSim.Editor
                             {
                                 var apron = CreateBox($"Apron_{h}_{k}_{side}", townGo, apronPos, new Vector3(wFront + 1.2f, 0.24f, 3.8f), matCabro, true);
                                 apron.transform.rotation = Quaternion.Euler(0f, shopYaw, 0f);
+
+                                // Living Kenyan Major City sidewalk pedestrians patrolling safely along verified shopfronts!
+                                if (hub.tier == KenyaNetworkData.TownTier.MajorCity && k < 2 && side == 1)
+                                {
+                                    Vector3 pWalkA = apronPos - roadFwd * (wFront * 0.36f) + Vector3.up * 0.14f;
+                                    Vector3 pWalkB = apronPos + roadFwd * (wFront * 0.36f) + Vector3.up * 0.14f;
+                                    var cityPed = CreateArticulatedPedestrianLocal(townGo, $"CityWalker_{h}_{k}", pWalkA, curveYaw, h * 11 + k * 3 + 7);
+                                    cityPed.mode = KenyaPedestrianAI.BehaviorMode.SidewalkPatrol;
+                                    cityPed.pointA = pWalkA;
+                                    cityPed.pointB = pWalkB;
+                                    cityPed.walkSpeed = 1.32f + (k % 2) * 0.22f;
+                                }
                             }
                         }
 
-                        Color facadeCol = hub.biome == KenyaNetworkData.KenyaBiome.CoastalMombasa
+                        Color rawFacadeCol = hub.biome == KenyaNetworkData.KenyaBiome.CoastalMombasa
                             ? (k % 2 == 0 ? Palette.FacadeCream : Palette.Hex("#E9E4D8"))
                             : Palette.BuildingFacades[rng.Next(Palette.BuildingFacades.Length)];
+                        // Lift Kenyan plaster cleanly toward sunlit architectural stucco (zero dark grunge walls!)
+                        Color facadeCol = Color.Lerp(rawFacadeCol, new Color(0.97f, 0.95f, 0.91f), 0.36f);
                         Color awningCol = Palette.ShopAwnings[rng.Next(Palette.ShopAwnings.Length)];
                         string shopTitle = (k == 0 && side == 1)
                             ? $"{hub.name.ToUpperInvariant()} PLAZA"
                             : ShopNames[shopCounter++ % ShopNames.Length];
 
-                        var facadeMat = GetMat($"FacadePBR_{ColorUtility.ToHtmlStringRGB(facadeCol)}", facadeCol, 0.16f, 0f, null, texPlasterAlb, texPlasterNrm, new Vector2(3f, 2.5f), 1.1f);
+                        var facadeMat = GetMat($"FacadePBR_{ColorUtility.ToHtmlStringRGB(facadeCol)}", facadeCol, 0.14f, 0f, null, texPlasterAlb, texPlasterNrm, new Vector2(0.85f, 0.85f), 0.45f);
                         var awningMat = GetMat($"AwningMabati_{ColorUtility.ToHtmlStringRGB(awningCol)}", awningCol, 0.35f, 0.25f, null, texMabatiAlb, texMabatiNrm, new Vector2(5f, 1f), 1.25f);
 
                         BuildKenyanShopBuilding(
@@ -1133,68 +1215,198 @@ namespace KenyaStreetSim.Editor
                     }
                 }
 
-                // 3. Build the verified Roundabout-Clear Kenyan Coach Bus Stage Terminal!
+                // 3. Build Real Off-Road Major-Town Bus Station Depot BESIDE the road (Major Cities & Regional Hubs!)
+                //    or neat roadside Coach Shelter (small Transit Towns), with departureSpawnAnchor inside Bay 1!
                 Vector3 stageRight = Vector3.Cross(Vector3.up, stageRoadFwd).normalized;
                 float stageYaw = Mathf.Atan2(stageRoadFwd.x, stageRoadFwd.z) * Mathf.Rad2Deg;
                 float stageRoadHalfW = KenyaNetworkData.IsInsideMajorCityCorridor(new Vector2(stageRoadPt.x, stageRoadPt.z)) ? 10.6f : 7.4f;
 
+                var depotPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_BusStation_Depot.glb");
+                bool useFullOffRoadStation = depotPrefab != null && (hub.tier == KenyaNetworkData.TownTier.MajorCity || hub.tier == KenyaNetworkData.TownTier.RegionalHub);
+
+                Vector3 stationCenter = Vector3.zero;
+                float stationSide = -1f; // Prefer Left curb side (Kenyan LHT)
+                bool placedOffRoadStation = false;
+                if (useFullOffRoadStation)
+                {
+                    float[] sideTries = { -1f, 1f };
+                    for (int st = 0; st < sideTries.Length && !placedOffRoadStation; st++)
+                    {
+                        float s = sideTries[st];
+                        Vector3 cand = stageRoadPt + stageRight * (s * (stageRoadHalfW + 14.5f));
+                        float yawTest = stageYaw + (s > 0f ? 180f : 0f);
+                        if (KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(cand.x, cand.z), 26f) &&
+                            KenyaNetworkData.IsFootprintClearOfAllRoads(cand, 10.5f, 21.0f, yawTest, minBufferFromTarmacEdge: 2.2f))
+                        {
+                            stationCenter = cand;
+                            stationSide = s;
+                            placedOffRoadStation = true;
+                        }
+                    }
+                }
+
                 var stageGo = new GameObject($"BusStage_{h + 1:00}_{hub.name}");
                 stageGo.transform.SetParent(townGo, false);
-                Vector3 stageWorldPos = stageRoadPt - stageRight * (stageRoadHalfW - 2.6f);
-                stageWorldPos.y = KenyaNetworkData.GetElevationAt(stageWorldPos.x, stageWorldPos.z);
-                stageGo.transform.position = stageWorldPos;
-                stageGo.transform.rotation = Quaternion.Euler(0f, stageYaw, 0f);
-
                 var zone = stageGo.AddComponent<BusStageZone>();
                 zone.stageIndex = h;
-                zone.stageName = $"{hub.name} Coach Terminal";
+                zone.stageName = placedOffRoadStation ? $"{hub.name} Main Bus Station" : $"{hub.name} Coach Stop";
                 zone.rewardKes = hub.fareKes;
                 zone.passengerCount = hub.passengers;
 
-                var padGo = CreateBox("StageFloorPad", stageGo.transform, new Vector3(0.4f, 0.03f, 0f), new Vector3(5.2f, 0.025f, 16.5f), matZone, false);
-                zone.floorPadRenderer = padGo.GetComponent<Renderer>();
+                var depAnchor = new GameObject("DepartureBaySpawnAnchor").transform;
+                depAnchor.SetParent(stageGo.transform, false);
+                zone.departureSpawnAnchor = depAnchor;
 
-                var beaconGo = CreateBox("StageBeaconDiamond", stageGo.transform, new Vector3(0.4f, 6.2f, 0f), new Vector3(1.25f, 1.25f, 1.25f), matBeacon, false);
-                beaconGo.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
-                zone.beaconVisual = beaconGo.transform;
-
-                var shelter = new GameObject("CoachStageShelter").transform;
-                shelter.SetParent(stageGo.transform, false);
-                shelter.localPosition = new Vector3(-5.8f, 0.16f, 0f);
-                string stageHeader = KenyaCommercialManagerWindow.UseCommercialSafeBrands ? "SAVANNA COACH STAGE" : "ENA COACH TERMINAL";
-                var stageKitPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{WorldKitFolder}/Kenya_BusStage_Terminal.glb");
-                if (stageKitPrefab != null)
+                Transform shelter;
+                if (placedOffRoadStation)
                 {
-                    var stInst = (GameObject)PrefabUtility.InstantiatePrefab(stageKitPrefab);
-                    stInst.name = "BlenderStageTerminal";
-                    stInst.transform.SetParent(shelter, false);
-                    stInst.transform.localPosition = Vector3.zero;
-                    stInst.transform.localRotation = Quaternion.identity;
-                    var fascia = stInst.transform.Find("ShelterFascia");
-                    if (fascia != null && fascia.localPosition.x < 0f)
+                    // REAL OFF-ROAD MAJOR-TOWN BUS STATION BESIDE THE HIGHWAY (NOT ON THE ROAD!)
+                    // Remember: Blender +X (Ticket Office) -> Unity -X; Blender -X (Open Yellow Coach Bays) -> Unity +X!
+                    // So when stationSide == -1 (left of highway), Unity +X faces the highway (0 deg offset!); when right (+1), rotate 180°!
+                    stationCenter.y = KenyaNetworkData.GetElevationAt(stationCenter.x, stationCenter.z) + 0.06f;
+                    float depotRotY = stageYaw + (stationSide > 0f ? 180f : 0f);
+
+                    stageGo.transform.position = stationCenter;
+                    stageGo.transform.rotation = Quaternion.Euler(0f, depotRotY, 0f);
+
+                    var depotInst = (GameObject)PrefabUtility.InstantiatePrefab(depotPrefab);
+                    depotInst.name = "BlenderOffRoadBusStation";
+                    depotInst.transform.SetParent(stageGo.transform, false);
+                    depotInst.transform.localPosition = Vector3.zero;
+                    depotInst.transform.localRotation = Quaternion.identity;
+                    // Add collider on rear Ticket Office ONLY (-8.4 local X, away from highway; leave all 3 coach drive-through bays 100% open!)
+                    var officeCol = new GameObject("TicketOfficeCollider");
+                    officeCol.transform.SetParent(stageGo.transform, false);
+                    officeCol.transform.localPosition = new Vector3(-8.4f, 2.2f, 0f);
+                    officeCol.AddComponent<BoxCollider>().size = new Vector3(5.4f, 4.2f, 24.4f);
+
+                    // Paved IN & OUT Slip-Lanes connecting Bus Station (+X highway side) cleanly to the Highway!
+                    var matStTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
+                    var matStWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
+                    var matStGreen  = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
+                    var matStSteel  = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
+                    KenyaCityAndInfraBuilder.BuildPetrolStationSlipLanes(stageGo.transform, matStTarmac, matStWhite, matStGreen, matStSteel, highwaySideSign: 1f, inLabel: "IN ▸\nBUSES");
+
+                    // Bold Bus Station Title Sign on front canopy fascia (+4.98 local X facing out toward the passing highway!)
+                    CreateWorldSignText("BusStationTitle", stageGo.transform, $"{hub.name.ToUpperInvariant()} MAIN BUS STATION\nBAY 1 • BAY 2 • BAY 3  •  LONG-DISTANCE COACHES", new Vector3(4.98f, 6.72f, 0f), new Vector2(28.0f, 0.90f), 4.2f, Color.white, Quaternion.Euler(0f, -90f, 0f));
+
+                    // Bus Bay 1 Boarding Pad & Departure Anchor cleanly CENTERED in the wide open yellow-lined coach lane (+4.5 local X)!
+                    var padGo = CreateBox("StageFloorPad", stageGo.transform, new Vector3(4.5f, 0.16f, 0f), new Vector3(5.6f, 0.03f, 18.0f), matZone, false);
+                    zone.floorPadRenderer = padGo.GetComponent<Renderer>();
+                    var beaconGo = CreateBox("StageBeaconDiamond", stageGo.transform, new Vector3(4.5f, 8.2f, 0f), new Vector3(1.35f, 1.35f, 1.35f), matBeacon, false);
+                    beaconGo.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
+                    zone.beaconVisual = beaconGo.transform;
+
+                    // Point bus cleanly forward toward highway travel direction from inside open Bay 1!
+                    depAnchor.localPosition = new Vector3(4.5f, 0.38f, 0f);
+                    depAnchor.rotation = Quaternion.Euler(0f, stageYaw, 0f);
+                    shelter = stageGo.transform;
+
+                    // Waiting Kenyan passengers standing squarely on the raised tiled waiting concourse (-1.65 local X, facing +90° toward Bay 1)!
+                    int commuterCount = (h == 0) ? 6 : 5;
+                    var commuters = new KenyaPedestrianAI[commuterCount];
+                    for (int c = 0; c < commuterCount; c++)
                     {
-                        stInst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                        float zSpread = Mathf.Lerp(-8.5f, 8.5f, c / (float)Mathf.Max(1, commuterCount - 1));
+                        float xStagger = -1.55f - (c % 2) * 0.55f;
+                        var ped = CreateArticulatedPedestrianLocal(stageGo.transform, $"StationPax_{h}_{c}", new Vector3(xStagger, 0.44f, zSpread), 90f, h * 13 + c);
+                        ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                        ped.stageIndex = h;
+                        commuters[c] = ped;
                     }
-                    var bc = stInst.AddComponent<BoxCollider>();
-                    bc.center = new Vector3(-0.35f, 1.65f, 0f);
-                    bc.size = new Vector3(2.8f, 3.3f, 10.2f);
-                    CreateWorldSignText("StageSignText", shelter, $"{stageHeader}\n{hub.name.ToUpperInvariant()}", new Vector3(1.74f, 3.28f, 0f), new Vector2(9.2f, 0.72f), 2.7f, Palette.EnaBodyWhite, Quaternion.Euler(0f, -90f, 0f));
+                    zone.waitingCommuters = commuters;
+
+                    // BUSSID Modern Terminal Signage (Booking Office + Digital Departure Board!)
+                    CreateWorldSignText("BookingOfficeTxt", stageGo.transform, "TICKETS & BOOKING OFFICE\nPARCEL DESK  •  M-PESA", new Vector3(-5.92f, 3.68f, 0f), new Vector2(10.5f, 1.1f), 2.8f, Color.white, Quaternion.Euler(0f, -90f, 0f));
+                    CreateWorldSignText("DepartureBoardTxt", stageGo.transform, $"DEPARTURES — {hub.name.ToUpperInvariant()}\nBAY 1: MOMBASA 16:30  •  BAY 2: KISUMU  •  BAY 3: ELDORET", new Vector3(-2.98f, 4.48f, 0f), new Vector2(5.6f, 0.96f), 1.9f, Palette.Hex("#14E8FF"), Quaternion.Euler(0f, -90f, 0f));
+
+                    // STATION LUGGAGE HELPER + 3D SUITCASES STACK right beside the Luggage Trolley!
+                    // When player opens door at the station, Helper visibly walks over & loads suitcases into the open bus luggage bay!
+                    var helperPed = CreateArticulatedPedestrianLocal(stageGo.transform, $"StationLuggageHelper_{h}", new Vector3(-1.35f, 0.44f, 4.0f), 90f, h * 19 + 3);
+                    helperPed.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                    zone.luggageHelper = helperPed.transform;
+                    // Give Helper a bright high-visibility Kenyan Station Loader orange safety vest!
+                    var matLoaderVest = GetMat("StationLoaderVest", Palette.Hex("#FF7B14"), 0.35f);
+                    CreateBox("LoaderSafetyVest", helperPed.transform, new Vector3(0f, 1.12f, 0f), new Vector3(0.42f, 0.48f, 0.28f), matLoaderVest, false);
+
+                    var lugPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Luggage_Suite.glb");
+                    if (lugPrefab != null)
+                    {
+                        var lugInst = (GameObject)PrefabUtility.InstantiatePrefab(lugPrefab);
+                        lugInst.name = $"StationSuitcases_{h}";
+                        lugInst.transform.SetParent(stageGo.transform, false);
+                        lugInst.transform.localPosition = new Vector3(-1.65f, 0.68f, 4.0f);
+                        lugInst.transform.localRotation = Quaternion.identity;
+                        zone.luggageProp = lugInst.transform;
+                    }
                 }
                 else
                 {
-                    CreateBox("BackWall", shelter, new Vector3(-1.1f, 1.45f, 0f), new Vector3(0.14f, 2.7f, 8.6f), matShelterFrame, true);
-                    CreateBox("PostFL", shelter, new Vector3(0.95f, 1.45f, -3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
-                    CreateBox("PostFR", shelter, new Vector3(0.95f, 1.45f,  3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
-                    var roof = CreateBox("ShelterRoof", shelter, new Vector3(0f, 3.02f, 0f), new Vector3(2.95f, 0.20f, 9.2f), matShelterRoof, false);
-                    roof.transform.localRotation = Quaternion.Euler(0f, 0f, -6f);
-                    CreateBox("BenchSeat", shelter, new Vector3(-0.45f, 0.55f, 0f), new Vector3(0.65f, 0.14f, 6.0f), matBench, true);
-                    CreateWorldSignText("StageSignText", shelter, $"{stageHeader}\n{hub.name.ToUpperInvariant()}", new Vector3(1.10f, 2.74f, 0f), new Vector2(7.6f, 0.90f), 2.7f, Palette.EnaBodyWhite, Quaternion.Euler(0f, -90f, 0f));
+                    Vector3 stageWorldPos = stageRoadPt - stageRight * (stageRoadHalfW + 1.8f);
+                    stageWorldPos.y = KenyaNetworkData.GetElevationAt(stageWorldPos.x, stageWorldPos.z);
+                    stageGo.transform.position = stageWorldPos;
+                    stageGo.transform.rotation = Quaternion.Euler(0f, stageYaw, 0f);
+
+                    var padGo = CreateBox("StageFloorPad", stageGo.transform, new Vector3(0.4f, 0.03f, 0f), new Vector3(5.2f, 0.025f, 16.5f), matZone, false);
+                    zone.floorPadRenderer = padGo.GetComponent<Renderer>();
+
+                    var beaconGo = CreateBox("StageBeaconDiamond", stageGo.transform, new Vector3(0.4f, 6.2f, 0f), new Vector3(1.25f, 1.25f, 1.25f), matBeacon, false);
+                    beaconGo.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
+                    zone.beaconVisual = beaconGo.transform;
+
+                    depAnchor.localPosition = new Vector3(0.4f, 0.35f, 0f);
+                    depAnchor.localRotation = Quaternion.identity;
+
+                    shelter = new GameObject("CoachStageShelter").transform;
+                    shelter.SetParent(stageGo.transform, false);
+                    shelter.localPosition = new Vector3(-5.8f, 0.16f, 0f);
+                    string stageHeader = "KENYA COACH STAGE";
+                    var stageKitPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{WorldKitFolder}/Kenya_BusStage_Terminal.glb");
+                    if (stageKitPrefab != null)
+                    {
+                        var stInst = (GameObject)PrefabUtility.InstantiatePrefab(stageKitPrefab);
+                        stInst.name = "BlenderStageTerminal";
+                        stInst.transform.SetParent(shelter, false);
+                        stInst.transform.localPosition = Vector3.zero;
+                        stInst.transform.localRotation = Quaternion.identity;
+                        var fascia = stInst.transform.Find("ShelterFascia");
+                        if (fascia != null && fascia.localPosition.x < 0f)
+                        {
+                            stInst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                        }
+                        var bc = stInst.AddComponent<BoxCollider>();
+                        bc.center = new Vector3(-0.35f, 1.65f, 0f);
+                        bc.size = new Vector3(2.8f, 3.3f, 10.2f);
+                        CreateWorldSignText("StageSignText", shelter, $"{stageHeader}\n{hub.name.ToUpperInvariant()}", new Vector3(1.74f, 3.28f, 0f), new Vector2(9.2f, 0.72f), 2.7f, Palette.EnaBodyWhite, Quaternion.Euler(0f, -90f, 0f));
+                    }
+                    else
+                    {
+                        CreateBox("BackWall", shelter, new Vector3(-1.1f, 1.45f, 0f), new Vector3(0.14f, 2.7f, 8.6f), matShelterFrame, true);
+                        CreateBox("PostFL", shelter, new Vector3(0.95f, 1.45f, -3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
+                        CreateBox("PostFR", shelter, new Vector3(0.95f, 1.45f,  3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
+                        var roof = CreateBox("ShelterRoof", shelter, new Vector3(0f, 3.02f, 0f), new Vector3(2.95f, 0.20f, 9.2f), matShelterRoof, false);
+                        roof.transform.localRotation = Quaternion.Euler(0f, 0f, -6f);
+                        CreateBox("BenchSeat", shelter, new Vector3(-0.45f, 0.55f, 0f), new Vector3(0.65f, 0.14f, 6.0f), matBench, true);
+                        CreateWorldSignText("StageSignText", shelter, $"{stageHeader}\n{hub.name.ToUpperInvariant()}", new Vector3(1.10f, 2.74f, 0f), new Vector2(7.6f, 0.90f), 2.7f, Palette.EnaBodyWhite, Quaternion.Euler(0f, -90f, 0f));
+                    }
+
+                    int commuterCount = 3;
+                    var commuters = new KenyaPedestrianAI[commuterCount];
+                    for (int c = 0; c < commuterCount; c++)
+                    {
+                        float zSpread = Mathf.Lerp(-2.6f, 2.6f, c / 2f);
+                        var ped = CreateArticulatedPedestrianLocal(stageGo.transform, $"Commuter_{h}_{c}", new Vector3(-4.35f, 0.16f, zSpread), 90f, h * 7 + c);
+                        ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                        ped.stageIndex = h;
+                        commuters[c] = ped;
+                    }
+                    zone.waitingCommuters = commuters;
                 }
 
                 // Confetti celebration burst
                 var psGo = new GameObject("ConfettiBurst");
                 psGo.transform.SetParent(stageGo.transform, false);
-                psGo.transform.localPosition = new Vector3(-2.5f, 2.2f, 0f);
+                psGo.transform.localPosition = new Vector3(placedOffRoadStation ? -4.0f : -2.5f, 2.4f, 0f);
                 var ps = psGo.AddComponent<ParticleSystem>();
                 var main = ps.main;
                 main.playOnAwake = false;
@@ -1213,19 +1425,6 @@ namespace KenyaStreetSim.Editor
                 shape.angle = 32f;
                 ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = matParticle;
                 zone.confettiParticles = ps;
-
-                // Waiting commuters at every Kenyan town terminal (3 at Major/Regional hubs, 2 at compact Transit Towns!)
-                int commuterCount = hub.tier == KenyaNetworkData.TownTier.TransitTown ? 2 : 3;
-                var commuters = new KenyaPedestrianAI[commuterCount];
-                for (int c = 0; c < commuterCount; c++)
-                {
-                    Vector3 localPos = new Vector3(-4.4f, 0.16f, -2.0f + c * 2.1f);
-                    var ped = CreateArticulatedPedestrianLocal(stageGo.transform, $"Commuter_{h}_{c}", localPos, 90f, h * 5 + c);
-                    ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
-                    ped.stageIndex = h;
-                    commuters[c] = ped;
-                }
-                zone.waitingCommuters = commuters;
 
                 // Night glow lamp above Major & Regional hubs (keeps URP real-time point-light budget crisp!)
                 if (hub.tier != KenyaNetworkData.TownTier.TransitTown)
@@ -1290,57 +1489,59 @@ namespace KenyaStreetSim.Editor
                 }
             }
 
-            // 2. KeNHA Green Overhead Directional Highway Gantries across ALL Major Kenyan Splits (Grounded & Wide-Span!)
-            BuildKenhaGantry(root, new Vector3(0f, 0f, 122f), 0f,
+            // 2. KeNHA Green Overhead Directional Highway Gantries across ALL Major Kenyan Splits (Scaled to MapScale!)
+            float ms = KenyaNetworkData.MapScale;
+            BuildKenhaGantry(root, new Vector3(0f, 0f, 122f * ms), 0f,
                 "NAIROBI INTERCHANGE  •  6-LANE EXPRESSWAY\n◄ MAI MAHIU / NAROK (B3)  |  ▲ THIKA (A2) / NAKURU (A104)  |  ► MOMBASA (A109)", matSteel, matKenhaGreen, matWhite, 12.2f);
 
-            BuildKenhaGantry(root, new Vector3(-240f, 0f, 170f), -90f,
+            BuildKenhaGantry(root, new Vector3(-240f * ms, 0f, 170f * ms), -90f,
                 "MAI MAHIU RIFT JUNCTION\n▲ NAIVASHA (C88)   |   ◄ NAROK / BOMET / KISII (B3)", matSteel, matKenhaGreen, matWhite, 10.2f);
 
-            BuildKenhaGantry(root, new Vector3(-1045f, 0f, 244f), -82f,
+            BuildKenhaGantry(root, new Vector3(-1045f * ms, 0f, 244f * ms), -82f,
                 "KAPLONG TEA JUNCTION\n▲ KERICHO / TOTAL (B1)   |   ◄ SOTIK / CHEBILAT / KISII (B3)", matSteel, matKenhaGreen, matWhite, 10.2f);
 
-            BuildKenhaGantry(root, new Vector3(-1335f, 0f, 225f), -98f,
+            BuildKenhaGantry(root, new Vector3(-1335f * ms, 0f, 225f * ms), -98f,
                 "CHEBILAT JUNCTION  •  TEA BELT\n▲ SONDU (C25)   |   ◄ KEROKA / KISII (B3)", matSteel, matKenhaGreen, matWhite, 10.2f);
 
-            BuildKenhaGantry(root, new Vector3(-1545f, 0f, 194f), -98f,
+            BuildKenhaGantry(root, new Vector3(-1545f * ms, 0f, 194f * ms), -98f,
                 "KISII JUNCTION ROUNDABOUT\n▲ OYUGIS / SONDU / KISUMU (A1)   |   ◄ SUNEKA / RONGO / MIGORI (A1)", matSteel, matKenhaGreen, matWhite, 10.2f);
 
-            BuildKenhaGantry(root, new Vector3(-1640f, 0f, -20f), -172f,
+            BuildKenhaGantry(root, new Vector3(-1640f * ms, 0f, -20f * ms), -172f,
                 "RONGO JUNCTION\n◄ AWENDO / MIGORI / SIRARE (A1)   |   ► RODI KOPANY / HOMA BAY / SORI (C20)", matSteel, matKenhaGreen, matWhite, 9.0f);
 
-            BuildKenhaGantry(root, new Vector3(-1770f, 0f, 40f), -50f,
+            BuildKenhaGantry(root, new Vector3(-1770f * ms, 0f, 40f * ms), -50f,
                 "RODI KOPANY JUNCTION\n▲ HOMA BAY / KENDU BAY / KATITO (C19)   |   ◄ NDHIWA / SORI (C18)", matSteel, matKenhaGreen, matWhite, 9.0f);
 
-            BuildKenhaGantry(root, new Vector3(-1670f, 0f, -405f), 180f,
+            BuildKenhaGantry(root, new Vector3(-1670f * ms, 0f, -405f * ms), 180f,
                 "KENYA — TANZANIA BORDER  (MIGORI / SIRARE)\nKARIBU TANZANIA   •   A1 INTERNATIONAL GATEWAY", matSteel, matEnaRed, matWhite, 9.0f);
 
-            BuildKenhaGantry(root, new Vector3(-1380f, 0f, 755f), -45f,
+            BuildKenhaGantry(root, new Vector3(-1380f * ms, 0f, 755f * ms), -45f,
                 "KISUMU LAKESIDE CITY  •  2 HIGHWAYS NORTH\n▲ VIHIGA / KAKAMEGA / KITALE (A1)   |   ◄ BUNGOMA / MALABA UGANDA (C33)", matSteel, matKenhaGreen, matWhite, 12.2f);
 
-            BuildKenhaGantry(root, new Vector3(-1795f, 0f, 1390f), -62f,
+            BuildKenhaGantry(root, new Vector3(-1795f * ms, 0f, 1390f * ms), -62f,
                 "KENYA — UGANDA BORDER  (MALABA CUSTOMS)\nEAST AFRICA NORTHERN TRANSIT CORRIDOR (A104)", matSteel, matEnaRed, matWhite, 9.4f);
 
-            BuildKenhaGantry(root, new Vector3(-745f, 0f, 758f), -76f,
+            BuildKenhaGantry(root, new Vector3(-745f * ms, 0f, 758f * ms), -76f,
                 "TOTAL (MAU SUMMIT) CLIMBING SPLIT\n▲ TIMBOROA / ELDORET / MALABA (A104)   |   ◄ KERICHO / KISUMU (B1)", matSteel, matKenhaGreen, matWhite, 10.4f);
 
-            BuildKenhaGantry(root, new Vector3(-400f, 0f, 646f), -42f,
+            BuildKenhaGantry(root, new Vector3(-400f * ms, 0f, 646f * ms), -42f,
                 "NAKURU CITY  •  GREAT RIFT CAPITAL\nSALGAA CLIMBING LANE  •  TOTAL  •  ELDORET (A104)", matSteel, matKenhaGreen, matWhite, 12.2f);
 
-            BuildKenhaGantry(root, new Vector3(-905f, 0f, 1110f), -22f,
+            BuildKenhaGantry(root, new Vector3(-905f * ms, 0f, 1110f * ms), -22f,
                 "ELDORET CITY  •  HOME OF CHAMPIONS\nWEBUYE  •  KITALE  •  BUNGOMA  •  UGANDA BORDER", matSteel, matKenhaGreen, matWhite, 12.2f);
 
-            BuildKenhaGantry(root, new Vector3(355f, 0f, -25f), 124f,
-                "A109 MOMBASA ROAD  •  TSAVO CORRIDOR\nMTITO ANDEI  •  VOI  •  MOMBASA  •  KILIFI  •  MALINDI", matSteel, matKenhaGreen, matWhite, 11.6f);
+            BuildKenhaGantry(root, new Vector3(355f * ms, 0f, -25f * ms), 124f,
+                "A109 MOMBASA ROAD  •  TSAVO CORRIDOR\nMTITO ANDEI  •  VOI  •  MARIAKANI  •  MOMBASA", matSteel, matKenhaGreen, matWhite, 11.6f);
 
-            BuildKenhaGantry(root, new Vector3(1145f, 0f, -165f), 32f,
+            BuildKenhaGantry(root, new Vector3(1145f * ms, 0f, -165f * ms), 32f,
                 "B8 NORTH COAST HIGHWAY  •  INDIAN OCEAN\nKILIFI CREEK  •  MALINDI BEACH TERMINUS AHEAD", matSteel, matKenhaGreen, matWhite, 11.2f);
 
-            // 3. ICONIC MOMBASA TUSKS ARCH (Moi Avenue Twin Crossed Ivory Tusks at Mombasa Hub (965, -355), Grounded & Wide-Span!)
+            // 3. ICONIC MOMBASA TUSKS ARCH (Moi Avenue Twin Crossed Ivory Tusks at Mombasa Hub!)
             var tusks = new GameObject("Mombasa_Iconic_Tusks_Arch").transform;
             tusks.SetParent(root, false);
-            float msaY = KenyaNetworkData.GetElevationAt(965f, -355f);
-            tusks.position = new Vector3(965f, msaY, -355f);
+            Vector2 msaXZ = KenyaNetworkData.Hubs[38].xz;
+            float msaY = KenyaNetworkData.GetElevationAt(msaXZ);
+            tusks.position = new Vector3(msaXZ.x, msaY, msaXZ.y);
             tusks.rotation = Quaternion.Euler(0f, 116f, 0f);
 
             const int tuskSegs = 8;
@@ -1373,9 +1574,11 @@ namespace KenyaStreetSim.Editor
             CreateBox("MombasaSignBacking", tusks, new Vector3(0f, 9.8f, -1.55f), new Vector3(10.8f, 1.35f, 0.14f), matBlack, false);
             CreateWorldSignText("MombasaWelcomeText", tusks, "KARIBU MOMBASA  •  MOI AVENUE", new Vector3(0f, 9.8f, -1.66f), new Vector2(10.4f, 1.2f), 3.8f, Palette.UiAccentAmber, Quaternion.identity, noWrap: true);
 
-            // Lush Coastal Palm Boulevard flanking Mombasa Moi Avenue right beside the Iconic Tusks!
-            var matPalmBark = GetMat("AcaciaBarkPBR", Color.white, 0.10f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
-            var matPalmLeaf = GetMat("AcaciaLeafAlpha", Color.white, 0.12f, 0f, null, texLeafCluster, null, Vector2.one, 1f, alphaClipDoubleSided: true);
+            // Lush Real Sculpted Coastal Coconut Palm Boulevard flanking Mombasa Moi Avenue right beside the Iconic Tusks!
+            var matPalmBark = GetMat("AcaciaBarkPBR", new Color(0.76f, 0.70f, 0.62f), 0.08f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
+            var texPalmFrond = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Palm_Frond.png") ?? texLeafCluster;
+            var matPalmLeaf = GetMat("MombasaPalmRealLeaf", new Color(0.96f, 1.00f, 0.92f), 0.22f, 0f, null, texPalmFrond, null, Vector2.one, 1f, alphaClipDoubleSided: true);
+            var realPalmPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{RealTreesFolder}/Kenya_Tree_Palm_Real.glb");
             float[] palmZs = { -22f, -10f, 12f, 26f, 52f };
             for (int pz = 0; pz < palmZs.Length; pz++)
             {
@@ -1385,9 +1588,27 @@ namespace KenyaStreetSim.Editor
                     pTr.SetParent(tusks, false);
                     pTr.localPosition = new Vector3(side * 14.2f, -0.05f, palmZs[pz]);
                     pTr.localRotation = Quaternion.Euler(0f, (pz * 73 + side * 40) % 360, 0f);
-                    float scl = 1.05f + (pz % 2) * 0.18f;
-                    CreateCustomMesh("Trunk", pTr, Vector3.zero, Quaternion.identity, Vector3.one * scl, KenyaSculptedMeshFactory.PalmTrunkMesh, matPalmBark, false);
-                    CreateCustomMesh("Crown", pTr, Vector3.zero, Quaternion.identity, Vector3.one * scl, KenyaSculptedMeshFactory.PalmCrownMesh, matPalmLeaf, false);
+                    float scl = 1.02f + (pz % 2) * 0.16f;
+                    if (realPalmPrefab != null)
+                    {
+                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(realPalmPrefab);
+                        inst.name = "RealCoastalPalm";
+                        inst.transform.SetParent(pTr, false);
+                        inst.transform.localPosition = Vector3.zero;
+                        inst.transform.localRotation = Quaternion.identity;
+                        inst.transform.localScale = Vector3.one * scl;
+                        foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
+                        {
+                            bool isCanopy = mr.gameObject.name.IndexOf("Canopy", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            mr.gameObject.name.IndexOf("Leaf", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                            mr.sharedMaterial = isCanopy ? matPalmLeaf : matPalmBark;
+                        }
+                    }
+                    else
+                    {
+                        CreateCustomMesh("Trunk", pTr, Vector3.zero, Quaternion.identity, Vector3.one * scl, KenyaSculptedMeshFactory.PalmTrunkMesh, matPalmBark, false);
+                        CreateCustomMesh("Crown", pTr, Vector3.zero, Quaternion.identity, Vector3.one * scl, KenyaSculptedMeshFactory.PalmCrownMesh, matPalmLeaf, false);
+                    }
                 }
             }
 
@@ -1398,8 +1619,9 @@ namespace KenyaStreetSim.Editor
             string bbCoach = KenyaCommercialManagerWindow.UseCommercialSafeBrands
                 ? "SAVANNA EXPRESS COACH\nNAIROBI • KISII • KISUMU • MOMBASA"
                 : "ENA COACH  EXPRESS\nNAIROBI • KISII • KISUMU • MOMBASA";
-            BuildBillboard(root, new Vector3(16.8f, KenyaNetworkData.GetElevationAt(16.8f, 26f) + 0.16f, 26f), -16f, bbBrand, matSafeGreen, matSteel, matWhite);
-            BuildBillboard(root, new Vector3(-515f, KenyaNetworkData.GetElevationAt(-515f, 152f) + 0.16f, 152f), -90f, bbCoach, matEnaRed, matSteel, matWhite);
+            float bbMs = KenyaNetworkData.MapScale;
+            BuildBillboard(root, new Vector3(17.5f, KenyaNetworkData.GetElevationAt(17.5f, 146f) + 0.16f, 146f), -16f, bbBrand, matSafeGreen, matSteel, matWhite);
+            BuildBillboard(root, new Vector3(-515f * bbMs, KenyaNetworkData.GetElevationAt(-515f * bbMs, 152f * bbMs) + 0.16f, 152f * bbMs), -90f, bbCoach, matEnaRed, matSteel, matWhite);
         }
 
         private static void BuildKenhaGantry(Transform parent, Vector3 pos, float yawDeg, string text, Material matSteel, Material matBoard, Material matWhite, float legHalfSpan = 9.2f)
@@ -1463,6 +1685,11 @@ namespace KenyaStreetSim.Editor
             CreateBox("SignFrame", tr, new Vector3(0f, 7.65f, -0.26f), new Vector3(14.8f, 2.45f, 0.14f), matWhite, false);
             CreateBox("SignBoard", tr, new Vector3(0f, 7.65f, -0.30f), new Vector3(14.5f, 2.18f, 0.14f), matBoard, false);
             CreateWorldSignText("SignText", tr, text, new Vector3(0f, 7.65f, -0.40f), new Vector2(14.0f, 2.02f), 3.4f, Palette.EnaBodyWhite, Quaternion.identity, noWrap: false);
+
+            // Double-sided rear KeNHA green gantry board so drivers approaching from either direction never see a blank grey back!
+            CreateBox("SignFrameBack", tr, new Vector3(0f, 7.65f, 0.26f), new Vector3(14.8f, 2.45f, 0.14f), matWhite, false);
+            CreateBox("SignBoardBack", tr, new Vector3(0f, 7.65f, 0.30f), new Vector3(14.5f, 2.18f, 0.14f), matBoard, false);
+            CreateWorldSignText("SignTextBack", tr, text, new Vector3(0f, 7.65f, 0.40f), new Vector2(14.0f, 2.02f), 3.4f, Palette.EnaBodyWhite, Quaternion.Euler(0f, 180f, 0f), noWrap: false);
         }
 
         private static void BuildHighwayBiomeFoliage(Transform parent)
@@ -1470,7 +1697,7 @@ namespace KenyaStreetSim.Editor
             var root = new GameObject("Kenya_Biome_Acacia_And_Palm_Trees").transform;
             root.SetParent(parent, false);
 
-            var matBark = GetMat("AcaciaBarkPBR", Color.white, 0.10f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
+            var matBark = GetMat("AcaciaBarkPBR", new Color(0.76f, 0.70f, 0.62f), 0.08f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
             var matLeaf = GetMat("AcaciaLeafAlpha", Color.white, 0.12f, 0f, null, texLeafCluster, null, Vector2.one, 1f, alphaClipDoubleSided: true);
             var rng = new System.Random(254777);
 
@@ -1575,7 +1802,8 @@ namespace KenyaStreetSim.Editor
             for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
             {
                 var hDef = KenyaNetworkData.Highways[h];
-                int count = (h == 7 || h == 12 || h == 13 || h == 14) ? 2 : 1;
+                // Dense, lively Kenyan highway traffic scaled for our 3.0x National Map (paired with Dynamic Proximity Recycling!)
+                int count = (h == 0 || h == 7 || h == 12 || h == 13 || h == 14) ? 5 : 3;
                 for (int dir = 0; dir < 2; dir++)
                 {
                     bool fwd = (dir == 0);
@@ -1716,6 +1944,129 @@ namespace KenyaStreetSim.Editor
                     }
                 }
             }
+            // C) REGIONAL AUTHENTIC KENYAN TRAFFIC:
+            //    1. Boda-Boda Motorbikes in ALL Major Cities
+            //    2. Tuk-Tuk Auto-Rickshaws specifically in KISUMU & MOMBASA / COAST!
+            //    3. Stainless-Steel Dairy Milk Tankers in KENYA MILK ZONES (Eldoret, Nakuru, Naivasha, Kericho, Bomet!)
+            //    4. Non-Drivable AI Kenya Police Land Cruiser 79 Highway Patrol Cruisers with flashing beacons!
+            var bodaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_BodaBoda_Motorbike.glb");
+            var tukPrefab  = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_TukTuk_Rickshaw.glb");
+            var milkPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Milk_Tanker_Truck.glb");
+
+            if (bodaPrefab != null)
+            {
+                (string tag, int hIdx, float minN, float maxN, float lane)[] bodaZones =
+                {
+                    ("NairobiBoda1", 0, 0.08f, 0.85f, 8.6f), ("NairobiBoda2", 0, 0.15f, 0.90f, 8.6f),
+                    ("KisumuBoda1",  4, 0.72f, 0.96f, 7.6f), ("NakuruBoda1", 12, 0.45f, 0.75f, 7.6f),
+                    ("EldoretBoda1",13, 0.28f, 0.56f, 7.6f), ("MombasaBoda1",14, 0.56f, 0.76f, 8.2f),
+                    ("KisiiBoda1",   7, 0.80f, 0.96f, 6.4f), ("NarokBoda1",   7, 0.30f, 0.48f, 5.4f),
+                };
+                for (int bi = 0; bi < bodaZones.Length; bi++)
+                {
+                    var bz = bodaZones[bi];
+                    var ai = CreateHighDetailKenyanTrafficVehicle(root, $"BodaBoda_{bz.tag}", bodaPrefab, 2.05f, 0f, false, seed++, matTire, matRim, matGlass, matHeadlight, matTail);
+                    ai.highwayIndex = bz.hIdx;
+                    ai.forwardDirection = (bi % 2 == 0);
+                    ai.limitToSubRange = true;
+                    ai.rangeMinNorm = bz.minN; ai.rangeMaxNorm = bz.maxN;
+                    ai.startNormalizedProgress = 0.25f + (bi % 3) * 0.25f;
+                    ai.laneOffsetMeters = bz.lane;
+                    ai.cruiseSpeed = 12.8f + (bi % 3) * 1.4f;
+                    totalSpawned++;
+                }
+            }
+
+            if (tukPrefab != null)
+            {
+                // Iconic Kisumu & Mombasa Tuk-Tuks!
+                (string tag, int hIdx, bool fwd, float minN, float maxN, float lane)[] tukZones =
+                {
+                    ("KisumuTuk1",   4, true,  0.70f, 0.96f, 7.2f),
+                    ("KisumuTuk2",   4, false, 0.04f, 0.30f, 7.2f),
+                    ("KisumuTuk3",   5, true,  0.04f, 0.26f, 4.4f),
+                    ("MombasaTuk1", 14, true,  0.54f, 0.78f, 7.8f),
+                    ("MombasaTuk2", 14, false, 0.22f, 0.46f, 7.8f),
+                    ("MombasaTuk3", 14, true,  0.60f, 0.86f, 7.6f),
+                };
+                for (int ti = 0; ti < tukZones.Length; ti++)
+                {
+                    var tz = tukZones[ti];
+                    var ai = CreateHighDetailKenyanTrafficVehicle(root, $"TukTuk_{tz.tag}", tukPrefab, 2.80f, 0f, false, seed++, matTire, matRim, matGlass, matHeadlight, matTail);
+                    ai.highwayIndex = tz.hIdx;
+                    ai.forwardDirection = tz.fwd;
+                    ai.limitToSubRange = true;
+                    ai.rangeMinNorm = tz.minN; ai.rangeMaxNorm = tz.maxN;
+                    ai.startNormalizedProgress = 0.20f + ti * 0.14f;
+                    ai.laneOffsetMeters = tz.lane;
+                    ai.cruiseSpeed = 10.6f + (ti % 2) * 1.1f;
+                    totalSpawned++;
+                }
+            }
+
+            if (milkPrefab != null)
+            {
+                // Kenyan Highland Milk Tanker Trucks in Dairy Milk Zones (Eldoret, Nakuru/Naivasha, Kericho, Bomet/Sotik)!
+                (string tag, int hIdx, bool fwd, float startN, float lane)[] milkZones =
+                {
+                    ("EldoretMilk1",   13, true,  0.34f, 6.0f),
+                    ("EldoretMilk2",   13, false, 0.62f, 6.0f),
+                    ("NakuruMilk1",    12, true,  0.42f, 6.0f),
+                    ("NaivashaMilk2",  12, false, 0.72f, 6.0f),
+                    ("KerichoMilk1",   10, true,  0.48f, 5.8f),
+                    ("BometSotikMilk",  7, true,  0.62f, 5.8f),
+                };
+                for (int mi = 0; mi < milkZones.Length; mi++)
+                {
+                    var mz = milkZones[mi];
+                    var ai = CreateHighDetailKenyanTrafficVehicle(root, $"MilkTanker_{mz.tag}", milkPrefab, 8.6f, 0f, false, seed++, matTire, matRim, matGlass, matHeadlight, matTail);
+                    ai.highwayIndex = mz.hIdx;
+                    ai.forwardDirection = mz.fwd;
+                    ai.startNormalizedProgress = mz.startN;
+                    ai.laneOffsetMeters = mz.lane;
+                    ai.cruiseSpeed = 12.2f + (mi % 2) * 0.8f;
+                    totalSpawned++;
+                }
+            }
+
+            // D) NON-DRIVABLE AI KENYA POLICE PATROL LAND CRUISERS (Flashing blue/red roof lights, real police highway duty!)
+            var hiluxPolPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Hilux_DoubleCab_Pickup.glb");
+            if (hiluxPolPrefab != null)
+            {
+                var matPolWhite = GetMat("KenyaPoliceTrafficWhite", new Color(0.95f, 0.96f, 0.98f), 0.72f, 0.14f);
+                var matPolBlue  = GetMat("KenyaPoliceBeaconBlue",   new Color(0.10f, 0.45f, 1.00f), 0.85f, 0.10f, new Color(0.10f, 0.45f, 1.0f) * 3.5f);
+                var matPolRed   = GetMat("KenyaPoliceBeaconRed",    new Color(0.98f, 0.12f, 0.10f), 0.85f, 0.10f, new Color(0.98f, 0.12f, 0.1f) * 3.5f);
+                (string tag, int hIdx, bool fwd, float startN, float lane)[] patrolUnits =
+                {
+                    ("NairobiExpressPolice", 0,  true,  0.55f, 4.2f),
+                    ("MombasaRdPolice",     14,  true,  0.32f, 4.2f),
+                    ("RiftValleyPolice",    12,  false, 0.48f, 4.2f),
+                    ("NarokB3Police",        7,  true,  0.38f, 4.0f),
+                };
+                for (int pi = 0; pi < patrolUnits.Length; pi++)
+                {
+                    var pu = patrolUnits[pi];
+                    var ai = CreateHighDetailKenyanTrafficVehicle(root, $"AI_KenyaPolicePatrol_{pu.tag}", hiluxPolPrefab, 5.15f, 0f, false, seed++, matTire, matRim, matGlass, matHeadlight, matTail);
+                    foreach (var r in ai.GetComponentsInChildren<Renderer>(true))
+                    {
+                        string rn = r.name.ToLowerInvariant();
+                        if (rn.Contains("body") || rn.Contains("cab") || rn.Contains("bed") || rn.Contains("hood") || rn.Contains("door"))
+                            r.sharedMaterial = matPolWhite;
+                    }
+                    var lbL = CreateBox("PoliceLightbarL", ai.transform, new Vector3(-0.32f, 1.98f, 0.15f), new Vector3(0.54f, 0.14f, 0.24f), matPolBlue, false);
+                    var lbR = CreateBox("PoliceLightbarR", ai.transform, new Vector3( 0.32f, 1.98f, 0.15f), new Vector3(0.54f, 0.14f, 0.24f), matPolRed,  false);
+                    ai.isPolicePatrolUnit = true;
+                    ai.policeLightbarL = lbL.GetComponent<Renderer>();
+                    ai.policeLightbarR = lbR.GetComponent<Renderer>();
+                    ai.highwayIndex = pu.hIdx;
+                    ai.forwardDirection = pu.fwd;
+                    ai.startNormalizedProgress = pu.startN;
+                    ai.laneOffsetMeters = pu.lane;
+                    ai.cruiseSpeed = 17.5f;
+                    totalSpawned++;
+                }
+            }
+
             return totalSpawned;
         }
 
@@ -2183,7 +2534,8 @@ namespace KenyaStreetSim.Editor
             var root = new GameObject("Nairobi_Walking_Pedestrians").transform;
             root.SetParent(parent, false);
             int seed = 300;
-            float[] startZs = { -40f, -10f, 20f, 68f, 102f };
+            // Sidewalk-only Nairobi boulevard walkers (ZERO street-level highway jaywalkers — cities use elevated Metallic Footbridges!)
+            float[] startZs = { -85f, -30f, 18f, 178f, 245f, 310f };
             for (int i = 0; i < startZs.Length; i++)
             {
                 for (int side = -1; side <= 1; side += 2)
@@ -2198,20 +2550,6 @@ namespace KenyaStreetSim.Editor
                     ped.walkSpeed = 1.35f + (seed % 3) * 0.18f;
                 }
             }
-
-            // 2 Zebra Crossers spanning the 6-Lane Nairobi CBD Plaza light
-            float z95Y = KenyaNetworkData.GetElevationAt(0f, 95f) + 0.14f;
-            var z1 = CreateArticulatedPedestrianLocal(root, "NairobiZebraCrosser_1", new Vector3(-11.8f, z95Y, 95f), 90f, seed++);
-            z1.mode = KenyaPedestrianAI.BehaviorMode.ZebraCrossing;
-            z1.pointA = new Vector3(-11.8f, z95Y, 95f);
-            z1.pointB = new Vector3( 11.8f, z95Y, 95f);
-            z1.crossingLight = nairobiLight;
-
-            var z2 = CreateArticulatedPedestrianLocal(root, "NairobiZebraCrosser_2", new Vector3(11.8f, z95Y, 96.4f), -90f, seed++);
-            z2.mode = KenyaPedestrianAI.BehaviorMode.ZebraCrossing;
-            z2.pointA = new Vector3( 11.8f, z95Y, 96.4f);
-            z2.pointB = new Vector3(-11.8f, z95Y, 96.4f);
-            z2.crossingLight = nairobiLight;
         }
 
         private static void BuildKenyaPetrolStation(Transform parent, Vector3 pos, float yawDeg, string townLabel, int brandKind, List<Light> pointLights, List<Renderer> glowRenderers)
@@ -2304,6 +2642,17 @@ namespace KenyaStreetSim.Editor
                 var totem = psInst.transform.Find("TotemBase");
                 Vector3 totemPos = totem != null ? root.InverseTransformPoint(totem.position) : new Vector3(-9.3f, 3.85f, -12.2f);
                 CreateWorldSignText("TotemPriceText", root, $"{brandName}\nSUPER 180.50\nDIESEL 168.20", new Vector3(totemPos.x, 5.1f, totemPos.z - 0.32f), new Vector2(1.65f, 3.6f), 2.0f, Palette.UiAccentAmber, Quaternion.identity, noWrap: false);
+
+                // Real 3D Kenyan fuel pump attendant welcoming drivers under the forecourt canopy!
+                var attendant = CreateArticulatedPedestrianLocal(root, $"FuelAttendant_{townLabel}", new Vector3(-2.55f, 0.14f, 1.85f), -90f, Mathf.Abs(townLabel.GetHashCode()) + brandKind);
+                attendant.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                attendant.stageIndex = -99;
+
+                // Proper Paved Petrol Station ENTRY (IN) & EXIT (OUT) Slip-Lanes connecting cleanly to the highway!
+                var matSlipTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
+                var matSlipWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
+                var matSlipGreen  = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
+                KenyaCityAndInfraBuilder.BuildPetrolStationSlipLanes(root, matSlipTarmac, matSlipWhite, matSlipGreen, matDark);
                 return;
             }
 
@@ -2600,6 +2949,15 @@ namespace KenyaStreetSim.Editor
                 inst.transform.localRotation = Quaternion.identity;
                 inst.transform.localScale = Vector3.one * (0.94f + (Mathf.Abs(seed) % 3) * 0.04f);
 
+                // Hide any stray debug Icosphere inside Quaternius human GLB models so characters look 100% clean!
+                foreach (var childTr in inst.GetComponentsInChildren<Transform>(true))
+                {
+                    if (childTr.name.IndexOf("Icosphere", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        childTr.gameObject.SetActive(false);
+                    }
+                }
+
                 // Apply authentic Kenyan skin tones & dark hair onto the rigged character's Skin/Hair materials!
                 Color skin = Palette.SkinTones[Mathf.Abs(seed) % Palette.SkinTones.Length];
                 var matKenyaSkin = GetMat($"KenyaHumanSkin_{ColorUtility.ToHtmlStringRGB(skin)}", skin, 0.24f);
@@ -2783,9 +3141,9 @@ namespace KenyaStreetSim.Editor
                     ctrl.steeringWheelSpinAxis = Vector3.up;
                 }
 
-                // Kenyan ENA Coach LED Destination Strip & Yellow License Plates (KDK 057M)
+                // Kenyan Scania MF 1200 LED Destination Strip & Yellow License Plates (KDK 057M)
                 CreateBox("EnaLedBoardBacking", body, new Vector3(0f, 3.24f, 7.12f), new Vector3(2.12f, 0.28f, 0.08f), matBlack, false);
-                CreateWorldSignText("EnaLedRouteTxt", body, "ENA COACH  •  KDK 057M  •  EXPRESS", new Vector3(0f, 3.24f, 7.18f), new Vector2(2.05f, 0.26f), 1.45f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
+                CreateWorldSignText("EnaLedRouteTxt", body, "SCANIA MF 1200  •  KDK 057M  •  EXPRESS", new Vector3(0f, 3.24f, 7.18f), new Vector2(2.05f, 0.26f), 1.45f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
                 CreateBox("FrontPlate", body, new Vector3(0f, 0.56f, 7.45f), new Vector3(0.68f, 0.19f, 0.05f), matPlate, false);
                 CreateWorldSignText("FrontPlateTxt", body, "KDK 057M", new Vector3(0f, 0.56f, 7.49f), new Vector2(0.66f, 0.18f), 1.3f, Palette.EnaStripeBlack, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
                 CreateBox("RearPlate", body, new Vector3(0f, 0.72f, -7.45f), new Vector3(0.72f, 0.20f, 0.05f), matPlate, false);

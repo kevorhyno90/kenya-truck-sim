@@ -44,6 +44,7 @@ namespace KenyaStreetSim
         private Vector3 initialHomePos;
         private Quaternion initialHomeRot;
         private float celebrateTimer;
+        private float teloletWaveTimer;
 
         // Cached bone rest local rotations so Blender/glTF rigs animate cleanly regardless of bone roll
         private Quaternion restTorso, restHead;
@@ -87,6 +88,12 @@ namespace KenyaStreetSim
             if (boarded || !gameObject.activeSelf) return;
             doorTargetPos = new Vector3(doorWorldPos.x, transform.position.y, doorWorldPos.z);
             walkingToDoor = true;
+        }
+
+        public void TriggerTeloletWave()
+        {
+            if (boarded || walkingToDoor) return;
+            teloletWaveTimer = 2.6f;
         }
 
         public void TriggerBoardCelebration()
@@ -152,12 +159,42 @@ namespace KenyaStreetSim
                     walkingToDoor = false;
                     gameObject.SetActive(false);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
+                    // Live seat-by-seat BUSSID visual fill inside the bus cabin!
+                    var activeBus = StreetGameLoop.Instance?.ActiveVehicle;
+                    var cabin = activeBus != null ? activeBus.GetComponent<KenyaBusPassengerCabin>() : null;
+                    cabin?.IncrementOnboardOne();
                     return;
                 }
                 Vector3 stepDir = toDoor.normalized;
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(stepDir, Vector3.up), Time.deltaTime * 10f);
                 transform.position += stepDir * (Mathf.Max(2.2f, walkSpeed * 1.65f) * Time.deltaTime);
                 AnimateWalk();
+                return;
+            }
+
+            // Excited BUSSID Telolet wave when player blasts musical air horn nearby!
+            if (teloletWaveTimer > 0f)
+            {
+                teloletWaveTimer -= Time.deltaTime;
+                var veh = StreetGameLoop.Instance?.ActiveVehicle;
+                if (veh != null)
+                {
+                    Vector3 lookBus = veh.transform.position - transform.position;
+                    lookBus.y = 0f;
+                    if (lookBus.sqrMagnitude > 0.25f)
+                        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(lookBus.normalized, Vector3.up), Time.deltaTime * 7f);
+                }
+                float w = Mathf.Sin(Time.time * 10f) * 26f;
+                if (useSkeletalRig)
+                {
+                    ApplyWorldBoneDelta(leftArm, restArmL, 76f, -4f, 0f);
+                    ApplyWorldBoneDelta(rightArm, restArmR, 42f + w, -18f, 0f);
+                    ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -32f, 0f);
+                }
+                else if (rightArm != null)
+                {
+                    rightArm.localRotation = Quaternion.Euler(-145f + w, 0f, -12f);
+                }
                 return;
             }
 

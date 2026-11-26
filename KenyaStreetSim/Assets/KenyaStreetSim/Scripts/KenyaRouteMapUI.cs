@@ -29,7 +29,7 @@ namespace KenyaStreetSim
         private TextMeshProUGUI miniLocationText;
         private Vector2 miniMapSize = new Vector2(288f, 168f);
         private bool miniMapZoomed = true;
-        private const float MiniZoomScale = 3.35f;
+        private const float MiniZoomScale = 6.2f; // Scaled to 3.0x National Kenya Map for razor-sharp live street tracking!
 
         // Full-screen interactive [M] Kenya ENA Coach Map
         private GameObject fullMapOverlay;
@@ -70,7 +70,8 @@ namespace KenyaStreetSim
             var loop = StreetGameLoop.Instance;
             if (loop == null) return;
 
-            bool playing = loop.State == StreetGameLoop.RunState.Running;
+            bool garageOpen = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
+            bool playing = loop.State == StreetGameLoop.RunState.Running && !garageOpen;
             if (miniMapRoot != null)
             {
                 miniMapRoot.SetActive(playing && !IsFullMapOpen);

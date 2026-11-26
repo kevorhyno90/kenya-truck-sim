@@ -8,20 +8,17 @@ using UnityEngine.Rendering;
 namespace KenyaStreetSim.Editor
 {
     /// <summary>
-    /// High-performance Batched National Republic of Kenya Ecological Vegetation & Forest Builder!
-    /// Populates 2,800+ authentic 3D Kenyan flora instances across the entire 41-town highway network
-    /// and merges them per material into ~22 crisp UInt32 static chunk meshes (60+ FPS!):
-    /// 1. Continuous Plucked 3D Tea Plantations (Kericho, Kaplong, Bomet, Sotik, Chebilat, Keroka, Kisii)
-    /// 2. Towering Montane Evergreen Forests (Mau Forest Complex, Timboroa Forest, Karura & Ngong/Limuru Escarpment)
-    /// 3. Kakamega Tropical Equatorial Rainforest (Vihiga -> Kakamega -> Webuye -> Kitale)
-    /// 4. Tall Green Sugarcane Belts (Awendo / South Nyanza, Muhoroni, Mumias / Bungoma)
-    /// 5. Tsavo / Voi Iconic Bulbous Baobab Trees & Acacia-Commiphora Savanna Woodlands (Narok, Naivasha, Nakuru, Tsavo)
-    /// 6. Coastal Coconut Palm Groves & Arabuko-Sokoke Coastal Forest (Mombasa -> Kilifi -> Malindi) + Lake Victoria Shores!
-    /// Every single plant is grounded via Raycast/GetElevationAt onto the ACTUAL 3D sculpted hillside and verified clear of all roads & roundabouts!
+    /// High-performance Batched National Republic of Kenya Photoreal Botanical Vegetation & Forest Builder!
+    /// Uses genuine sculpted Blender 5.3 organic branching 3D trees & high-res alpha-cutout botanical foliage
+    /// (Umbrella Acacia, Feathery Highland Pine/Cypress, Kakamega Tropical Rainforest Giant, Coastal Curved
+    /// Coconut Palm w/ Coconuts, Tsavo Fluted Baobab, Nairobi Flowering Jacaranda, Lush Grass & Sugarcane),
+    /// merged per material into crisp UInt32 static chunk meshes (60+ FPS across all 41 towns!).
     /// </summary>
     public static class KenyaVegetationBuilder
     {
         private const string VegMeshFolder = "Assets/KenyaStreetSim/Meshes/Vegetation";
+        private const string RealTreesFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees";
+        private const string FloraTexFolder = "Assets/KenyaStreetSim/Textures/Flora";
 
         public static int BuildAllKenyanVegetationAndForests(Transform worldParent, Collider terrainCollider)
         {
@@ -29,6 +26,8 @@ namespace KenyaStreetSim.Editor
             {
                 Directory.CreateDirectory(VegMeshFolder);
             }
+
+            ConfigureFloraTextures();
 
             var urpLit = Shader.Find("Universal Render Pipeline/Lit");
             var root = new GameObject("Kenya_Authentic_Forests_And_Vegetation").transform;
@@ -38,30 +37,54 @@ namespace KenyaStreetSim.Editor
                        ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/Bark_Albedo.png");
             var texBarkNrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/CC0_PBR/CC0_Bark_Normal.jpg")
                           ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/Bark_Normal.png");
-            var texLeaf = AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/LeafCluster_Albedo.png");
+
+            // High-res botanical alpha-cutout leaf sprites (fall back gracefully to LeafCluster if missing)
+            var texFallbackLeaf = AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/LeafCluster_Albedo.png");
+            var texAcaciaLeaf   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Acacia_Canopy.png") ?? texFallbackLeaf;
+            var texPineLeaf     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Pine_Bough.png") ?? texFallbackLeaf;
+            var texBroadLeaf    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Broadleaf_Branch.png") ?? texFallbackLeaf;
+            var texPalmLeaf     = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Palm_Frond.png") ?? texFallbackLeaf;
+            var texJacaranda    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Jacaranda_Blossom.png") ?? texFallbackLeaf;
+            var texSugarcane    = AssetDatabase.LoadAssetAtPath<Texture2D>($"{FloraTexFolder}/Foliage_Sugarcane_Stalk.png") ?? texFallbackLeaf;
             var texTeaNrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/CC0_PBR/ACG_KenyaHighlandGrass_Normal.jpg")
                          ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/TerrainMicroDetail_Normal.png")
                          ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{KenyaPbrTextureGenerator.TexFolder}/Murram_Normal.png");
 
-            // Load real sculpted Blender 5.3 jagged branching highland pine/cypress meshes (replaces smooth cones!)
-            ExtractBlenderPineMeshes(out Mesh coniferTrunkMesh, out Mesh coniferCrownMesh);
-            if (coniferTrunkMesh == null) coniferTrunkMesh = KenyaSculptedMeshFactory.ConiferTrunkMesh;
-            if (coniferCrownMesh == null) coniferCrownMesh = KenyaSculptedMeshFactory.ConiferCrownMesh;
+            // Load ALL 6 Photoreal Sculpted Blender 5.3 Botanical 3D Trees!
+            ExtractRealTreePair($"{RealTreesFolder}/Kenya_Tree_Acacia_Real.glb",     "RealAcacia",     out Mesh acaciaTrunk,     out Mesh acaciaCrown);
+            ExtractRealTreePair($"{RealTreesFolder}/Kenya_Tree_Pine_Real.glb",       "RealPine",       out Mesh coniferTrunk,    out Mesh coniferCrown);
+            ExtractRealTreePair($"{RealTreesFolder}/Kenya_Tree_Rainforest_Real.glb", "RealRainforest", out Mesh rainTrunk,       out Mesh rainCrown);
+            ExtractRealTreePair($"{RealTreesFolder}/Kenya_Tree_Palm_Real.glb",       "RealPalm",       out Mesh palmTrunk,       out Mesh palmCrown);
+            ExtractRealTreePair($"{RealTreesFolder}/Kenya_Tree_Baobab_Real.glb",     "RealBaobab",     out Mesh baobabTrunk,     out Mesh baobabCrown);
+            ExtractRealTreePair($"{RealTreesFolder}/Kenya_Tree_Jacaranda_Real.glb",  "RealJacaranda",  out Mesh jacarandaTrunk,  out Mesh jacarandaCrown);
 
-            // Load sculpted Blender 5.3 3D roadside wild grass & savanna bush cluster mesh!
+            if (acaciaTrunk == null) acaciaTrunk = KenyaSculptedMeshFactory.TreeTrunkMesh;
+            if (acaciaCrown == null) acaciaCrown = KenyaSculptedMeshFactory.TreeFoliageMesh;
+            if (coniferTrunk == null) coniferTrunk = KenyaSculptedMeshFactory.ConiferTrunkMesh;
+            if (coniferCrown == null) coniferCrown = KenyaSculptedMeshFactory.ConiferCrownMesh;
+            if (rainTrunk == null) rainTrunk = KenyaSculptedMeshFactory.RainforestTrunkMesh;
+            if (rainCrown == null) rainCrown = KenyaSculptedMeshFactory.RainforestCrownMesh;
+            if (palmTrunk == null) palmTrunk = KenyaSculptedMeshFactory.PalmTrunkMesh;
+            if (palmCrown == null) palmCrown = KenyaSculptedMeshFactory.PalmCrownMesh;
+            if (baobabTrunk == null) baobabTrunk = KenyaSculptedMeshFactory.BaobabTrunkMesh;
+            if (baobabCrown == null) baobabCrown = KenyaSculptedMeshFactory.BaobabCrownMesh;
+            if (jacarandaTrunk == null) jacarandaTrunk = acaciaTrunk;
+            if (jacarandaCrown == null) jacarandaCrown = acaciaCrown;
+
             Mesh grassTuftMesh = ExtractSingleBlenderMesh("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Grass_Tuft_Cluster.glb", "BlenderKenyaGrassTuft");
-            Material matRoadGrass = MakeMat("Veg_RoadsideGrass3D", urpLit, new Color(0.26f, 0.46f, 0.16f), 0.14f, 0f, null, texTeaNrm, new Vector2(2f, 2f), false);
-            Material matSavannaGrass = MakeMat("Veg_SavannaGrass3D", urpLit, new Color(0.48f, 0.45f, 0.21f), 0.12f, 0f, null, texTeaNrm, new Vector2(2f, 2f), false);
+            Material matRoadGrass    = MakeMat("Veg_RoadsideGrass3D", urpLit, new Color(0.24f, 0.42f, 0.14f), 0.12f, 0f, null, texTeaNrm, new Vector2(2f, 2f), false);
+            Material matSavannaGrass = MakeMat("Veg_SavannaGrass3D",  urpLit, new Color(0.46f, 0.42f, 0.19f), 0.10f, 0f, null, texTeaNrm, new Vector2(2f, 2f), false);
 
-            // Authentic Kenyan ecological flora materials
-            Material matAcaciaBark  = MakeMat("Veg_AcaciaBark",     urpLit, new Color(0.85f, 0.80f, 0.72f), 0.10f, 0f, texBark, texBarkNrm, new Vector2(1f, 3f), false);
-            Material matConiferBark = MakeMat("Veg_ConiferBark",    urpLit, new Color(0.54f, 0.40f, 0.30f), 0.10f, 0f, texBark, texBarkNrm, new Vector2(1f, 4f), false);
-            Material matBaobabBark  = MakeMat("Veg_BaobabBark",     urpLit, new Color(0.70f, 0.64f, 0.58f), 0.14f, 0f, texBark, texBarkNrm, new Vector2(2f, 2f), false);
-            Material matAcaciaLeaf  = MakeMat("Veg_AcaciaLeaf",     urpLit, new Color(0.92f, 0.96f, 0.82f), 0.14f, 0f, texLeaf, null, Vector2.one, true);
-            Material matConiferLeaf = MakeMat("Veg_ConiferNeedles", urpLit, new Color(0.13f, 0.30f, 0.15f), 0.12f, 0f, null, texTeaNrm, new Vector2(3f, 3f), false);
-            Material matRainLeaf    = MakeMat("Veg_RainforestLeaf", urpLit, new Color(0.56f, 0.80f, 0.54f), 0.18f, 0f, texLeaf, null, Vector2.one, true);
-            Material matPalmLeaf    = MakeMat("Veg_CoastalPalmLeaf",urpLit, new Color(0.76f, 0.96f, 0.62f), 0.22f, 0f, texLeaf, null, Vector2.one, true);
-            Material matSugarcane   = MakeMat("Veg_SugarcaneGreen", urpLit, new Color(0.68f, 0.94f, 0.42f), 0.20f, 0f, texLeaf, null, Vector2.one, true);
+            // Photoreal Kenyan bark & botanical alpha-clipped double-sided leaf materials!
+            Material matAcaciaBark  = MakeMat("Veg_AcaciaBark",     urpLit, new Color(0.76f, 0.70f, 0.62f), 0.08f, 0f, texBark, texBarkNrm, new Vector2(1f, 3f), false);
+            Material matConiferBark = MakeMat("Veg_ConiferBark",    urpLit, new Color(0.56f, 0.42f, 0.32f), 0.08f, 0f, texBark, texBarkNrm, new Vector2(1f, 4f), false);
+            Material matBaobabBark  = MakeMat("Veg_BaobabBark",     urpLit, new Color(0.72f, 0.66f, 0.60f), 0.12f, 0f, texBark, texBarkNrm, new Vector2(2f, 2f), false);
+            Material matAcaciaLeaf  = MakeMat("Veg_AcaciaLeaf",     urpLit, new Color(0.95f, 0.98f, 0.90f), 0.14f, 0f, texAcaciaLeaf, null, Vector2.one, true, 0.34f);
+            Material matConiferLeaf = MakeMat("Veg_ConiferNeedles", urpLit, new Color(0.92f, 0.98f, 0.92f), 0.14f, 0f, texPineLeaf,   null, Vector2.one, true, 0.32f);
+            Material matRainLeaf    = MakeMat("Veg_RainforestLeaf", urpLit, new Color(0.92f, 0.98f, 0.92f), 0.18f, 0f, texBroadLeaf,  null, Vector2.one, true, 0.34f);
+            Material matPalmLeaf    = MakeMat("Veg_CoastalPalmLeaf",urpLit, new Color(0.96f, 1.00f, 0.92f), 0.22f, 0f, texPalmLeaf,   null, Vector2.one, true, 0.34f);
+            Material matJacarandaLf = MakeMat("Veg_JacarandaLeaf",  urpLit, Color.white,                    0.16f, 0f, texJacaranda,  null, Vector2.one, true, 0.32f);
+            Material matSugarcane   = MakeMat("Veg_SugarcaneGreen", urpLit, new Color(0.92f, 1.00f, 0.86f), 0.18f, 0f, texSugarcane,  null, Vector2.one, true, 0.34f);
             Material matTeaDark     = MakeMat("Veg_TeaPluckedDark", urpLit, new Color(0.14f, 0.38f, 0.13f), 0.14f, 0f, null, texTeaNrm, new Vector2(5f, 2f), false);
             Material matTeaBright   = MakeMat("Veg_TeaPluckedBright",urpLit, new Color(0.21f, 0.48f, 0.17f), 0.16f, 0f, null, texTeaNrm, new Vector2(5f, 2f), false);
             Material matSignGreen   = MakeMat("Veg_ForestSign",     urpLit, new Color(0.08f, 0.36f, 0.18f), 0.38f, 0.08f, null, null, Vector2.one, false);
@@ -94,22 +117,41 @@ namespace KenyaStreetSim.Editor
                 return KenyaNetworkData.GetElevationAt(x, z);
             }
 
+            // Collect ALL Bus Stations, Highway Hotels, Schools & Petrol Stations so ZERO trees/boulders ever grow on concrete aprons!
+            var infraClearZones = new List<(Vector2 xz, float r)>(96);
+            foreach (var h in Object.FindObjectsByType<KenyaMealStopZone>(FindObjectsInactive.Include))
+                infraClearZones.Add((new Vector2(h.transform.position.x, h.transform.position.z), 34f));
+            foreach (var s in Object.FindObjectsByType<KenyaSchoolCrossingZone>(FindObjectsInactive.Include))
+                infraClearZones.Add((new Vector2(s.transform.position.x, s.transform.position.z), 30f));
+            foreach (var b in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
+                infraClearZones.Add((new Vector2(b.transform.position.x, b.transform.position.z), 28f));
+            foreach (var f in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
+                infraClearZones.Add((new Vector2(f.transform.position.x, f.transform.position.z), 26f));
+
             bool CanPlaceFlora(Vector2 xz, float roadClearance, float hubClearance = 44f)
             {
                 if (KenyaNetworkData.DistanceToAnyTarmacEdge(xz) < roadClearance) return false;
                 if (!KenyaNetworkData.IsClearOfAllRoundabouts(xz, 24f)) return false;
+                for (int ic = 0; ic < infraClearZones.Count; ic++)
+                    if (Vector2.Distance(xz, infraClearZones[ic].xz) < infraClearZones[ic].r) return false;
                 for (int i = 0; i < KenyaNetworkData.Hubs.Length; i++)
                 {
                     float r = KenyaNetworkData.Hubs[i].tier == KenyaNetworkData.TownTier.MajorCity ? hubClearance + 18f : hubClearance;
                     if (Vector2.Distance(xz, KenyaNetworkData.Hubs[i].xz) < r) return false;
                 }
-                // Keep clear of all 4 airport pads!
-                Vector2[] airports = { new Vector2(135f, -45f), new Vector2(-1615f, 915f), new Vector2(-1075f, 1085f), new Vector2(840f, -455f) };
+                Vector2[] airports =
+                {
+                    KenyaNetworkData.ScaleXZ(  135f,  -45f),
+                    KenyaNetworkData.ScaleXZ(-1615f,  915f),
+                    KenyaNetworkData.ScaleXZ(-1075f, 1085f),
+                    KenyaNetworkData.ScaleXZ(  840f, -455f)
+                };
                 for (int a = 0; a < airports.Length; a++)
-                    if (Vector2.Distance(xz, airports[a]) < 84f) return false;
+                    if (Vector2.Distance(xz, airports[a]) < 95f) return false;
                 return true;
             }
 
+            float ms = KenyaNetworkData.MapScale;
             var rng = new System.Random(2541963);
 
             // =========================================================================
@@ -133,14 +175,13 @@ namespace KenyaStreetSim.Editor
                 Quaternion rot = Quaternion.Euler(0f, es.yawDeg, 0f);
                 bool signPlaced = false;
 
-                // Tight manicured rows: 4.5m row pitch, 9.6m segment stride -> lush continuous contoured green carpet!
                 for (float lx = -es.halfX; lx <= es.halfX; lx += 4.6f)
                 {
                     int rowIdx = Mathf.RoundToInt((lx + es.halfX) / 4.6f);
                     for (float lz = -es.halfZ; lz <= es.halfZ; lz += 9.6f)
                     {
                         Vector3 off = rot * new Vector3(lx, 0f, lz);
-                        Vector2 wp = es.center + new Vector2(off.x, off.z);
+                        Vector2 wp = es.center * ms + new Vector2(off.x, off.z);
                         if (!CanPlaceFlora(wp, roadClearance: 13.5f, hubClearance: 36f)) continue;
 
                         float gy = SampleGroundY(wp.x, wp.y);
@@ -157,14 +198,14 @@ namespace KenyaStreetSim.Editor
                         AddInst(KenyaSculptedMeshFactory.TeaHedgeSegmentMesh, teaMat, Matrix4x4.TRS(new Vector3(wp.x, gy - 0.10f, wp.y), hedgeRot, scl));
                         totalInstances++;
 
-                        // Occasional iconic Grevillea / Highland Shade Tree towering above the manicured tea rows
-                        if (rng.NextDouble() < 0.045)
+                        // Occasional towering Grevillea / Highland Shade Tree above the manicured tea rows
+                        if (rng.NextDouble() < 0.042)
                         {
-                            float ts = 1.15f + (float)rng.NextDouble() * 0.45f;
+                            float ts = 0.95f + (float)rng.NextDouble() * 0.40f;
                             Quaternion trRot = Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f);
-                            Matrix4x4 trM = Matrix4x4.TRS(new Vector3(wp.x, gy - 0.15f, wp.y), trRot, Vector3.one * ts);
-                            AddInst(KenyaSculptedMeshFactory.TreeTrunkMesh, matAcaciaBark, trM);
-                            AddInst(KenyaSculptedMeshFactory.TreeFoliageMesh, matRainLeaf, trM);
+                            Matrix4x4 trM = Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), trRot, Vector3.one * ts);
+                            AddInst(acaciaTrunk, matAcaciaBark, trM);
+                            AddInst(acaciaCrown, matAcaciaLeaf, trM);
                             totalInstances++;
                         }
 
@@ -178,32 +219,22 @@ namespace KenyaStreetSim.Editor
             }
 
             // =========================================================================
-            // 2. MAJOR KENYAN MONTANE & TROPICAL FOREST RESERVES (DENSE MULTI-ROW FOREST WALLS!)
+            // 2. MAJOR KENYAN MONTANE, RAINFOREST & COASTAL FOREST RESERVES
             // =========================================================================
-            // Kind: 0 = Montane Conifer (Mau / Timboroa / Karura / Ngong), 1 = Tropical Rainforest (Kakamega), 2 = Coastal Forest (Arabuko-Sokoke)
             (string forestName, Vector2 center, float radiusX, float radiusZ, int treeCount, int kind)[] forestReserves =
             {
-                // Karura, Ngong & Limuru Escarpment Forests (Nairobi -> Thika & Nairobi -> Rift Escarpment)
-                ("KARURA FOREST RESERVE",           new Vector2(  -28f,  295f), 110f, 115f, 125, 0),
-                ("NGONG & ESCARPMENT FOREST",       new Vector2( -135f,  235f), 115f, 105f, 115, 0),
-                ("THIKA HIGHLAND WOODLANDS",        new Vector2(  185f,  355f), 105f, 110f,  85, 0),
-
-                // MAU FOREST COMPLEX — East Africa's Largest Montane Forest!
-                ("MAU FOREST COMPLEX — WATER TOWER",new Vector2( -755f,  660f), 165f, 145f, 185, 0),
-                ("SOUTH-WEST MAU FOREST",           new Vector2( -845f,  435f), 155f, 140f, 165, 0),
-                ("MAU SUMMIT / MOLO HIGHLANDS",     new Vector2( -670f,  810f), 140f, 115f, 130, 0),
-
-                // TIMBOROA HIGH-ALTITUDE MONTANE FOREST (Total -> Timboroa -> Eldoret Climbing Corridor!)
-                ("TIMBOROA FOREST RESERVE (2,700M)",new Vector2( -855f,  955f), 150f, 155f, 185, 0),
-                ("TIMBOROA – ELDORET PINES",        new Vector2( -955f, 1065f), 130f, 115f, 110, 0),
-
-                // KAKAMEGA TROPICAL RAINFOREST — Kenya's Only Guineo-Congolian Equatorial Rainforest!
-                ("KAKAMEGA TROPICAL RAINFOREST",    new Vector2(-1325f, 1155f), 165f, 175f, 195, 1),
-                ("VIHIGA – KAKAMEGA FOREST BELT",   new Vector2(-1430f, 1065f), 125f, 125f, 115, 1),
-                ("WEBUYE – KITALE CHERANGANI HILLS",new Vector2(-1085f, 1415f), 155f, 135f, 115, 0),
-
-                // ARABUKO-SOKOKE COASTAL FOREST (Kilifi -> Malindi, Largest Coastal Forest in East Africa!)
-                ("ARABUKO-SOKOKE COASTAL FOREST",   new Vector2( 1165f,  -55f), 135f, 145f, 155, 2),
+                ("KARURA FOREST RESERVE",           new Vector2(  -28f,  295f), 110f, 115f, 110, 0),
+                ("NGONG & ESCARPMENT FOREST",       new Vector2( -135f,  235f), 115f, 105f, 100, 0),
+                ("THIKA HIGHLAND WOODLANDS",        new Vector2(  185f,  355f), 105f, 110f,  80, 0),
+                ("MAU FOREST COMPLEX — WATER TOWER",new Vector2( -755f,  660f), 165f, 145f, 160, 0),
+                ("SOUTH-WEST MAU FOREST",           new Vector2( -845f,  435f), 155f, 140f, 145, 0),
+                ("MAU SUMMIT / MOLO HIGHLANDS",     new Vector2( -670f,  810f), 140f, 115f, 115, 0),
+                ("TIMBOROA FOREST RESERVE (2,700M)",new Vector2( -855f,  955f), 150f, 155f, 160, 0),
+                ("TIMBOROA – ELDORET PINES",        new Vector2( -955f, 1065f), 130f, 115f, 100, 0),
+                ("KAKAMEGA TROPICAL RAINFOREST",    new Vector2(-1325f, 1155f), 165f, 175f, 165, 1),
+                ("VIHIGA – KAKAMEGA FOREST BELT",   new Vector2(-1430f, 1065f), 125f, 125f, 100, 1),
+                ("WEBUYE – KITALE CHERANGANI HILLS",new Vector2(-1085f, 1415f), 155f, 135f, 105, 0),
+                ("ARABUKO-SOKOKE COASTAL FOREST",   new Vector2( 1165f,  -55f), 135f, 145f, 135, 2),
             };
 
             for (int f = 0; f < forestReserves.Length; f++)
@@ -215,43 +246,43 @@ namespace KenyaStreetSim.Editor
                 {
                     float ang = (float)(rng.NextDouble() * Mathf.PI * 2.0);
                     float rad = Mathf.Sqrt((float)rng.NextDouble());
-                    Vector2 wp = fr.center + new Vector2(Mathf.Cos(ang) * fr.radiusX * rad, Mathf.Sin(ang) * fr.radiusZ * rad);
+                    Vector2 wp = fr.center * ms + new Vector2(Mathf.Cos(ang) * fr.radiusX * 1.45f * rad, Mathf.Sin(ang) * fr.radiusZ * 1.45f * rad);
                     if (!CanPlaceFlora(wp, roadClearance: 9.5f, hubClearance: 42f)) continue;
 
                     float gy = SampleGroundY(wp.x, wp.y);
                     float yaw = (float)(rng.NextDouble() * 360.0);
-                    float scl = 0.85f + (float)rng.NextDouble() * 0.55f;
+                    float scl = 0.85f + (float)rng.NextDouble() * 0.48f;
                     Matrix4x4 m = Matrix4x4.TRS(new Vector3(wp.x, gy - 0.25f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scl);
 
-                    if (fr.kind == 0) // Montane Conifer (Pine/Cypress/Cedar) mixed with occasional indigenous hardwood!
+                    if (fr.kind == 0)
                     {
                         if (rng.NextDouble() < 0.78)
                         {
-                            AddInst(coniferTrunkMesh, matConiferBark, m);
-                            AddInst(coniferCrownMesh, matConiferLeaf, m);
+                            AddInst(coniferTrunk, matConiferBark, m);
+                            AddInst(coniferCrown, matConiferLeaf, m);
                         }
                         else
                         {
-                            AddInst(KenyaSculptedMeshFactory.RainforestTrunkMesh, matAcaciaBark, m);
-                            AddInst(KenyaSculptedMeshFactory.RainforestCrownMesh, matRainLeaf, m);
+                            AddInst(rainTrunk, matAcaciaBark, m);
+                            AddInst(rainCrown, matRainLeaf, m);
                         }
                     }
-                    else if (fr.kind == 1) // Kakamega Tropical Rainforest Broadleaf Giants!
+                    else if (fr.kind == 1)
                     {
-                        AddInst(KenyaSculptedMeshFactory.RainforestTrunkMesh, matAcaciaBark, m);
-                        AddInst(KenyaSculptedMeshFactory.RainforestCrownMesh, matRainLeaf, m);
+                        AddInst(rainTrunk, matAcaciaBark, m);
+                        AddInst(rainCrown, matRainLeaf, m);
                     }
-                    else // Arabuko-Sokoke Dense Coastal Woodland & Palms!
+                    else
                     {
-                        if (rng.NextDouble() < 0.62)
+                        if (rng.NextDouble() < 0.58)
                         {
-                            AddInst(KenyaSculptedMeshFactory.RainforestTrunkMesh, matAcaciaBark, m);
-                            AddInst(KenyaSculptedMeshFactory.RainforestCrownMesh, matRainLeaf, m);
+                            AddInst(rainTrunk, matAcaciaBark, m);
+                            AddInst(rainCrown, matRainLeaf, m);
                         }
                         else
                         {
-                            AddInst(KenyaSculptedMeshFactory.PalmTrunkMesh, matAcaciaBark, m);
-                            AddInst(KenyaSculptedMeshFactory.PalmCrownMesh, matPalmLeaf, m);
+                            AddInst(palmTrunk, matAcaciaBark, m);
+                            AddInst(palmCrown, matPalmLeaf, m);
                         }
                     }
                     totalInstances++;
@@ -265,7 +296,7 @@ namespace KenyaStreetSim.Editor
             }
 
             // =========================================================================
-            // 3. DENSE LUSH KENYAN SUGARCANE PLANTATIONS (AWENDO, MUHORONI / AHERO & MUMIAS / BUNGOMA!)
+            // 3. DENSE LUSH KENYAN SUGARCANE PLANTATIONS (AWENDO, MUHORONI & MUMIAS!)
             // =========================================================================
             (string beltName, Vector2 center, float halfX, float halfZ, float yawDeg)[] caneBelts =
             {
@@ -278,14 +309,13 @@ namespace KenyaStreetSim.Editor
                 var cb = caneBelts[c];
                 Quaternion rot = Quaternion.Euler(0f, cb.yawDeg, 0f);
                 bool signPlaced = false;
-                // Dense lush rows of 3.4m waving Kenyan sugarcane blanketing both sides of the highway!
                 for (float lx = -cb.halfX; lx <= cb.halfX; lx += 8.2f)
                 {
                     for (float lz = -cb.halfZ; lz <= cb.halfZ; lz += 8.2f)
                     {
                         if (rng.NextDouble() < 0.14) continue;
                         Vector3 off = rot * new Vector3(lx + (float)(rng.NextDouble() * 2.4 - 1.2), 0f, lz + (float)(rng.NextDouble() * 2.4 - 1.2));
-                        Vector2 wp = cb.center + new Vector2(off.x, off.z);
+                        Vector2 wp = cb.center * ms + new Vector2(off.x, off.z);
                         if (!CanPlaceFlora(wp, roadClearance: 9.5f, hubClearance: 36f)) continue;
 
                         float gy = SampleGroundY(wp.x, wp.y);
@@ -304,34 +334,34 @@ namespace KenyaStreetSim.Editor
             }
 
             // =========================================================================
-            // 4. CORRIDOR-SIDE ECOLOGICAL TREES ACROSS ALL 15 HIGHWAYS!
-            //    (Acacias in Rift/Narok/Nyanza, Giant Baobabs in Tsavo/Voi, Palms at Coast & Lake Victoria, Conifers/Rainforest in Highlands!)
+            // 4. CORRIDOR-SIDE BOTANICAL 3D TREES ACROSS ALL 15 HIGHWAYS!
             // =========================================================================
             for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
             {
-                var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 24f);
+                var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 44f);
                 for (int i = 1; i < pts.Count - 1; i++)
                 {
                     Vector3 p = pts[i];
-                    if (h == 0 && p.z < 165f) continue; // Nairobi CBD has formal street planters
+                    if (h == 0 && p.z < 165f * ms) continue;
 
                     Vector3 fwd = pts[i + 1] - pts[i - 1]; fwd.y = 0f;
                     if (fwd.sqrMagnitude < 0.01f) continue;
                     fwd.Normalize();
                     Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
 
-                    bool isCoast = (p.x > 820f && p.z < 220f);
-                    bool isTsavo = (p.x > 210f && p.x <= 840f && p.z < 120f);
-                    bool isLakeShore = (p.x < -1420f && p.z > -260f && p.z < 920f);
-                    bool isMontaneForest = (p.x > -990f && p.x < -640f && p.z > 650f && p.z < 1120f) || (p.x > -170f && p.x < 160f && p.z > 195f && p.z < 460f);
-                    bool isKakamega = (p.x < -1180f && p.x > -1520f && p.z > 940f && p.z < 1420f);
+                    float bx = p.x / ms;
+                    float bz = p.z / ms;
+                    bool isCoast = (bx > 820f && bz < 220f);
+                    bool isTsavo = (bx > 210f && bx <= 840f && bz < 120f);
+                    bool isLakeShore = (bx < -1420f && bz > -260f && bz < 920f);
+                    bool isMontaneForest = (bx > -990f && bx < -640f && bz > 650f && bz < 1120f) || (bx > -170f && bx < 160f && bz > 195f && bz < 460f);
+                    bool isKakamega = (bx < -1180f && bx > -1520f && bz > 940f && bz < 1420f);
 
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        // Plant 2 layers deep (roadside + mid-hillside) for rich, natural Kenyan landscape framing!
                         for (int layer = 0; layer < 2; layer++)
                         {
-                            if (rng.NextDouble() < (layer == 0 ? 0.22 : 0.45)) continue;
+                            if (rng.NextDouble() < (layer == 0 ? 0.24 : 0.48)) continue;
                             float lat = (layer == 0 ? 15.5f : 38f) + (float)rng.NextDouble() * (layer == 0 ? 16f : 42f);
                             Vector3 tp = p + right * (side * lat);
                             Vector2 wp = new Vector2(tp.x, tp.z);
@@ -339,70 +369,91 @@ namespace KenyaStreetSim.Editor
 
                             float gy = SampleGroundY(wp.x, wp.y);
                             float yaw = (float)(rng.NextDouble() * 360.0);
-                            float scl = 0.88f + (float)rng.NextDouble() * 0.52f;
-                            Matrix4x4 m = Matrix4x4.TRS(new Vector3(wp.x, gy - 0.15f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scl);
+                            float scl = 0.88f + (float)rng.NextDouble() * 0.46f;
+                            Matrix4x4 m = Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * scl);
 
                             if (isCoast)
                             {
-                                if (rng.NextDouble() < 0.72)
+                                if (rng.NextDouble() < 0.74)
                                 {
-                                    AddInst(KenyaSculptedMeshFactory.PalmTrunkMesh, matAcaciaBark, m);
-                                    AddInst(KenyaSculptedMeshFactory.PalmCrownMesh, matPalmLeaf, m);
+                                    AddInst(palmTrunk, matAcaciaBark, m);
+                                    AddInst(palmCrown, matPalmLeaf, m);
                                 }
                                 else
                                 {
-                                    AddInst(KenyaSculptedMeshFactory.BaobabTrunkMesh, matBaobabBark, m);
-                                    AddInst(KenyaSculptedMeshFactory.BaobabCrownMesh, matAcaciaLeaf, m);
+                                    AddInst(baobabTrunk, matBaobabBark, m);
+                                    AddInst(baobabCrown, matAcaciaLeaf, m);
                                 }
                             }
                             else if (isTsavo)
                             {
-                                // Iconic Tsavo Red-Earth Baobabs + Flat-Topped Savanna Acacias!
                                 if (rng.NextDouble() < 0.28)
                                 {
-                                    AddInst(KenyaSculptedMeshFactory.BaobabTrunkMesh, matBaobabBark, m);
-                                    AddInst(KenyaSculptedMeshFactory.BaobabCrownMesh, matAcaciaLeaf, m);
+                                    AddInst(baobabTrunk, matBaobabBark, m);
+                                    AddInst(baobabCrown, matAcaciaLeaf, m);
                                 }
                                 else
                                 {
-                                    AddInst(KenyaSculptedMeshFactory.TreeTrunkMesh, matAcaciaBark, m);
-                                    AddInst(KenyaSculptedMeshFactory.TreeFoliageMesh, matAcaciaLeaf, m);
+                                    AddInst(acaciaTrunk, matAcaciaBark, m);
+                                    AddInst(acaciaCrown, matAcaciaLeaf, m);
                                 }
                             }
                             else if (isLakeShore)
                             {
-                                if (rng.NextDouble() < 0.55)
+                                if (rng.NextDouble() < 0.56)
                                 {
-                                    AddInst(KenyaSculptedMeshFactory.PalmTrunkMesh, matAcaciaBark, m);
-                                    AddInst(KenyaSculptedMeshFactory.PalmCrownMesh, matPalmLeaf, m);
+                                    AddInst(palmTrunk, matAcaciaBark, m);
+                                    AddInst(palmCrown, matPalmLeaf, m);
                                 }
                                 else
                                 {
-                                    AddInst(KenyaSculptedMeshFactory.TreeTrunkMesh, matAcaciaBark, m);
-                                    AddInst(KenyaSculptedMeshFactory.TreeFoliageMesh, matAcaciaLeaf, m);
+                                    AddInst(acaciaTrunk, matAcaciaBark, m);
+                                    AddInst(acaciaCrown, matAcaciaLeaf, m);
                                 }
                             }
                             else if (isMontaneForest)
                             {
-                                AddInst(coniferTrunkMesh, matConiferBark, m);
-                                AddInst(coniferCrownMesh, matConiferLeaf, m);
+                                if (rng.NextDouble() < 0.85)
+                                {
+                                    AddInst(coniferTrunk, matConiferBark, m);
+                                    AddInst(coniferCrown, matConiferLeaf, m);
+                                }
+                                else
+                                {
+                                    AddInst(jacarandaTrunk, matAcaciaBark, m);
+                                    AddInst(jacarandaCrown, matJacarandaLf, m);
+                                }
                             }
                             else if (isKakamega)
                             {
-                                AddInst(KenyaSculptedMeshFactory.RainforestTrunkMesh, matAcaciaBark, m);
-                                AddInst(KenyaSculptedMeshFactory.RainforestCrownMesh, matRainLeaf, m);
+                                AddInst(rainTrunk, matAcaciaBark, m);
+                                AddInst(rainCrown, matRainLeaf, m);
                             }
                             else
                             {
-                                // Classic East African Umbrella Acacia Savanna & Highland Shade Trees!
-                                AddInst(KenyaSculptedMeshFactory.TreeTrunkMesh, matAcaciaBark, m);
-                                AddInst(KenyaSculptedMeshFactory.TreeFoliageMesh, matAcaciaLeaf, m);
+                                // Mix East African Umbrella Acacias with occasional blooming purple Jacarandas & Broadleaf shade trees!
+                                double rollTree = rng.NextDouble();
+                                if (rollTree < 0.68)
+                                {
+                                    AddInst(acaciaTrunk, matAcaciaBark, m);
+                                    AddInst(acaciaCrown, matAcaciaLeaf, m);
+                                }
+                                else if (rollTree < 0.84)
+                                {
+                                    AddInst(rainTrunk, matAcaciaBark, Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * (scl * 0.72f)));
+                                    AddInst(rainCrown, matRainLeaf, Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * (scl * 0.72f)));
+                                }
+                                else
+                                {
+                                    AddInst(jacarandaTrunk, matAcaciaBark, m);
+                                    AddInst(jacarandaCrown, matJacarandaLf, m);
+                                }
                             }
                             totalInstances++;
                         }
                     }
 
-                    // Lush 3D Roadside Wild Grass & Savanna Bush Tufts just off the red murram shoulder!
+                    // Lush 3D Roadside Wild Grass Tufts along the red murram shoulder!
                     if (grassTuftMesh != null)
                     {
                         float localHw = KenyaNetworkData.GetRoadHalfWidthAt(KenyaNetworkData.Highways[h], new Vector2(p.x, p.z));
@@ -456,8 +507,25 @@ namespace KenyaStreetSim.Editor
             }
 
             AssetDatabase.SaveAssets();
-            Debug.Log($"[KenyaVegetationBuilder] Built {totalInstances} 3D Kenyan flora/forest/tea/sugarcane instances batched into {chunkIdx} ultra-fast static chunks!");
+            Debug.Log($"[KenyaVegetationBuilder] Built {totalInstances} Photoreal 3D Botanical Kenyan Trees & Flora batched into {chunkIdx} ultra-fast static chunks!");
             return totalInstances;
+        }
+
+        public static void ConfigureFloraTextures()
+        {
+            if (!Directory.Exists(FloraTexFolder)) return;
+            foreach (var f in Directory.GetFiles(FloraTexFolder, "*.png"))
+            {
+                string ap = f.Replace("\\", "/");
+                var ti = AssetImporter.GetAtPath(ap) as TextureImporter;
+                if (ti == null) continue;
+                bool dirty = false;
+                if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
+                if (ti.wrapMode != TextureWrapMode.Clamp) { ti.wrapMode = TextureWrapMode.Clamp; dirty = true; }
+                if (ti.anisoLevel < 8) { ti.anisoLevel = 8; dirty = true; }
+                if (ti.mipmapEnabled != true) { ti.mipmapEnabled = true; dirty = true; }
+                if (dirty) ti.SaveAndReimport();
+            }
         }
 
         private static void EmitCombinedChunk(Transform parent, Material mat, List<CombineInstance> instances, int chunkIdx)
@@ -475,7 +543,7 @@ namespace KenyaStreetSim.Editor
             go.AddComponent<MeshFilter>().sharedMesh = saved;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
-            mr.shadowCastingMode = mat.name.Contains("Tea") ? ShadowCastingMode.Off : ShadowCastingMode.On;
+            mr.shadowCastingMode = mat.name.Contains("Tea") || mat.name.Contains("Grass") ? ShadowCastingMode.Off : ShadowCastingMode.On;
         }
 
         private static Mesh SaveVegMesh(string name, Mesh mesh)
@@ -501,11 +569,11 @@ namespace KenyaStreetSim.Editor
             return mesh;
         }
 
-        private static void ExtractBlenderPineMeshes(out Mesh trunkCombined, out Mesh crownCombined)
+        private static void ExtractRealTreePair(string assetPath, string prefix, out Mesh trunkCombined, out Mesh crownCombined)
         {
             trunkCombined = null;
             crownCombined = null;
-            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Highland_Pine.glb");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
             if (prefab == null) return;
 
             var inst = Object.Instantiate(prefab);
@@ -518,8 +586,10 @@ namespace KenyaStreetSim.Editor
             {
                 if (mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
                 var ci = new CombineInstance { mesh = mf.sharedMesh, transform = mf.transform.localToWorldMatrix };
-                if (mf.gameObject.name.IndexOf("Canopy", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    mf.gameObject.name.IndexOf("Foliage", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                string nm = mf.gameObject.name;
+                if (nm.IndexOf("Canopy", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    nm.IndexOf("Foliage", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    nm.IndexOf("Leaf", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     crownList.Add(ci);
                 }
@@ -532,13 +602,13 @@ namespace KenyaStreetSim.Editor
 
             if (trunkList.Count > 0)
             {
-                trunkCombined = new Mesh { name = "BlenderKenyaPineTrunk" };
+                trunkCombined = new Mesh { name = $"{prefix}_Trunk", indexFormat = IndexFormat.UInt32 };
                 trunkCombined.CombineMeshes(trunkList.ToArray(), true, true);
                 trunkCombined.RecalculateBounds();
             }
             if (crownList.Count > 0)
             {
-                crownCombined = new Mesh { name = "BlenderKenyaPineCrown" };
+                crownCombined = new Mesh { name = $"{prefix}_Crown", indexFormat = IndexFormat.UInt32 };
                 crownCombined.CombineMeshes(crownList.ToArray(), true, true);
                 crownCombined.RecalculateBounds();
             }
@@ -566,7 +636,6 @@ namespace KenyaStreetSim.Editor
 
         private static void BuildReserveSign(Transform parent, Vector3 pos, float yawDeg, string text, Material matBoard, Material matSteel)
         {
-            // Strictly guarantee reserve sign & BOTH steel posts sit completely OFF all tarmac & OFF all roundabouts!
             if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(pos.x, pos.z), 36f) ||
                 !KenyaNetworkData.IsFootprintClearOfAllRoads(pos, 5.2f, 1.2f, yawDeg, 3.8f))
             {
@@ -621,7 +690,7 @@ namespace KenyaStreetSim.Editor
             tmpB.rectTransform.sizeDelta = new Vector2(9.2f, 1.3f);
         }
 
-        private static Material MakeMat(string name, Shader shader, Color col, float smooth, float metal, Texture2D alb, Texture2D nrm, Vector2 tiling, bool alphaClip)
+        private static Material MakeMat(string name, Shader shader, Color col, float smooth, float metal, Texture2D alb, Texture2D nrm, Vector2 tiling, bool alphaClip, float cutoff = 0.36f)
         {
             string path = $"Assets/KenyaStreetSim/Materials/M_{name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -658,7 +727,7 @@ namespace KenyaStreetSim.Editor
             {
                 m.EnableKeyword("_ALPHATEST_ON");
                 m.SetFloat("_AlphaClip", 1f);
-                m.SetFloat("_Cutoff", 0.40f);
+                m.SetFloat("_Cutoff", cutoff);
                 m.SetFloat("_Cull", 0f);
                 m.renderQueue = (int)RenderQueue.AlphaTest;
             }

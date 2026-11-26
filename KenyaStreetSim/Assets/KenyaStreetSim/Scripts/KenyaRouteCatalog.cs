@@ -4,9 +4,9 @@ using UnityEngine;
 namespace KenyaStreetSim
 {
     /// <summary>
-    /// Authentic National Kenya Bus & Parcel Routes Catalog across all 41 Kenyan Towns & 15 Highways.
-    /// Drives selectable route progression, [M] Map highlighted route overlays, Passenger/Parcel pins,
-    /// and 3D Turn-by-Turn GPS highway guidance.
+    /// Authentic Long-Distance Kenyan Coach Routes Catalog across all 46 Kenyan Towns & 15 Highways.
+    /// Supports realistic Kenyan departure schedules (e.g., Mombasa-bound buses depart at 16:30 / 4:30 PM
+    /// so night falls along the highway and dawn breaks approaching Mombasa in the morning!).
     /// </summary>
     public static class KenyaRouteCatalog
     {
@@ -27,6 +27,8 @@ namespace KenyaStreetSim
             public int[] stopHubIndices;
             public int[] highwayIndices;
             public int bonusKes;
+            public float departureHour24; // Real Kenyan coach departure clock (e.g. 16.5f = 4:30 PM for Mombasa runs!)
+            public bool isMombasaBound;
         }
 
         public static readonly RouteDef[] Routes =
@@ -34,90 +36,106 @@ namespace KenyaStreetSim
             new RouteDef
             {
                 id = 0,
-                shortName = "NAIROBI – KISII – MIGORI",
-                fullTitle = "B3/A1 South Rift & Gusii Express",
-                highwaySummary = "Nairobi → Mai Mahiu → Narok → Bomet → Kaplong → Sotik → Chebilat → Keroka → Kisii → Suneka → Rongo → Awendo → Migori",
+                shortName = "NAIROBI – MOMBASA (4:30 PM NIGHT EXPRESS)",
+                fullTitle = "A109 Nairobi Expressway → Tsavo → Mombasa Coast",
+                highwaySummary = "Nairobi Bus Station → Mlolongo → Emali → Makindu → Mtito Andei [Hotel] → Voi → Mariakani → Mombasa",
                 kind = RouteKind.BusPassenger,
-                stopHubIndices = new[] { 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 },
-                highwayIndices = new[] { 0, 7, 1 },
-                bonusKes = 6200
+                stopHubIndices = new[] { 0, 41, 42, 43, 36, 44, 37, 45, 38 },
+                highwayIndices = new[] { 0, 14 },
+                bonusKes = 9500,
+                departureHour24 = 16.5f, // 4:30 PM evening departure -> night drive -> morning Mombasa arrival!
+                isMombasaBound = true
             },
             new RouteDef
             {
                 id = 1,
-                shortName = "MIGORI – HOMA BAY – KISUMU",
-                fullTitle = "A1/C20/C19 Lake Victoria Basin Shuttle",
-                highwaySummary = "Migori → Awendo → Rongo → Rodi Kopany → Homa Bay → Kendu Bay → Katito → Ahero → Kisumu",
+                shortName = "MIGORI – NAROK – NAIROBI – MOMBASA (4:30 PM)",
+                fullTitle = "Epic Cross-Kenya Coach Expedition (Evening → Morning)",
+                highwaySummary = "Migori → Kisii → Bomet → Narok [Hotel Meal Stop] → Nairobi → Emali → Mtito Andei → Voi → Mombasa",
                 kind = RouteKind.BusPassenger,
-                stopHubIndices = new[] { 13, 12, 11, 14, 17, 18, 21, 22, 23 },
-                highwayIndices = new[] { 1, 2, 4 },
-                bonusKes = 5400
+                stopHubIndices = new[] { 13, 9, 4, 3, 0, 42, 36, 37, 45, 38 },
+                highwayIndices = new[] { 1, 7, 0, 14 },
+                bonusKes = 16500,
+                departureHour24 = 16.5f, // Classic Kenyan Migori-Mombasa 4:30 PM departure!
+                isMombasaBound = true
             },
             new RouteDef
             {
                 id = 2,
-                shortName = "KISII – SONDU – KISUMU – KITALE",
-                fullTitle = "A1 Nyanza to Western & Trans-Nzoia Express",
-                highwaySummary = "Kisii → Oyugis → Sondu → Katito → Ahero → Kisumu → Vihiga → Kakamega → Webuye → Kiminini → Kitale",
+                shortName = "NAIROBI – NAROK – KISII – MIGORI",
+                fullTitle = "B3/A1 South Rift & Gusii Express (Narok Hotel Stop)",
+                highwaySummary = "Nairobi Bus Station → Mai Mahiu → Narok [Hotel Meal Stop] → Bomet → Sotik → Kisii → Rongo → Migori",
                 kind = RouteKind.BusPassenger,
-                stopHubIndices = new[] { 9, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28 },
-                highwayIndices = new[] { 4, 5 },
-                bonusKes = 6800
+                stopHubIndices = new[] { 0, 2, 3, 4, 6, 9, 11, 13 },
+                highwayIndices = new[] { 0, 7, 1 },
+                bonusKes = 8200,
+                departureHour24 = 8.0f, // 8:00 AM crisp Kenyan morning run
+                isMombasaBound = false
             },
             new RouteDef
             {
                 id = 3,
-                shortName = "NAIROBI – ELDORET – MALABA",
-                fullTitle = "A104 Great Rift & Uganda Border Corridor",
-                highwaySummary = "Nairobi → Naivasha → Nakuru → Salgaa/Total → Eldoret → Webuye → Bungoma → Malaba (Uganda)",
+                shortName = "NAIROBI – NAKURU – ELDORET – MALABA",
+                fullTitle = "A104 Great Rift Superhighway & Uganda Border",
+                highwaySummary = "Nairobi → Naivasha → Nakuru [Hotel] → Salgaa → Eldoret → Webuye → Bungoma → Malaba",
                 kind = RouteKind.BusPassenger,
                 stopHubIndices = new[] { 0, 31, 32, 33, 35, 26, 29, 30 },
                 highwayIndices = new[] { 0, 12, 13, 6 },
-                bonusKes = 7400
+                bonusKes = 9200,
+                departureHour24 = 7.5f,
+                isMombasaBound = false
             },
             new RouteDef
             {
                 id = 4,
-                shortName = "NAIROBI – KERICHO – KISUMU",
-                fullTitle = "A104/B1 Tea Highlands & Lake Express",
-                highwaySummary = "Nairobi → Mai Mahiu → Naivasha → Nakuru → Total → Kericho → Ahero → Kisumu → Bungoma",
+                shortName = "NAIROBI – NAKURU – KERICHO – KISUMU",
+                fullTitle = "A104/B1 Tea Highlands & Lakeside City Express",
+                highwaySummary = "Nairobi → Naivasha → Nakuru → Total → Kericho → Ahero → Kisumu City Bus Park",
                 kind = RouteKind.BusPassenger,
-                stopHubIndices = new[] { 0, 2, 31, 32, 33, 34, 22, 23, 29 },
-                highwayIndices = new[] { 0, 7, 9, 12, 10, 11, 4, 6 },
-                bonusKes = 6600
+                stopHubIndices = new[] { 0, 31, 32, 33, 34, 22, 23 },
+                highwayIndices = new[] { 0, 12, 10, 11, 4 },
+                bonusKes = 8600,
+                departureHour24 = 8.5f,
+                isMombasaBound = false
             },
             new RouteDef
             {
                 id = 5,
-                shortName = "THIKA – NAIROBI – MOMBASA – MALINDI",
-                fullTitle = "A2/A109/B8 Superhighway to Indian Ocean",
-                highwaySummary = "Thika → Nairobi → Mtito Andei → Voi/Tsavo → Mombasa → Kilifi → Malindi",
+                shortName = "KISUMU – KAKAMEGA – WEBUYE – KITALE",
+                fullTitle = "A1 Lake Victoria to Western Rainforest & North-West",
+                highwaySummary = "Kisumu Bus Park → Vihiga → Kakamega → Webuye → Kiminini → Kitale Bus Station",
                 kind = RouteKind.BusPassenger,
-                stopHubIndices = new[] { 1, 0, 36, 37, 38, 39, 40 },
-                highwayIndices = new[] { 0, 14 },
-                bonusKes = 7800
+                stopHubIndices = new[] { 23, 24, 25, 26, 27, 28 },
+                highwayIndices = new[] { 5 },
+                bonusKes = 7400,
+                departureHour24 = 9.0f,
+                isMombasaBound = false
             },
             new RouteDef
             {
                 id = 6,
-                shortName = "PARCEL: NAIROBI – ELDORET – MALABA",
-                fullTitle = "Savanna Parcel Northern Corridor Haul",
-                highwaySummary = "Nairobi Depot → Naivasha → Nakuru → Salgaa/Total → Eldoret → Bungoma → Malaba",
-                kind = RouteKind.FrrParcelCargo,
-                stopHubIndices = new[] { 0, 31, 32, 33, 35, 29, 30 },
-                highwayIndices = new[] { 0, 12, 13, 6 },
-                bonusKes = 7600
+                shortName = "KISUMU – NAIROBI – MOMBASA (4:30 PM NIGHT)",
+                fullTitle = "Lake to Indian Ocean Overnight Executive Coach",
+                highwaySummary = "Kisumu → Kericho → Nakuru → Nairobi → Emali → Mtito Andei [Hotel] → Voi → Mombasa",
+                kind = RouteKind.BusPassenger,
+                stopHubIndices = new[] { 23, 34, 32, 0, 42, 36, 37, 38 },
+                highwayIndices = new[] { 4, 11, 10, 12, 0, 14 },
+                bonusKes = 15800,
+                departureHour24 = 16.5f, // 4:30 PM departure to Mombasa!
+                isMombasaBound = true
             },
             new RouteDef
             {
                 id = 7,
-                shortName = "PARCEL: NAIROBI – MOMBASA – KILIFI",
-                fullTitle = "Savanna Parcel Coast Port Express",
-                highwaySummary = "Nairobi Depot → Mtito Andei → Voi/Tsavo → Mombasa Port → Kilifi → Malindi",
-                kind = RouteKind.FrrParcelCargo,
-                stopHubIndices = new[] { 0, 36, 37, 38, 39, 40 },
-                highwayIndices = new[] { 0, 14 },
-                bonusKes = 8200
+                shortName = "MOMBASA – KILIFI – MALINDI (COASTAL EXPRESS)",
+                fullTitle = "B8 Indian Ocean Palm Boulevard",
+                highwaySummary = "Mombasa Mwembe Tayari → Kilifi Creek → Malindi Beach Bus Station",
+                kind = RouteKind.BusPassenger,
+                stopHubIndices = new[] { 38, 39, 40 },
+                highwayIndices = new[] { 14 },
+                bonusKes = 5800,
+                departureHour24 = 9.5f,
+                isMombasaBound = false
             }
         };
 
@@ -147,10 +165,10 @@ namespace KenyaStreetSim
             return false;
         }
 
-        public static List<Vector3> BuildOrderedRoutePoints(int routeIndex, float stepMeters = 10f)
+        public static List<Vector3> BuildOrderedRoutePoints(int routeIndex, float stepMeters = 14f)
         {
             var r = GetRoute(routeIndex);
-            var pts = new List<Vector3>(512);
+            var pts = new List<Vector3>(1024);
             for (int i = 0; i < r.highwayIndices.Length; i++)
             {
                 int h = r.highwayIndices[i];
@@ -158,10 +176,7 @@ namespace KenyaStreetSim
                 var seg = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], stepMeters);
                 for (int k = 0; k < seg.Count; k++)
                 {
-                    if (pts.Count == 0 || (pts[pts.Count - 1] - seg[k]).sqrMagnitude > 4f)
-                    {
-                        pts.Add(seg[k]);
-                    }
+                    pts.Add(seg[k]);
                 }
             }
             return pts;

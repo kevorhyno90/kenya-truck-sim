@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
@@ -6,9 +7,10 @@ using UnityEngine.InputSystem;
 namespace KenyaStreetSim
 {
     /// <summary>
-    /// Controls realistic animated Vehicle Passenger Door ([O] key or auto-open at Bus Stages/Parcel Depots),
-    /// animated dual 3D Windshield Wipers ([K] key or auto-on during Kenyan Rain),
-    /// and live sweeping Analog Dashboard Speedometer & RPM Needles!
+    /// Controls realistic player-triggered Pneumatic Passenger Door ([O] / side button),
+    /// Animated Under-Floor Luggage Bay Doors (opening upward at Bus Stations for Luggage Helper!),
+    /// Manual Dual 3D Windshield Wipers ([K] / side button — never auto-starts!),
+    /// and Live Sweeping ETS2 3D Analog Speedometer & Tachometer Needles!
     /// </summary>
     public class KenyaVehicleDoorAndWipers : MonoBehaviour
     {
@@ -21,23 +23,33 @@ namespace KenyaStreetSim
         public Light doorStepLight;
         public Transform boardingDoorPoint;
 
+        [Header("Animated Left-Side Under-Floor Luggage Bay Doors")]
+        public Transform[] luggageDoorHinges;
+        public Transform luggageBayDropPoint;
+
         [Header("Animated Dual 3D Windshield Wipers")]
         public Transform wiperPivotL;
         public Transform wiperPivotR;
         public float wiperSweepDeg = 46f;
 
-        [Header("Live 3D Analog Dashboard Needles")]
+        [Header("Live 3D ETS2 Analog Dashboard Needles")]
         public Transform speedNeedlePivot;
         public Transform rpmNeedlePivot;
 
         public bool DoorOpen { get; private set; }
         public bool WipersOn { get; private set; }
+        public float DoorOpen01 => doorAnim01;
+        public float LuggageOpen01 => luggageAnim01;
 
         private KenyaStreetVehicle vehicle;
         private float doorAnim01;
+        private float luggageAnim01;
         private float wiperPhase;
         private float lastSwishPhase;
-        private bool autoOpenedAtStage;
+        private Quaternion[] luggageClosedRots;
+        private Quaternion speedNeedleRestRot = Quaternion.identity;
+        private Quaternion rpmNeedleRestRot = Quaternion.identity;
+        private bool savedNeedleRests;
 
         private void Awake()
         {
@@ -48,18 +60,70 @@ namespace KenyaStreetSim
                 doorOpenLocalPos = doorClosedLocalPos + new Vector3(-0.24f, 0f, -0.78f);
             }
             if (doorStepLight != null) doorStepLight.enabled = false;
+            AutoDiscoverLuggageAndDashboardNodes();
+        }
+
+        private void AutoDiscoverLuggageAndDashboardNodes()
+        {
+            var foundHinges = new List<Transform>();
+            foreach (var t in GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null) continue;
+                string nm = t.name;
+                if (nm.StartsWith("LuggageHinge_L"))
+                {
+                    foundHinges.Add(t);
+                }
+                else if (speedNeedlePivot == null && nm == "SpeedNeedlePivot")
+                {
+                    speedNeedlePivot = t;
+                }
+                else if (rpmNeedlePivot == null && nm == "RpmNeedlePivot")
+                {
+                    rpmNeedlePivot = t;
+                }
+            }
+
+            if ((luggageDoorHinges == null || luggageDoorHinges.Length == 0) && foundHinges.Count > 0)
+            {
+                luggageDoorHinges = foundHinges.ToArray();
+            }
+
+            if (luggageDoorHinges != null && luggageDoorHinges.Length > 0)
+            {
+                luggageClosedRots = new Quaternion[luggageDoorHinges.Length];
+                for (int i = 0; i < luggageDoorHinges.Length; i++)
+                {
+                    if (luggageDoorHinges[i] != null) luggageClosedRots[i] = luggageDoorHinges[i].localRotation;
+                }
+            }
+
+            if (!savedNeedleRests)
+            {
+                if (speedNeedlePivot != null) speedNeedleRestRot = speedNeedlePivot.localRotation;
+                if (rpmNeedlePivot != null) rpmNeedleRestRot = rpmNeedlePivot.localRotation;
+                savedNeedleRests = true;
+            }
         }
 
         public void SetDoorOpen(bool open, bool silent = false)
         {
             if (DoorOpen == open) return;
+            // Safety interlock: cannot open passenger door while cruising fast!
+            if (open && vehicle != null && vehicle.SpeedKmh > 12f)
+            {
+                if (!silent) StreetGameLoop.Instance?.hud?.ShowToast("STOP THE BUS FIRST BEFORE OPENING THE DOOR!");
+                return;
+            }
             DoorOpen = open;
             if (!silent)
             {
                 KenyaStreetAudio.Instance?.PlayDoorPneumatic(open);
                 if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveVehicle == vehicle && StreetGameLoop.Instance.hud != null)
                 {
-                    StreetGameLoop.Instance.hud.ShowToast(open ? "PASSENGER DOOR: OPEN [O] — BOARDING READY" : "PASSENGER DOOR: CLOSED [O]");
+                    StreetGameLoop.Instance.hud.ShowToast(open
+                        ? "DOOR & LUGGAGE BAY OPEN [O] — BOARDING & LOADING!"
+                        : "DOOR & LUGGAGE BAY CLOSED [O] — SAFE TO DEPART!");
                 }
             }
         }
@@ -78,7 +142,15 @@ namespace KenyaStreetSim
         {
             if (boardingDoorPoint != null) return boardingDoorPoint.position;
             if (passengerDoorPivot != null) return passengerDoorPivot.position;
-            return transform.position - transform.right * 1.4f + transform.forward * 2.4f;
+            return transform.position - transform.right * 1.45f + transform.forward * 4.5f;
+        }
+
+        public Vector3 GetLuggageBayWorldPoint()
+        {
+            if (luggageBayDropPoint != null) return luggageBayDropPoint.position;
+            if (luggageDoorHinges != null && luggageDoorHinges.Length > 0 && luggageDoorHinges[0] != null)
+                return luggageDoorHinges[0].position - Vector3.up * 0.45f;
+            return transform.position - transform.right * 1.35f + transform.forward * 0.8f + Vector3.up * 1.05f;
         }
 
         private void Update()
@@ -91,38 +163,22 @@ namespace KenyaStreetSim
                 if (WasKeyPressed(KeyCode.O))
                 {
                     SetDoorOpen(!DoorOpen);
-                    autoOpenedAtStage = false;
                 }
                 if (WasKeyPressed(KeyCode.K))
                 {
                     SetWipers(!WipersOn);
                 }
-
-                // Auto-open passenger door at Bus Stages ONLY for Passenger Buses (Police car & Cargo trucks never pick up bus passengers!)
-                var stage = loop.ActiveStage;
-                bool isPassengerBus = vehicle != null && vehicle.jobRole == KenyaStreetVehicle.VehicleJobRole.BusPassenger;
-                bool stoppedAtStage = isPassengerBus && stage != null && stage.PlayerInside && vehicle.SpeedKmh < 8f;
-                if (stoppedAtStage && !DoorOpen)
-                {
-                    SetDoorOpen(true, silent: false);
-                    autoOpenedAtStage = true;
-                }
-                else if (autoOpenedAtStage && (!stoppedAtStage || (vehicle != null && vehicle.SpeedKmh > 14f)))
+                // Doors & Wipers are 100% PLAYER-CONTROLLED (never auto-open at stations & never auto-start wipers in rain!)
+                // Auto-safety close ONLY if player accelerates above 22 km/h with door left open!
+                if (DoorOpen && vehicle != null && vehicle.SpeedKmh > 22f)
                 {
                     SetDoorOpen(false, silent: false);
-                    autoOpenedAtStage = false;
-                }
-
-                // Auto-enable wipers when Kenyan Rain starts!
-                if (KenyaWeatherSystem.Instance != null && KenyaWeatherSystem.Instance.RainIntensity > 0.25f && !WipersOn)
-                {
-                    SetWipers(true, silent: true);
                 }
             }
 
-            // Smooth pneumatic passenger door slide/swing animation
+            // 1. Smooth pneumatic passenger door animation
             float targetDoor = DoorOpen ? 1f : 0f;
-            doorAnim01 = Mathf.MoveTowards(doorAnim01, targetDoor, Time.deltaTime * 1.85f);
+            doorAnim01 = Mathf.MoveTowards(doorAnim01, targetDoor, Time.deltaTime * 1.75f);
             if (passengerDoorPivot != null)
             {
                 passengerDoorPivot.localPosition = Vector3.Lerp(doorClosedLocalPos, doorOpenLocalPos, SmoothStep(doorAnim01));
@@ -133,7 +189,21 @@ namespace KenyaStreetSim
                 doorStepLight.enabled = doorAnim01 > 0.15f;
             }
 
-            // Smooth dual 3D windshield wiper sweep animation
+            // 2. Smooth Under-Floor Luggage Bay Doors swinging UP whenever Door is Open while stopped!
+            bool wantLuggageOpen = DoorOpen && (vehicle == null || vehicle.SpeedKmh < 8f);
+            luggageAnim01 = Mathf.MoveTowards(luggageAnim01, wantLuggageOpen ? 1f : 0f, Time.deltaTime * 1.45f);
+            if (luggageDoorHinges != null && luggageClosedRots != null)
+            {
+                float openDeg = SmoothStep(luggageAnim01) * 102f;
+                for (int i = 0; i < luggageDoorHinges.Length && i < luggageClosedRots.Length; i++)
+                {
+                    if (luggageDoorHinges[i] == null) continue;
+                    // Hinge swings UPWARD & OUTWARD cleanly on left (-X) curb side!
+                    luggageDoorHinges[i].localRotation = luggageClosedRots[i] * Quaternion.Euler(0f, 0f, -openDeg);
+                }
+            }
+
+            // 3. Smooth dual 3D windshield wiper sweep animation
             if (WipersOn)
             {
                 wiperPhase += Time.deltaTime * 3.8f;
@@ -152,20 +222,20 @@ namespace KenyaStreetSim
                 ApplyWiperAngles(0f);
             }
 
-            // Animate real 3D Analog Speedometer & Tachometer Red Needles on Dashboard!
+            // 4. Live 3D ETS2 Analog Speedometer (0..140 KM/H) & Tachometer (0..3000 RPM) Needles!
             if (vehicle != null)
             {
                 if (speedNeedlePivot != null)
                 {
                     float speedNorm = Mathf.Clamp01(vehicle.SpeedKmh / 140f);
-                    float ang = Mathf.Lerp(120f, -120f, speedNorm);
-                    speedNeedlePivot.localRotation = Quaternion.Euler(0f, 0f, ang);
+                    float ang = Mathf.Lerp(135f, -135f, speedNorm);
+                    speedNeedlePivot.localRotation = speedNeedleRestRot * Quaternion.Euler(0f, 0f, ang);
                 }
                 if (rpmNeedlePivot != null)
                 {
-                    float rpmNorm = Mathf.Clamp01(vehicle.RpmNormalized);
-                    float ang = Mathf.Lerp(120f, -120f, rpmNorm);
-                    rpmNeedlePivot.localRotation = Quaternion.Euler(0f, 0f, ang);
+                    float rpmNorm = Mathf.Clamp01(vehicle.EngineRpm / 3000f);
+                    float ang = Mathf.Lerp(135f, -135f, rpmNorm);
+                    rpmNeedlePivot.localRotation = rpmNeedleRestRot * Quaternion.Euler(0f, 0f, ang);
                 }
             }
         }

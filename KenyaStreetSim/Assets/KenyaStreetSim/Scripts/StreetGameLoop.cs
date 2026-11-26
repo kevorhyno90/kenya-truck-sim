@@ -116,20 +116,37 @@ namespace KenyaStreetSim
                 routeMap = FindAnyObjectByType<KenyaRouteMapUI>();
             }
 
-            // Ensure runtime world streaming optimizer and visible 3D bus passenger cabins are always active!
+            // Ensure runtime world streaming optimizer, BUSSID 3D Garage, Walk-Around Driver, real 3D passenger cabins & customizer are always active!
             if (KenyaWorldPerformanceManager.Instance == null && GetComponent<KenyaWorldPerformanceManager>() == null)
             {
                 gameObject.AddComponent<KenyaWorldPerformanceManager>();
+            }
+            if (KenyaDriverWalkAround.Instance == null && GetComponent<KenyaDriverWalkAround>() == null)
+            {
+                gameObject.AddComponent<KenyaDriverWalkAround>();
+            }
+            if (KenyaBussidGarageUI.Instance == null && GetComponent<KenyaBussidGarageUI>() == null)
+            {
+                gameObject.AddComponent<KenyaBussidGarageUI>();
+            }
+            if (KenyaRouteRoadClosures.Instance == null && GetComponent<KenyaRouteRoadClosures>() == null)
+            {
+                gameObject.AddComponent<KenyaRouteRoadClosures>();
             }
             if (fleet != null)
             {
                 for (int i = 0; i < fleet.Length; i++)
                 {
-                    if (fleet[i] != null &&
-                        fleet[i].jobRole == KenyaStreetVehicle.VehicleJobRole.BusPassenger &&
-                        fleet[i].GetComponent<KenyaBusPassengerCabin>() == null)
+                    if (fleet[i] == null) continue;
+                    // Every playable vehicle gets a real 3D Driver (+ 44/14 real seated passengers & Makanga on Buses/Matatus!)
+                    if (fleet[i].GetComponent<KenyaBusPassengerCabin>() == null)
                     {
                         fleet[i].gameObject.AddComponent<KenyaBusPassengerCabin>();
+                    }
+                    // Every playable vehicle supports BUSSID 3D Garage Liveries, Strobes, Bullbar & Neon!
+                    if (fleet[i].GetComponent<KenyaBussidBusCustomizer>() == null)
+                    {
+                        fleet[i].gameObject.AddComponent<KenyaBussidBusCustomizer>();
                     }
                 }
             }
@@ -160,7 +177,8 @@ namespace KenyaStreetSim
                 {
                     KenyaStreetAudio.Instance.UpdateEngine(0f, 0f, false);
                 }
-                if (WasAnyStartKeyPressed())
+                bool garageOpen = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
+                if (!garageOpen && WasAnyStartKeyPressed())
                 {
                     StartRun();
                 }
@@ -207,27 +225,22 @@ namespace KenyaStreetSim
 
             Vector3 spawn;
             Quaternion rot;
-            // Always place the player cleanly on the straight/curved highway approaching this town's ACTUAL
-            // verified Bus Stage Terminal (never inside a roundabout island!)
+            // Always start cleanly INSIDE the town's off-road Bus Station Departure Bay when available!
             if (stages != null && hubIndex < stages.Length && stages[hubIndex] != null)
             {
-                Transform st = stages[hubIndex].transform;
-                Vector3 stageFwd = st.forward; stageFwd.y = 0f;
-                if (stageFwd.sqrMagnitude < 0.01f) stageFwd = Vector3.forward;
-                stageFwd.Normalize();
-
-                Vector3 probePos = st.position - stageFwd * 24f;
-                if (KenyaNetworkData.FindNearestRoadPoint(probePos, out Vector3 snappedPt, out Vector3 snappedFwd, out float d) &&
-                    d < 22f && KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(snappedPt.x, snappedPt.z), 12f))
+                var stComp = stages[hubIndex];
+                if (stComp.departureSpawnAnchor != null)
                 {
-                    Vector3 dir = Vector3.Dot(snappedFwd, stageFwd) >= 0f ? snappedFwd : -snappedFwd;
-                    Vector3 left = Vector3.Cross(dir, Vector3.up).normalized;
-                    spawn = snappedPt + left * 3.5f;
-                    rot = Quaternion.LookRotation(dir, Vector3.up);
+                    spawn = stComp.departureSpawnAnchor.position;
+                    rot = stComp.departureSpawnAnchor.rotation;
                 }
                 else
                 {
-                    spawn = st.position - stageFwd * 20f;
+                    Transform st = stComp.transform;
+                    Vector3 stageFwd = st.forward; stageFwd.y = 0f;
+                    if (stageFwd.sqrMagnitude < 0.01f) stageFwd = Vector3.forward;
+                    stageFwd.Normalize();
+                    spawn = st.position - stageFwd * 4f;
                     rot = Quaternion.LookRotation(stageFwd, Vector3.up);
                 }
             }
@@ -355,9 +368,21 @@ namespace KenyaStreetSim
             CurrentStageIndex = firstHub;
 
             ResetStagesForNewRun();
+
+            // Set realistic Kenyan automatic departure time (e.g., 16:30 / 4:30 PM evening for Mombasa-bound runs!)
+            KenyaTimeOfDay.Instance?.SetClockHour(route.departureHour24, silent: true);
+            KenyaRouteRoadClosures.Instance?.ApplyForCurrentRoute(force: true);
+
             if (ActiveVehicle != null)
             {
-                if (firstHub == 0)
+                // ALWAYS start parked neatly INSIDE the starting town's Off-Road Bus Station Departure Bay!
+                if (stages != null && firstHub < stages.Length && stages[firstHub] != null && stages[firstHub].departureSpawnAnchor != null)
+                {
+                    Vector3 sp = stages[firstHub].departureSpawnAnchor.position;
+                    sp.y = Mathf.Max(sp.y, KenyaNetworkData.GetElevationAt(sp.x, sp.z) + 0.35f);
+                    ActiveVehicle.ResetToPose(sp, stages[firstHub].departureSpawnAnchor.rotation);
+                }
+                else if (firstHub == 0)
                 {
                     ActiveVehicle.ResetToPose(startPosition, Quaternion.identity);
                 }
@@ -366,11 +391,6 @@ namespace KenyaStreetSim
                     TeleportToTownHub(firstHub);
                 }
                 ApplyVehicleAudioProfile(ActiveVehicle);
-                var policeSys = ActiveVehicle.GetComponent<KenyaPoliceEmergencySystem>();
-                if (policeSys != null)
-                {
-                    policeSys.SetSirenActive(ActiveMode == GameMode.KenyaPolicePatrol, silent: true);
-                }
             }
             streetCamera?.SnapToTarget();
 
@@ -382,7 +402,22 @@ namespace KenyaStreetSim
             }
 
             SetState(RunState.Running);
-            hud?.ShowToast($"{ModeDisplayName}  •  {route.shortName}");
+            string clockTag = KenyaTimeOfDay.Instance != null ? $"  •  DEP {KenyaTimeOfDay.Instance.FormattedClock24}" : "";
+            hud?.ShowToast($"AT BUS STATION{clockTag}  •  OPEN DOOR [O] TO BOARD PASSENGERS!");
+        }
+
+        public void AwardBonusKes(int amount, string reason)
+        {
+            if (amount <= 0) return;
+            TotalKesEarned += amount;
+            hud?.SpawnFloatingText($"+KES {amount:N0}  •  {reason}", Palette.UiAccentGreen);
+        }
+
+        public void RegisterSafetyViolation(int penaltyPoints, string reason)
+        {
+            SafetyRating = Mathf.Clamp(SafetyRating - Mathf.Abs(penaltyPoints), 0, 100);
+            hud?.ShowToast($"SAFETY WARNING: {reason} (-{Mathf.Abs(penaltyPoints)}% SAFETY)");
+            hud?.SpawnFloatingText($"-{Mathf.Abs(penaltyPoints)}% SAFETY • {reason}", Palette.UiAccentRed);
         }
 
         public void PauseRun()

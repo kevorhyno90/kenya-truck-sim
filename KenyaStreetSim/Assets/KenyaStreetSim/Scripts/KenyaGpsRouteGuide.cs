@@ -35,6 +35,7 @@ namespace KenyaStreetSim
         private Material chevronMat;
         private float animPhase;
         private float smoothedSpeedMs = 15.5f;
+        public bool Show3DRoadRibbon { get; set; } = false; // Permanently OFF: open-route NFS Road Closed barriers guide the driver instead!
 
         private void Awake()
         {
@@ -54,21 +55,27 @@ namespace KenyaStreetSim
         {
             var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             lineMat = new Material(shader);
-            lineMat.SetColor("_BaseColor", new Color(0.08f, 0.88f, 1.0f, 0.92f));
+            lineMat.SetFloat("_Surface", 1f);
+            lineMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            lineMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            lineMat.SetInt("_ZWrite", 0);
+            lineMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            lineMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            lineMat.SetColor("_BaseColor", new Color(0.10f, 0.86f, 1.0f, 0.42f));
 
             var lineGo = new GameObject("GpsHighwayRibbon");
             lineGo.transform.SetParent(transform, false);
             guideLine = lineGo.AddComponent<LineRenderer>();
             guideLine.sharedMaterial = lineMat;
-            guideLine.startWidth = 0.55f;
-            guideLine.endWidth = 0.25f;
+            guideLine.startWidth = 0.22f;
+            guideLine.endWidth = 0.10f;
             guideLine.useWorldSpace = true;
             guideLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             guideLine.receiveShadows = false;
             guideLine.numCapVertices = 2;
 
             chevronMat = new Material(shader);
-            chevronMat.SetColor("_BaseColor", new Color(1.0f, 0.78f, 0.12f, 0.95f));
+            chevronMat.SetColor("_BaseColor", new Color(1.0f, 0.78f, 0.14f, 0.85f));
 
             chevronArrows = new Transform[5];
             for (int i = 0; i < chevronArrows.Length; i++)
@@ -147,39 +154,47 @@ namespace KenyaStreetSim
             int targetIdx = FindClosestPointIndex(stagePos);
             int stepDir = targetIdx >= nearIdx ? 1 : -1;
 
-            // Build 165m ahead ribbon along the exact selected highway spline (offset into Kenya Left-Hand lane!)
+            // Only draw the 3D road ribbon when genuinely on/near the route corridor AND never jump sideways across highways!
+            float distToRouteSpline = Vector2.Distance(
+                new Vector2(vehPos.x, vehPos.z),
+                new Vector2(routePoints[nearIdx].x, routePoints[nearIdx].z));
+
             var ribbon = new List<Vector3>(26);
-            float accumDist = 0f;
-            int idx = nearIdx;
-            Vector3 lastPt = vehPos;
-            for (int iter = 0; iter < 28; iter++)
+            if (Show3DRoadRibbon && distToRouteSpline < 32f)
             {
-                if (idx < 0 || idx >= routePoints.Count) break;
-                Vector3 rp = routePoints[idx];
-                int nextI = Mathf.Clamp(idx + stepDir, 0, routePoints.Count - 1);
-                Vector3 segFwd = (routePoints[nextI] - rp);
-                segFwd.y = 0f;
-                if (segFwd.sqrMagnitude < 0.01f) segFwd = vehFwd;
-                segFwd.Normalize();
-                Vector3 leftLane = Vector3.Cross(segFwd, Vector3.up).normalized;
-                Vector3 lanePt = rp + leftLane * 3.2f;
-                lanePt.y = KenyaNetworkData.GetElevationAt(lanePt.x, lanePt.z) + 0.28f;
-
-                if (iter == 0)
+                float accumDist = 0f;
+                int idx = nearIdx;
+                Vector3 lastPt = Vector3.zero;
+                for (int iter = 0; iter < 24; iter++)
                 {
-                    lanePt = vehPos + vehFwd * 7f;
-                    lanePt.y = KenyaNetworkData.GetElevationAt(lanePt.x, lanePt.z) + 0.28f;
-                }
-                ribbon.Add(lanePt);
-                if (iter > 0) accumDist += Vector3.Distance(lastPt, lanePt);
-                lastPt = lanePt;
-                if (idx == targetIdx || accumDist >= 165f) break;
-                idx += stepDir;
-            }
+                    if (idx < 0 || idx >= routePoints.Count) break;
+                    Vector3 rp = routePoints[idx];
+                    int nextI = Mathf.Clamp(idx + stepDir, 0, routePoints.Count - 1);
+                    Vector3 segFwd = (routePoints[nextI] - rp);
+                    segFwd.y = 0f;
+                    if (segFwd.sqrMagnitude < 0.01f) segFwd = vehFwd;
+                    segFwd.Normalize();
+                    Vector3 leftLane = Vector3.Cross(segFwd, Vector3.up).normalized;
+                    Vector3 lanePt = rp + leftLane * 3.2f;
+                    lanePt.y = KenyaNetworkData.GetElevationAt(lanePt.x, lanePt.z) + 0.16f;
 
-            if (DistanceToNextStop < 130f)
-            {
-                ribbon.Add(new Vector3(stagePos.x, KenyaNetworkData.GetElevationAt(stagePos.x, stagePos.z) + 0.32f, stagePos.z));
+                    // Abort ribbon segment if spline leaps across disconnected highways (> 24m jump = zero sideways cyan beams!)
+                    if (ribbon.Count > 0 && Vector3.Distance(lastPt, lanePt) > 24f) break;
+                    ribbon.Add(lanePt);
+                    if (ribbon.Count > 1) accumDist += Vector3.Distance(lastPt, lanePt);
+                    lastPt = lanePt;
+                    if (idx == targetIdx || accumDist >= 135f) break;
+                    idx += stepDir;
+                }
+
+                if (DistanceToNextStop < 85f && ribbon.Count > 0)
+                {
+                    Vector3 endPt = new Vector3(stagePos.x, KenyaNetworkData.GetElevationAt(stagePos.x, stagePos.z) + 0.18f, stagePos.z);
+                    if (Vector3.Distance(ribbon[ribbon.Count - 1], endPt) < 28f)
+                    {
+                        ribbon.Add(endPt);
+                    }
+                }
             }
 
             if (ribbon.Count >= 2)
@@ -202,7 +217,7 @@ namespace KenyaStreetSim
                     if (dir.sqrMagnitude > 0.01f)
                     {
                         chevronArrows[c].gameObject.SetActive(true);
-                        chevronArrows[c].position = p + Vector3.up * 0.32f;
+                        chevronArrows[c].position = p + Vector3.up * 0.14f;
                         chevronArrows[c].rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
                     }
                 }
@@ -228,6 +243,16 @@ namespace KenyaStreetSim
             else
             {
                 SetGuideVisible(false);
+                // Still keep turn-by-turn text HUD alive even when 3D ribbon is off or off-corridor!
+                Vector3 toStage = stagePos - vehPos;
+                toStage.y = 0f;
+                float ang = toStage.sqrMagnitude > 1f
+                    ? Vector3.SignedAngle(new Vector3(vehFwd.x, 0f, vehFwd.z), toStage.normalized, Vector3.up)
+                    : 0f;
+                string arrow = ang < -28f ? "◄ LEFT" : (ang > 28f ? "► RIGHT" : "↑ AHEAD");
+                CurrentInstruction = DistanceToNextStop < 38f
+                    ? $"● STOP AT {NextStopName} — PRESS [O] DOOR  |  LEFT: {FormatDistance(TotalRemainingJourneyMeters)}"
+                    : $"{arrow} → {NextStopName}  •  {FormatDistance(DistanceToNextStop)} ({FormatEta(NextStopEtaSeconds)})  |  LEFT: {FormatDistance(TotalRemainingJourneyMeters)}";
             }
         }
 

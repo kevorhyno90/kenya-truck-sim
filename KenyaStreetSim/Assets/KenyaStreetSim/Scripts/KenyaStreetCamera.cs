@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -6,22 +7,23 @@ using UnityEngine.InputSystem;
 namespace KenyaStreetSim
 {
     /// <summary>
-    /// ETS2 / RK 254 KE 4-mode camera rig:
-    /// 1) Chase Orbit (cinematic follow + RMB orbit/zoom)
-    /// 2) Realistic RHD Driver Cockpit (inside cab looking past steering wheel, A-pillars & mirrors)
-    /// 3) Bumper / Dashcam (classic RK 254 KE highway YouTube driving perspective)
-    /// 4) Axle / Wheel Street Cam
+    /// BUSSID + ETS2 Pro Camera Rig:
+    /// 1) 360° Free-Orbit Chase Camera (Left or Right mouse drag orbits freely at ALL angles without snapping back + scroll zoom!)
+    /// 2) Automatic Door-Open Boarding Camera (when you press Door Open [O] while stopped, smoothly angles outside the open door &
+    ///    luggage bay so you watch passengers get down, board & station helper load bags — switches right back when you close the door!)
+    /// 3) Real ETS2 Driver Cockpit View (looking over the sculpted backlit 3D Scania/MAN dashboard, live needles & wheel!)
+    /// 4) Passenger Cabin View, Front Showcase Cam, Highway Dashcam, and Wheel/Suspension Spring View!
     /// </summary>
     public class KenyaStreetCamera : MonoBehaviour
     {
-        public enum CameraMode { ChaseOrbit, CockpitRHD, FrontShowcase, DashcamBumper, AxleStreet }
+        public enum CameraMode { ChaseOrbit, CockpitRHD, PassengerCabin, FrontShowcase, DashcamBumper, AxleStreet }
 
         [Header("Chase Rig")]
-        public float chaseDistance = 14.6f;
-        public float chaseHeight = 4.25f;
-        public float chaseLookHeight = 2.15f;
-        public float positionSmooth = 8.0f;
-        public float rotationSmooth = 9.0f;
+        public float chaseDistance = 14.2f;
+        public float chaseHeight = 4.05f;
+        public float chaseLookHeight = 2.05f;
+        public float positionSmooth = 8.5f;
+        public float rotationSmooth = 9.5f;
 
         [Header("Title Backdrop Orbit")]
         public float titleOrbitRadius = 14.5f;
@@ -29,17 +31,21 @@ namespace KenyaStreetSim
         public float titleOrbitSpeedDeg = 4.2f;
 
         public CameraMode CurrentMode { get; private set; } = CameraMode.ChaseOrbit;
+        public bool IsInDoorBoardingView { get; private set; }
 
         private Camera cam;
         private KenyaStreetVehicle targetVehicle;
         private float orbitYawOffset;
-        private float orbitPitchOffset = 5f;
+        private float orbitPitchOffset = 8f;
+        private float cockpitLookYaw;
+        private float cockpitLookPitch;
         private float smoothedChaseYaw;
         private float chaseYawVel;
         private bool hasChaseYaw;
         private float titleAnglePhase;
         private float shakeMagnitude;
         private float shakeTimer;
+        private bool userManuallyOrbitingDuringDoor;
 
         private void Awake()
         {
@@ -53,15 +59,9 @@ namespace KenyaStreetSim
             {
                 if (vehicle.isCoach)
                 {
-                    chaseDistance = 14.6f;
-                    chaseHeight = 4.25f;
-                    chaseLookHeight = 2.15f;
-                }
-                else if (vehicle.plateNumber == "KCP 380D" || (vehicle.displayName != null && vehicle.displayName.IndexOf("Police", System.StringComparison.OrdinalIgnoreCase) >= 0))
-                {
-                    chaseDistance = 8.4f;
-                    chaseHeight = 2.65f;
-                    chaseLookHeight = 1.40f;
+                    chaseDistance = 14.2f;
+                    chaseHeight = 4.05f;
+                    chaseLookHeight = 2.05f;
                 }
                 else
                 {
@@ -74,18 +74,22 @@ namespace KenyaStreetSim
 
         public void CycleMode()
         {
-            CurrentMode = (CameraMode)(((int)CurrentMode + 1) % 5);
+            CurrentMode = (CameraMode)(((int)CurrentMode + 1) % 6);
             orbitYawOffset = 0f;
+            orbitPitchOffset = 8f;
+            cockpitLookYaw = 0f;
+            cockpitLookPitch = 0f;
             KenyaStreetAudio.Instance?.PlayUiClick();
             if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
             {
                 string label = CurrentMode switch
                 {
-                    CameraMode.ChaseOrbit => "Chase Orbit Camera",
-                    CameraMode.CockpitRHD => "RHD Driver Cockpit (Dash, Wipers & Bus Front)",
+                    CameraMode.ChaseOrbit => "360° Free Orbit Camera (Drag Mouse to Admire Any Angle, Scroll Zoom, [Home] Reset)",
+                    CameraMode.CockpitRHD => "ETS2 Driver Cockpit (Real 3D Dashboard & Live Gauges)",
+                    CameraMode.PassengerCabin => "BUSSID Passenger Cabin View (See Seated Pax!)",
                     CameraMode.FrontShowcase => "Bus Front Moving Showcase Cam",
                     CameraMode.DashcamBumper => "Highway Dashcam View",
-                    _ => "Wheel & Street View"
+                    _ => "Wheel & Air-Ride Suspension Spring View"
                 };
                 StreetGameLoop.Instance.hud.ShowToast($"Camera: {label}");
             }
@@ -95,17 +99,25 @@ namespace KenyaStreetSim
         {
             CurrentMode = mode;
             orbitYawOffset = 0f;
+            orbitPitchOffset = 8f;
+        }
+
+        public void RecenterOrbit()
+        {
+            orbitYawOffset = 0f;
+            orbitPitchOffset = 8f;
+            userManuallyOrbitingDuringDoor = false;
         }
 
         public void SnapToTarget()
         {
             if (targetVehicle == null && StreetGameLoop.Instance != null)
-            {
                 targetVehicle = StreetGameLoop.Instance.ActiveVehicle;
-            }
             if (targetVehicle == null) return;
 
             orbitYawOffset = 0f;
+            orbitPitchOffset = 8f;
+            IsInDoorBoardingView = false;
             switch (CurrentMode)
             {
                 case CameraMode.ChaseOrbit:
@@ -118,12 +130,15 @@ namespace KenyaStreetSim
                     float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
                     desiredPos.y = Mathf.Max(groundH + 1.4f, desiredPos.y);
                     transform.position = desiredPos;
-                    Vector3 lookTarget = t.position + Vector3.up * chaseLookHeight + t.forward * 5.0f;
+                    Vector3 lookTarget = t.position + Vector3.up * chaseLookHeight + t.forward * 4.5f;
                     transform.rotation = Quaternion.LookRotation(lookTarget - transform.position, Vector3.up);
                     if (cam != null) cam.fieldOfView = 55f;
                     break;
                 case CameraMode.CockpitRHD:
-                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 85f);
+                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 76f, allowFreeLook: true);
+                    break;
+                case CameraMode.PassengerCabin:
+                    UpdatePassengerCabinCamera();
                     break;
                 case CameraMode.FrontShowcase:
                     UpdateFrontShowcaseCamera(instant: true);
@@ -145,10 +160,15 @@ namespace KenyaStreetSim
 
         private void LateUpdate()
         {
-            if (targetVehicle == null && StreetGameLoop.Instance != null)
+            // Yield cleanly when 3D BUSSID Garage Showroom or Walk-Around Driver Mode owns the camera!
+            if ((KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen) ||
+                (KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside))
             {
-                targetVehicle = StreetGameLoop.Instance.ActiveVehicle;
+                return;
             }
+
+            if (targetVehicle == null && StreetGameLoop.Instance != null)
+                targetVehicle = StreetGameLoop.Instance.ActiveVehicle;
             if (targetVehicle == null) return;
 
             var state = StreetGameLoop.Instance != null
@@ -166,13 +186,34 @@ namespace KenyaStreetSim
                 HandleCameraHotkeysAndOrbit();
             }
 
+            // AUTOMATIC DOOR-OPEN BOARDING CAMERA:
+            // When player opens passenger door [O] while stopped, smoothly angle outside the open left door & luggage bay
+            // so you watch passengers stepping down/in & station helper loading suitcases — switches back when you close door!
+            var dw = targetVehicle.GetComponent<KenyaVehicleDoorAndWipers>();
+            bool doorOpenStopped = state == StreetGameLoop.RunState.Running && dw != null && dw.DoorOpen && targetVehicle.SpeedKmh < 5.5f;
+            if (!doorOpenStopped)
+            {
+                userManuallyOrbitingDuringDoor = false;
+            }
+            IsInDoorBoardingView = doorOpenStopped && !userManuallyOrbitingDuringDoor && CurrentMode != CameraMode.CockpitRHD;
+
+            if (IsInDoorBoardingView)
+            {
+                UpdateDoorBoardingCamera();
+                ApplyShake();
+                return;
+            }
+
             switch (CurrentMode)
             {
                 case CameraMode.ChaseOrbit:
                     UpdateChaseCamera();
                     break;
                 case CameraMode.CockpitRHD:
-                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 85f);
+                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 76f, allowFreeLook: true);
+                    break;
+                case CameraMode.PassengerCabin:
+                    UpdatePassengerCabinCamera();
                     break;
                 case CameraMode.FrontShowcase:
                     UpdateFrontShowcaseCamera(instant: false);
@@ -188,9 +229,26 @@ namespace KenyaStreetSim
             ApplyShake();
         }
 
+        private void UpdateDoorBoardingCamera()
+        {
+            Transform t = targetVehicle.transform;
+            // Clean pillar-free concourse angle right beside the OPEN PASSENGER DOOR, OPEN LUGGAGE BAY,
+            // waiting/alighting passengers & Station Luggage Helper!
+            Vector3 desiredPos = t.position - t.right * 4.85f + t.forward * 6.35f + Vector3.up * 2.38f;
+            float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
+            desiredPos.y = Mathf.Max(groundH + 1.4f, desiredPos.y);
+
+            Vector3 lookTarget = t.position - t.right * 1.15f + t.forward * 1.15f + Vector3.up * 1.42f;
+            Quaternion desiredRot = Quaternion.LookRotation(lookTarget - desiredPos, Vector3.up);
+
+            float alpha = 1f - Mathf.Exp(-6.5f * Time.deltaTime);
+            transform.position = Vector3.Lerp(transform.position, desiredPos, alpha);
+            transform.rotation = Quaternion.Slerp(transform.rotation, desiredRot, alpha);
+            if (cam != null) cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 52f, Time.deltaTime * 5f);
+        }
+
         private void UpdateTitleOrbit()
         {
-            // Cinematic hero sweep looking NORTH (+Z) down the sunlit Kenyan town boulevard & Rift Valley hills
             titleAnglePhase += (titleOrbitSpeedDeg * Mathf.Deg2Rad) * Time.unscaledDeltaTime;
             float yawDeg = 152f + Mathf.Sin(titleAnglePhase) * 20f;
             float rad = yawDeg * Mathf.Deg2Rad;
@@ -203,38 +261,56 @@ namespace KenyaStreetSim
 
         private void HandleCameraHotkeysAndOrbit()
         {
+            bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            if (kb != null && kb.cKey.wasPressedThisFrame)
+            if (kb != null)
             {
-                CycleMode();
+                if (kb.cKey.wasPressedThisFrame) CycleMode();
+                if (kb.homeKey.wasPressedThisFrame) RecenterOrbit();
             }
             var mouse = Mouse.current;
-            if (mouse != null && CurrentMode == CameraMode.ChaseOrbit)
+            if (mouse != null)
             {
-                if (mouse.rightButton.isPressed)
+                bool dragging = mouse.rightButton.isPressed || (mouse.leftButton.isPressed && !pointerOverUi);
+                if (CurrentMode == CameraMode.ChaseOrbit)
                 {
-                    Vector2 delta = mouse.delta.ReadValue();
-                    orbitYawOffset += delta.x * 0.28f;
-                    orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - delta.y * 0.18f, -4f, 34f);
+                    if (dragging)
+                    {
+                        Vector2 delta = mouse.delta.ReadValue();
+                        if (delta.sqrMagnitude > 0.01f)
+                        {
+                            orbitYawOffset = Mathf.Repeat(orbitYawOffset + delta.x * 0.34f + 180f, 360f) - 180f;
+                            orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - delta.y * 0.22f, -6f, 46f);
+                            if (IsInDoorBoardingView) userManuallyOrbitingDuringDoor = true;
+                        }
+                    }
+                    // Free 360° orbit STAYS at the angle you picked so you can admire the bus moving from any side!
+                    // Tap [Home] or cycle [C] anytime to snap straight behind the bus again!
+                    float scroll = mouse.scroll.ReadValue().y;
+                    if (!pointerOverUi && Mathf.Abs(scroll) > 0.01f)
+                    {
+                        chaseDistance = Mathf.Clamp(chaseDistance - scroll * 0.018f, 7.2f, 26f);
+                    }
                 }
-                else
+                else if (CurrentMode == CameraMode.CockpitRHD || CurrentMode == CameraMode.PassengerCabin)
                 {
-                    orbitYawOffset = Mathf.Lerp(orbitYawOffset, 0f, Time.deltaTime * 2.0f);
-                }
-
-                float scroll = mouse.scroll.ReadValue().y;
-                if (Mathf.Abs(scroll) > 0.01f)
-                {
-                    chaseDistance = Mathf.Clamp(chaseDistance - scroll * 0.015f, 8.2f, 20f);
+                    if (dragging)
+                    {
+                        Vector2 delta = mouse.delta.ReadValue();
+                        cockpitLookYaw = Mathf.Clamp(cockpitLookYaw + delta.x * 0.28f, -155f, 155f);
+                        cockpitLookPitch = Mathf.Clamp(cockpitLookPitch - delta.y * 0.20f, -24f, 34f);
+                    }
                 }
             }
 #else
             if (Input.GetKeyDown(KeyCode.C)) CycleMode();
-            if (CurrentMode == CameraMode.ChaseOrbit && Input.GetMouseButton(1))
+            if (Input.GetKeyDown(KeyCode.Home)) RecenterOrbit();
+            bool dragging = Input.GetMouseButton(1) || (Input.GetMouseButton(0) && !pointerOverUi);
+            if (CurrentMode == CameraMode.ChaseOrbit && dragging)
             {
-                orbitYawOffset += Input.GetAxis("Mouse X") * 3f;
-                orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - Input.GetAxis("Mouse Y") * 2f, -4f, 34f);
+                orbitYawOffset = Mathf.Repeat(orbitYawOffset + Input.GetAxis("Mouse X") * 3.4f + 180f, 360f) - 180f;
+                orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - Input.GetAxis("Mouse Y") * 2.2f, -6f, 46f);
             }
 #endif
         }
@@ -255,50 +331,50 @@ namespace KenyaStreetSim
             }
             else
             {
-                // Smooth ETS2-style angular chase damping so turns & roundabouts swing fluidly without snap
-                float smoothTime = Mathf.Lerp(0.28f, 0.16f, Mathf.Clamp01(targetVehicle.SpeedKmh / 75f));
+                float smoothTime = Mathf.Lerp(0.24f, 0.14f, Mathf.Clamp01(targetVehicle.SpeedKmh / 75f));
                 smoothedChaseYaw = Mathf.SmoothDampAngle(smoothedChaseYaw, targetYaw, ref chaseYawVel, smoothTime);
             }
 
             float baseYaw = smoothedChaseYaw + orbitYawOffset;
             Quaternion orbitRot = Quaternion.Euler(orbitPitchOffset, baseYaw, 0f);
-            Vector3 desiredPos = t.position + Vector3.up * chaseHeight - (orbitRot * Vector3.forward) * chaseDistance;
+            // Pivot right around center of bus so 360° orbiting frames every side, front, roof, and wheels symmetrically!
+            Vector3 busCenter = t.position + Vector3.up * chaseLookHeight;
+            Vector3 desiredPos = busCenter - (orbitRot * Vector3.forward) * chaseDistance + Vector3.up * 1.15f;
             float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
-            desiredPos.y = Mathf.Max(groundH + 1.4f, desiredPos.y);
+            desiredPos.y = Mathf.Max(groundH + 1.25f, desiredPos.y);
 
-            float posAlpha = 1f - Mathf.Exp(-Mathf.Max(9.5f, positionSmooth) * Time.deltaTime);
+            float posAlpha = 1f - Mathf.Exp(-Mathf.Max(10.5f, positionSmooth) * Time.deltaTime);
             transform.position = Vector3.Lerp(transform.position, desiredPos, posAlpha);
 
-            Vector3 lookTarget = t.position + Vector3.up * chaseLookHeight + t.forward * 5.5f;
+            // When centered behind bus look slightly ahead down the road; when orbiting look right at the bus body!
+            float orbitFrac = Mathf.Clamp01(Mathf.Abs(orbitYawOffset) / 35f);
+            Vector3 lookTarget = busCenter + t.forward * Mathf.Lerp(4.2f, 0.3f, orbitFrac);
             Quaternion desiredLook = Quaternion.LookRotation(lookTarget - transform.position, Vector3.up);
-            float rotAlpha = 1f - Mathf.Exp(-Mathf.Max(10.5f, rotationSmooth) * Time.deltaTime);
+            float rotAlpha = 1f - Mathf.Exp(-Mathf.Max(11.5f, rotationSmooth) * Time.deltaTime);
             transform.rotation = Quaternion.Slerp(transform.rotation, desiredLook, rotAlpha);
 
             if (cam != null)
             {
-                float targetFov = Mathf.Lerp(54f, 64f, Mathf.Clamp01(targetVehicle.SpeedKmh / 78f));
+                float targetFov = Mathf.Lerp(54f, 64f, Mathf.Clamp01(targetVehicle.SpeedKmh / 95f));
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, Time.deltaTime * 4.5f);
             }
         }
 
         private void UpdateFrontShowcaseCamera(bool instant)
         {
-            // Rides ahead of the bus at a clean left-road angle clear of sidewalk trees so you see the FRONT of the bus
-            // (ENA Coach face, headlights, sweeping wipers, spinning wheels & open left passenger door!) as it drives!
             Transform t = targetVehicle.transform;
             float fwdDist = targetVehicle.isCoach ? 12.2f : 8.6f;
             float sideOff = targetVehicle.isCoach ? -2.35f : -1.85f;
             float height = targetVehicle.isCoach ? 2.28f : 1.85f;
             Vector3 desiredPos = t.position + t.forward * fwdDist + t.right * sideOff + Vector3.up * height;
-            desiredPos.y = Mathf.Max(1.3f, desiredPos.y);
+            float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
+            desiredPos.y = Mathf.Max(groundH + 1.3f, desiredPos.y);
 
             Vector3 lookTarget = t.position + t.forward * (targetVehicle.isCoach ? 2.6f : 1.1f) + Vector3.up * (targetVehicle.isCoach ? 1.85f : 1.25f);
             Quaternion desiredLook = Quaternion.LookRotation(lookTarget - desiredPos, Vector3.up);
 
             if (instant)
-            {
                 transform.SetPositionAndRotation(desiredPos, desiredLook);
-            }
             else
             {
                 transform.position = Vector3.Lerp(transform.position, desiredPos, 1f - Mathf.Exp(-positionSmooth * Time.deltaTime));
@@ -307,7 +383,19 @@ namespace KenyaStreetSim
             if (cam != null) cam.fieldOfView = 52f;
         }
 
-        private void UpdateAnchorCamera(Transform anchor, float fov)
+        private void UpdatePassengerCabinCamera()
+        {
+            if (targetVehicle == null) return;
+            Transform t = targetVehicle.transform;
+            Vector3 localEye = targetVehicle.isCoach
+                ? new Vector3(0.0f, 2.38f, -0.85f)
+                : new Vector3(0.0f, 1.66f, -0.85f);
+            transform.position = t.TransformPoint(localEye);
+            transform.rotation = t.rotation * Quaternion.Euler(4f + cockpitLookPitch, cockpitLookYaw, 0f);
+            if (cam != null) cam.fieldOfView = 72f;
+        }
+
+        private void UpdateAnchorCamera(Transform anchor, float fov, bool allowFreeLook = false)
         {
             if (anchor == null)
             {
@@ -315,7 +403,9 @@ namespace KenyaStreetSim
                 return;
             }
             transform.position = anchor.position;
-            transform.rotation = anchor.rotation;
+            transform.rotation = allowFreeLook
+                ? anchor.rotation * Quaternion.Euler(cockpitLookPitch, cockpitLookYaw, 0f)
+                : anchor.rotation;
             if (cam != null) cam.fieldOfView = fov;
         }
 
@@ -324,8 +414,7 @@ namespace KenyaStreetSim
             if (shakeTimer <= 0f) return;
             shakeTimer -= Time.unscaledDeltaTime;
             float damp = Mathf.Clamp01(shakeTimer / 0.28f);
-            Vector3 jitter = Random.insideUnitSphere * (shakeMagnitude * damp);
-            transform.position += jitter;
+            transform.position += Random.insideUnitSphere * (shakeMagnitude * damp);
             if (shakeTimer <= 0f) shakeMagnitude = 0f;
         }
     }

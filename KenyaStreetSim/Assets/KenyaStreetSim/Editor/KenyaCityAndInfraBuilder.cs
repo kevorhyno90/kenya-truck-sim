@@ -1,0 +1,735 @@
+     using System.Collections.Generic;
+using TMPro;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace KenyaStreetSim.Editor
+{
+    /// <summary>
+    /// Builds True Modern Kenyan Multi-Block Cities, Elevated Superhighway Flyovers, Galvanized Metallic
+    /// Pedestrian Footbridges (with overhead walking people), Highway Traveler Hotels & Eateries (Narok,
+    /// Mtito Andei, Kikopey with waving roadside greeters), Kenyan Schools with Crossing Guards + Kids,
+    /// Branded Kenyan Banks & Malls along NFS-barricaded continuing side avenues, and Petrol Station IN/OUT Ramps!
+    /// </summary>
+    public static class KenyaCityAndInfraBuilder
+    {
+        private const string MegaPackFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack";
+        private const string WorldKitFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit";
+        private const string RealTreesFolder = "Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees";
+
+        public static void BuildAllCitiesFlyoversHotelsAndSchools(
+            Transform worldParent,
+            Material matTarmac,
+            Material matWhiteLine,
+            Material matYellowLine,
+            Material matCurb,
+            Material matGlassTower,
+            Material matSteel,
+            List<GameObject> peoplePrefabs,
+            List<GameObject> trafficCarPrefabs,
+            List<Light> streetPointLights)
+        {
+            var urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            var root = new GameObject("Kenya_Modern_Cities_Flyovers_Hotels_Schools").transform;
+            root.SetParent(worldParent, false);
+
+            Material matConcrete   = MakeMat("Infra_Concrete",    urpLit, new Color(0.68f, 0.67f, 0.64f), 0.24f, 0.05f);
+            Material matKcbGreen   = MakeMat("Bank_KCB_Green",    urpLit, new Color(0.10f, 0.54f, 0.22f), 0.45f, 0.12f);
+            Material matEqMaroon   = MakeMat("Bank_Equity_Maroon",urpLit, new Color(0.56f, 0.14f, 0.10f), 0.45f, 0.12f);
+            Material matCoopGreen  = MakeMat("Bank_Coop_DeepGrn", urpLit, new Color(0.06f, 0.36f, 0.20f), 0.45f, 0.12f);
+            Material matNcbaBlue   = MakeMat("Bank_NCBA_Blue",    urpLit, new Color(0.10f, 0.26f, 0.56f), 0.45f, 0.15f);
+            Material matStoneWall  = MakeMat("City_OfficeCream",  urpLit, new Color(0.90f, 0.88f, 0.83f), 0.24f, 0.05f);
+            Material matSignDark   = MakeMat("Infra_SignDark",    urpLit, new Color(0.10f, 0.14f, 0.20f), 0.38f, 0.20f);
+            Material matWarnYellow = MakeMat("Infra_SchoolYel",   urpLit, new Color(0.98f, 0.78f, 0.06f), 0.42f, 0.08f);
+            Material matRedStop    = MakeMat("Infra_StopRed",     urpLit, new Color(0.86f, 0.12f, 0.10f), 0.42f, 0.08f);
+            Material matHoloPlace  = MakeMat("Infra_HoloStub",    urpLit, new Color(1.00f, 0.38f, 0.08f), 0.50f, 0.0f);
+            Material matInGreen    = MakeMat("Infra_InGreen",     urpLit, new Color(0.10f, 0.58f, 0.28f), 0.42f, 0.10f);
+
+            var footbridgePrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Pedestrian_Footbridge.glb");
+            var hotelPrefab      = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Highway_Hotel_Eatery.glb");
+            var schoolPrefab     = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_School_Compound.glb");
+            var plazaPrefab      = AssetDatabase.LoadAssetAtPath<GameObject>($"{WorldKitFolder}/Kenya_Plaza_3Story.glb");
+            var policeOfficer    = Resources.Load<GameObject>("RealHumans/Kenya_Police_Officer_Rigged");
+
+            // =========================================================================
+            // 1. TRUE MULTI-BLOCK MODERN KENYAN CITIES + SUPERHIGHWAY FLYOVERS + FOOTBRIDGES!
+            //    Nairobi (0), Kisumu (23), Nakuru (32), Eldoret (35), Mombasa (38)
+            // =========================================================================
+            (int hubIdx, string flyoverTitle, bool hasFlyover)[] majorCities =
+            {
+                ( 0, "NAIROBI EXPRESSWAY SUPERHIGHWAY",     true),
+                (23, "KISUMU KONDELE SUPERHIGHWAY FLYOVER", true),
+                (32, "NAKURU SOILO INTERCHANGE FLYOVER",    true),
+                (35, "ELDORET EXPRESS BYPASS OVERPASS",     true),
+                (38, "MOMBASA CHANGAMWE PORT FLYOVER",      true),
+            };
+
+            Material[] bankMats = { matKcbGreen, matEqMaroon, matCoopGreen, matNcbaBlue };
+            string[] bankNames = KenyaCommercialManagerWindow.UseCommercialSafeBrands
+                ? new[] { "K-BANK KENYA • ATM", "HERITAGE BANK • HQ", "UNITY BANK • BRANCH", "SAVANNA BANK • PLAZA" }
+                : new[] { "KCB BANK KENYA • ATM", "EQUITY BANK • BRANCH", "CO-OP BANK • KENYA", "NCBA BANK • TOWER" };
+            string[] mallNames = { "MEGA CITY MALL", "KENYA CENTRAL PLAZA", "UHURU BUSINESS TOWER", "HIGHLAND GALLERIA" };
+
+            for (int c = 0; c < majorCities.Length; c++)
+            {
+                int hIdx = majorCities[c].hubIdx;
+                var hub = KenyaNetworkData.Hubs[hIdx];
+                var cityRoot = new GameObject($"ModernCityDistrict_{hub.name}").transform;
+                cityRoot.SetParent(root, false);
+
+                // A) Elevated Modern Concrete Superhighway Flyover soaring 7.4m over city avenue (with live overhead traffic!)
+                float flyArc = (hIdx == 0) ? 145f : 118f;
+                if (KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, flyArc, out Vector3 flyPt, out Vector3 flyFwd) &&
+                    KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(flyPt.x, flyPt.z), 28f))
+                {
+                    BuildSuperhighwayFlyover(
+                        cityRoot, flyPt, flyFwd, majorCities[c].flyoverTitle,
+                        matConcrete, matTarmac, matWhiteLine, matYellowLine, matSteel, matSignDark,
+                        trafficCarPrefabs);
+                }
+
+                // B) Galvanized Metallic Truss Pedestrian Footbridge across 6-lane boulevard (with animated people walking overhead!)
+                float fbArc = (hIdx == 0) ? 42f : -88f;
+                if (footbridgePrefab != null &&
+                    KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, fbArc, out Vector3 fbPt, out Vector3 fbFwd) &&
+                    KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(fbPt.x, fbPt.z), 26f))
+                {
+                    BuildMetallicPedestrianFootbridge(cityRoot, fbPt, fbFwd, hub.name, footbridgePrefab, peoplePrefabs);
+                }
+
+                // C) Multi-Block Urban Side-Avenues (continuing deeper into city behind NFS ROAD CLOSED barriers!)
+                //    Lined with Branded Kenyan Banks, Glass Skyscrapers, Shopping Malls & Modern Urban Blocks!
+                float[] crossArcs = (hIdx == 0) ? new[] { -75f, 88f, 225f } : new[] { -48f, 64f };
+                for (int ca = 0; ca < crossArcs.Length; ca++)
+                {
+                    if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, crossArcs[ca], out Vector3 rPt, out Vector3 rFwd)) continue;
+                    if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(rPt.x, rPt.z), 36f)) continue;
+                    Vector3 rRight = Vector3.Cross(Vector3.up, rFwd).normalized;
+                    float mainYaw = Mathf.Atan2(rFwd.x, rFwd.z) * Mathf.Rad2Deg;
+
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        // Side avenue branches perpendicular off main city boulevard, visually continuing 110m into urban blocks!
+                        Vector3 sideDir = rRight * side;
+                        Vector3 stubStart = rPt + sideDir * 12.2f;
+                        Vector3 stubCenter = rPt + sideDir * 68f;
+                        float sideYaw = Mathf.Atan2(sideDir.x, sideDir.z) * Mathf.Rad2Deg;
+
+                        // Check first 40m of side street doesn't cross another main highway
+                        if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(stubCenter.x, stubCenter.z)) < 14f) continue;
+
+                        BuildContinuingCitySideAvenue(
+                            cityRoot, $"{hub.name}_Ave_{ca}_{(side < 0 ? "L" : "R")}",
+                            stubStart, sideDir, sideYaw, mainYaw,
+                            matTarmac, matWhiteLine, matYellowLine, matCurb, matGlassTower, matStoneWall, matSignDark, matRedStop, matHoloPlace,
+                            bankMats[(c + ca + (side > 0 ? 1 : 0)) % bankMats.Length],
+                            bankNames[(c + ca + (side > 0 ? 1 : 0)) % bankNames.Length],
+                            mallNames[(c + ca) % mallNames.Length],
+                            plazaPrefab);
+                    }
+                }
+            }
+
+            // =========================================================================
+            // 2. KENYAN HIGHWAY TRAVELER HOTELS & EATERIES (Narok, Mtito Andei, Kikopey/Nakuru!)
+            //    Off-road coach parking + animated roadside greeters pointing toward the eatery!
+            // =========================================================================
+            (int hubIdx, string hotelTitle, float arcTry, float prefSide)[] hotels =
+            {
+                ( 3, "NAROK SAVANNA HIGHWAY HOTEL & EATERY",  -165f,  1f), // Narok iconic passenger meal stop!
+                (36, "MTITO ANDEI HIGHWAY HOTEL & NYAMA CHOMA", 155f, -1f), // Mombasa Rd halfway night meal stop!
+                (32, "KIKOPEY NYAMA CHOMA TRAVELER HOTEL",   -175f,  1f), // Great Rift Nakuru roast meat stop!
+                ( 9, "KISII HIGHLAND COACH HOTEL & EATERY",    175f,  1f), // Gusii long-distance eatery stop!
+            };
+
+            if (hotelPrefab != null)
+            {
+                for (int hi = 0; hi < hotels.Length; hi++)
+                {
+                    var ht = hotels[hi];
+                    var hub = KenyaNetworkData.Hubs[ht.hubIdx];
+                    BuildHighwayHotelStop(
+                        root, hub, ht.hotelTitle, ht.arcTry, ht.prefSide,
+                        hotelPrefab, matTarmac, matWhiteLine, matInGreen, matSignDark,
+                        peoplePrefabs, streetPointLights, hi);
+                }
+            }
+
+            // =========================================================================
+            // 3. KENYAN SCHOOLS + HI-VIS CROSSING GUARD HELPING UNIFORMED KIDS CROSS!
+            // =========================================================================
+            (int hubIdx, string schoolTitle, float arcOffset)[] schools =
+            {
+                ( 0, "NAIROBI HIGHLAND PRIMARY SCHOOL",  295f),
+                ( 3, "NAROK MARA PRIMARY SCHOOL",        110f),
+                ( 9, "KISII GUSII PRIMARY SCHOOL",      -105f),
+                (32, "NAKURU RIFT VALLEY ACADEMY",       145f),
+                (34, "KERICHO TEA HIGHLANDS SCHOOL",      95f),
+                (35, "ELDORET CHEPKOILEL PRIMARY",      -115f),
+                (23, "KISUMU LAKESIDE PRIMARY SCHOOL",   135f),
+                (37, "VOI TSAVO PRIMARY SCHOOL",          98f),
+            };
+
+            if (schoolPrefab != null)
+            {
+                for (int si = 0; si < schools.Length; si++)
+                {
+                    var sc = schools[si];
+                    var hub = KenyaNetworkData.Hubs[sc.hubIdx];
+                    BuildKenyanSchoolZone(
+                        root, hub, sc.schoolTitle, sc.arcOffset,
+                        schoolPrefab, policeOfficer, peoplePrefabs,
+                        matWarnYellow, matRedStop, matSteel, matSignDark, si);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Builds paved angled IN and OUT slip-lanes with directional arrows & reflective signs
+        /// connecting any Kenyan Petrol Station cleanly to the adjacent highway!
+        /// </summary>
+        public static void BuildPetrolStationSlipLanes(
+            Transform stationRoot, Material matTarmac, Material matWhiteLine, Material matSignGreen, Material matSteel,
+            float highwaySideSign = -1f, string inLabel = "IN ▸\nFUEL")
+        {
+            // Angled ENTRY & EXIT slip-lanes connecting station forecourt cleanly to the adjacent highway!
+            var slips = new GameObject("Petrol_IN_OUT_SlipLanes").transform;
+            slips.SetParent(stationRoot, false);
+
+            float sx = highwaySideSign;
+            float signYaw = sx < 0f ? 90f : -90f;
+            var entryRamp = CreatePrimitiveBox("SlipLane_IN", slips, new Vector3(sx * 11.2f, 0.04f, -14.8f), new Vector3(7.4f, 0.14f, 15.5f), matTarmac, true);
+            entryRamp.transform.localRotation = Quaternion.Euler(0f, sx * 24f, 0f);
+            var exitRamp = CreatePrimitiveBox("SlipLane_OUT", slips, new Vector3(sx * 11.2f, 0.04f, 14.8f), new Vector3(7.4f, 0.14f, 15.5f), matTarmac, true);
+            exitRamp.transform.localRotation = Quaternion.Euler(0f, -sx * 24f, 0f);
+
+            // White road guide stripes along IN & OUT slip-lanes
+            var arrIn = CreatePrimitiveBox("Arrow_IN", slips, new Vector3(sx * 10.8f, 0.12f, -14.5f), new Vector3(0.45f, 0.02f, 5.2f), matWhiteLine, false);
+            arrIn.transform.localRotation = Quaternion.Euler(0f, sx * 24f, 0f);
+            var arrOut = CreatePrimitiveBox("Arrow_OUT", slips, new Vector3(sx * 10.8f, 0.12f, 14.5f), new Vector3(0.45f, 0.02f, 5.2f), matWhiteLine, false);
+            arrOut.transform.localRotation = Quaternion.Euler(0f, -sx * 24f, 0f);
+
+            // Reflective roadside "IN ▸" and "OUT ▸" signage posts!
+            BuildSmallDirectionalPost(slips, "Sign_IN",  new Vector3(sx * 12.2f, 0f, -18.5f), signYaw, inLabel,       matSignGreen, matSteel);
+            BuildSmallDirectionalPost(slips, "Sign_OUT", new Vector3(sx * 12.2f, 0f,  18.5f), signYaw, "OUT ▸\nEXIT", matSignGreen, matSteel);
+        }
+
+        private static void BuildSmallDirectionalPost(Transform parent, string name, Vector3 localPos, float yaw, string txt, Material matBoard, Material matSteel)
+        {
+            var g = new GameObject(name).transform;
+            g.SetParent(parent, false);
+            g.localPosition = localPos;
+            g.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            CreatePrimitiveCyl("Post", g, new Vector3(0f, 1.35f, 0f), new Vector3(0.11f, 1.35f, 0.11f), matSteel);
+            CreatePrimitiveBox("Board", g, new Vector3(0f, 2.55f, 0f), new Vector3(1.65f, 0.95f, 0.10f), matBoard, false);
+            CreateSignTMP("TxtF", g, txt, new Vector3(0f, 2.55f, -0.07f), new Vector2(1.55f, 0.85f), 2.4f, Color.white, Quaternion.identity);
+            CreateSignTMP("TxtB", g, txt, new Vector3(0f, 2.55f,  0.07f), new Vector2(1.55f, 0.85f), 2.4f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+        }
+
+        private static void BuildSuperhighwayFlyover(
+            Transform parent, Vector3 roadPt, Vector3 roadFwd, string title,
+            Material matConcrete, Material matTarmac, Material matWhite, Material matYellow, Material matSteel, Material matSign,
+            List<GameObject> trafficCarPrefabs)
+        {
+            float baseY = KenyaNetworkData.GetElevationAt(roadPt.x, roadPt.z);
+            float yaw = Mathf.Atan2(roadFwd.x, roadFwd.z) * Mathf.Rad2Deg;
+
+            var fly = new GameObject($"SuperhighwayFlyover_{title.Replace(" ", "_")}").transform;
+            fly.SetParent(parent, false);
+            fly.position = new Vector3(roadPt.x, baseY, roadPt.z);
+            fly.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            // Soaring 220m-wide modern elevated concrete dual-carriageway viaduct crossing perpendicularly OVER the avenue at Y = 7.6m!
+            const float deckLen = 220f;
+            const float deckW = 14.4f;
+            const float deckY = 7.65f;
+
+            CreatePrimitiveBox("ViaductDeckSlab",   fly, new Vector3(0f, deckY, 0f),        new Vector3(deckLen, 1.05f, deckW),       matConcrete, false);
+            CreatePrimitiveBox("ViaductTarmac",     fly, new Vector3(0f, deckY + 0.56f, 0f),new Vector3(deckLen, 0.10f, deckW - 1.2f),matTarmac,   false);
+            CreatePrimitiveBox("ViaductMedian",     fly, new Vector3(0f, deckY + 0.88f, 0f),new Vector3(deckLen, 0.58f, 0.45f),       matConcrete, false);
+            CreatePrimitiveBox("ViaductCenterYel",  fly, new Vector3(0f, deckY + 0.62f, 0f),new Vector3(deckLen, 0.02f, 0.72f),       matYellow,   false);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                CreatePrimitiveBox($"JerseyRail_{s}",  fly, new Vector3(0f, deckY + 1.02f, s * (deckW * 0.5f - 0.32f)), new Vector3(deckLen, 0.96f, 0.44f), matConcrete, false);
+                CreatePrimitiveBox($"LaneDash_{s}",    fly, new Vector3(0f, deckY + 0.62f, s * 3.45f), new Vector3(deckLen, 0.02f, 0.16f), matWhite, false);
+            }
+
+            // Massive concrete twin piers planted strictly OUTSIDE the 6-lane boulevard below (±16.5m, ±44m, ±74m, ±102m)!
+            float[] pierXs = { -102f, -74f, -44f, -17.5f, 17.5f, 44f, 74f, 102f };
+            for (int i = 0; i < pierXs.Length; i++)
+            {
+                float px = pierXs[i];
+                CreatePrimitiveBox($"PierCap_{i}",  fly, new Vector3(px, deckY - 0.88f, 0f), new Vector3(2.2f, 0.82f, deckW - 1.4f), matConcrete, false);
+                CreatePrimitiveCyl($"PierColA_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, -4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+                CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f,  4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+                // Overhead highway streetlamp mast along flyover median
+                if (i % 2 == 0)
+                {
+                    CreatePrimitiveCyl($"FlyLamp_{i}", fly, new Vector3(px, deckY + 4.4f, 0f), new Vector3(0.16f, 3.4f, 0.16f), matSteel);
+                    CreatePrimitiveBox($"FlyArm_{i}",  fly, new Vector3(px, deckY + 7.7f, 0f), new Vector3(0.16f, 0.16f, 3.6f), matSteel, false);
+                }
+            }
+
+            // Double-sided Modern Expressway Blue/Dark Sign Board mounted on the viaduct parapet!
+            CreatePrimitiveBox("FlySignF", fly, new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
+            CreateSignTMP("FlyTxtF", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.identity);
+            CreatePrimitiveBox("FlySignB", fly, new Vector3(0f, deckY + 0.05f,  (deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
+            CreateSignTMP("FlyTxtB", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f,  (deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+
+            // Live animated cruising traffic vehicles driving ACROSS the elevated flyover deck overhead!
+            if (trafficCarPrefabs != null && trafficCarPrefabs.Count > 0)
+            {
+                for (int vi = 0; vi < 4; vi++)
+                {
+                    var prefab = trafficCarPrefabs[vi % trafficCarPrefabs.Count];
+                    if (prefab == null) continue;
+                    var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                    car.name = $"FlyoverCar_{vi}";
+                    car.transform.SetParent(fly, false);
+                    bool rightBound = (vi % 2 == 0);
+                    car.transform.localPosition = new Vector3(0f, deckY + 0.62f, rightBound ? -3.4f : 3.4f);
+                    // Remove colliders so overhead cars are ultra-lightweight visuals
+                    foreach (var col in car.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+                    var mover = car.AddComponent<KenyaFlyoverTraffic>();
+                    mover.halfSpan = deckLen * 0.46f;
+                    mover.laneZOffset = rightBound ? -3.4f : 3.4f;
+                    mover.speedMs = rightBound ? (16f + vi * 2.2f) : -(17f + vi * 1.8f);
+                    mover.phaseOffset = vi * 0.26f;
+                }
+            }
+        }
+
+        private static void BuildMetallicPedestrianFootbridge(
+            Transform parent, Vector3 roadPt, Vector3 roadFwd, string cityName,
+            GameObject footbridgePrefab, List<GameObject> peoplePrefabs)
+        {
+            float baseY = KenyaNetworkData.GetElevationAt(roadPt.x, roadPt.z);
+            float yaw = Mathf.Atan2(roadFwd.x, roadFwd.z) * Mathf.Rad2Deg;
+
+            var holder = new GameObject($"MetallicFootbridge_{cityName}").transform;
+            holder.SetParent(parent, false);
+            holder.position = new Vector3(roadPt.x, baseY, roadPt.z);
+            holder.rotation = Quaternion.Euler(0f, yaw, 0f);
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(footbridgePrefab);
+            inst.name = "BlenderMetallicFootbridge";
+            inst.transform.SetParent(holder, false);
+            inst.transform.localPosition = Vector3.zero;
+            inst.transform.localRotation = Quaternion.identity;
+
+            // Spawn 3 real 3D animated Kenyan pedestrians walking safely ACROSS the elevated metallic footbridge deck (Y = +6.24m)!
+            if (peoplePrefabs != null && peoplePrefabs.Count > 0)
+            {
+                for (int p = 0; p < 3; p++)
+                {
+                    float startX = -10.5f + p * 8.5f;
+                    float zOff = (p % 2 == 0) ? -0.52f : 0.52f;
+                    Vector3 worldA = holder.TransformPoint(new Vector3(-11.2f, 6.26f, zOff));
+                    Vector3 worldB = holder.TransformPoint(new Vector3( 11.2f, 6.26f, zOff));
+                    Vector3 startW = holder.TransformPoint(new Vector3(startX, 6.26f, zOff));
+
+                    var pedGo = new GameObject($"FootbridgeWalker_{cityName}_{p}");
+                    pedGo.transform.SetParent(holder, false);
+                    pedGo.transform.position = startW;
+                    var ai = pedGo.AddComponent<KenyaPedestrianAI>();
+                    ai.mode = KenyaPedestrianAI.BehaviorMode.SidewalkPatrol;
+                    ai.pointA = worldA;
+                    ai.pointB = worldB;
+                    ai.walkSpeed = 1.30f + p * 0.16f;
+
+                    var pPrefab = peoplePrefabs[(Mathf.Abs(cityName.GetHashCode()) + p * 3) % peoplePrefabs.Count];
+                    var pInst = (GameObject)PrefabUtility.InstantiatePrefab(pPrefab);
+                    pInst.transform.SetParent(pedGo.transform, false);
+                    pInst.transform.localPosition = Vector3.zero;
+                    pInst.transform.localRotation = Quaternion.identity;
+                    StripIcosphereAndWireRig(pInst, ai, p + cityName.GetHashCode());
+                }
+            }
+        }
+
+        private static void BuildContinuingCitySideAvenue(
+            Transform parent, string aveName, Vector3 startPt, Vector3 sideDir, float sideYaw, float mainYaw,
+            Material matTarmac, Material matWhite, Material matYellow, Material matCurb,
+            Material matGlassTower, Material matStoneWall, Material matSignDark, Material matRedStop, Material matHoloStub,
+            Material matBankBrand, string bankLabel, string mallLabel, GameObject plazaPrefab)
+        {
+            float baseY = KenyaNetworkData.GetElevationAt(startPt.x, startPt.z);
+            var ave = new GameObject($"CitySideAvenue_{aveName}").transform;
+            ave.SetParent(parent, false);
+            ave.position = new Vector3(startPt.x, baseY, startPt.z);
+            ave.rotation = Quaternion.Euler(0f, sideYaw, 0f);
+
+            // 115m-long continuing urban avenue (+Z local extends deeper into the city!)
+            CreatePrimitiveBox("SideAveTarmac",  ave, new Vector3(0f, 0.03f, 56f),  new Vector3(13.6f, 0.14f, 112f), matTarmac, true);
+            CreatePrimitiveBox("SideAveCenter",  ave, new Vector3(0f, 0.11f, 56f),  new Vector3(0.24f, 0.02f, 108f), matYellow, false);
+            CreatePrimitiveBox("SideAveCurbL",   ave, new Vector3(-7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
+            CreatePrimitiveBox("SideAveCurbR",   ave, new Vector3( 7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
+
+            // NFS-Style Glowing Animated ">>> ROAD CLOSED >>>" Barrier right at Z = 12m (city visibly continues 100m beyond!)
+            var barrierCol = new GameObject("CitySideRoadClosedBarrier");
+            barrierCol.transform.SetParent(ave, false);
+            barrierCol.transform.localPosition = new Vector3(0f, 0f, 11.5f);
+            var bc = barrierCol.AddComponent<BoxCollider>();
+            bc.center = new Vector3(0f, 1.8f, 0f);
+            bc.size = new Vector3(14.2f, 3.6f, 0.8f);
+
+            var holoQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            holoQuad.name = "CityRoadClosedHolo"; // Picked up automatically by KenyaRouteRoadClosures for animated scrolling NFS chevrons!
+            Object.DestroyImmediate(holoQuad.GetComponent<Collider>());
+            holoQuad.transform.SetParent(barrierCol.transform, false);
+            holoQuad.transform.localPosition = new Vector3(0f, 1.55f, 0f);
+            holoQuad.transform.localScale = new Vector3(13.8f, 2.25f, 1f);
+            holoQuad.GetComponent<Renderer>().sharedMaterial = matHoloStub;
+
+            CreatePrimitiveBox("ClosedSignBoard", barrierCol.transform, new Vector3(0f, 2.85f, 0f), new Vector3(6.2f, 0.78f, 0.14f), matRedStop, false);
+            CreateSignTMP("ClosedTxt", barrierCol.transform, "ROAD CLOSED  •  CITY DISTRICT", new Vector3(0f, 2.85f, -0.09f), new Vector2(6.0f, 0.72f), 2.8f, Color.white, Quaternion.identity);
+
+            // Modern Kenyan Bank Building on Left Side (Z = 28m)!
+            var bank = new GameObject($"Bank_{bankLabel}").transform;
+            bank.SetParent(ave, false);
+            bank.localPosition = new Vector3(-16.5f, 0f, 28f);
+            bank.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            CreatePrimitiveBox("BankTowerCore",  bank, new Vector3(0f, 7.5f, 0f),  new Vector3(18f, 15f, 13f), matStoneWall, true);
+            CreatePrimitiveBox("BankGlassFront", bank, new Vector3(0f, 7.2f, 6.56f), new Vector3(15.6f, 11.5f, 0.14f), matGlassTower, false);
+            CreatePrimitiveBox("BankBrandFascia",bank, new Vector3(0f, 14.2f, 6.62f), new Vector3(18.2f, 1.8f, 0.24f), matBankBrand, false);
+            CreatePrimitiveBox("BankAtmCanopy",  bank, new Vector3(0f, 3.6f, 7.6f), new Vector3(14.0f, 0.38f, 2.4f), matBankBrand, false);
+            CreateSignTMP("BankSignTxt", bank, bankLabel, new Vector3(0f, 14.2f, 6.80f), new Vector2(17.2f, 1.5f), 4.6f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+
+            // Modern Shopping Mall & High-Rise Glass Office Tower on Right Side (Z = 34m & Z = 72m)!
+            var mall = new GameObject($"Mall_{mallLabel}").transform;
+            mall.SetParent(ave, false);
+            mall.localPosition = new Vector3(17.5f, 0f, 34f);
+            mall.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            CreatePrimitiveBox("MallPodium",     mall, new Vector3(0f, 6.5f, 0f), new Vector3(22f, 13f, 15f), matStoneWall, true);
+            CreatePrimitiveBox("MallGlassCurtain",mall, new Vector3(0f, 6.5f, 7.56f), new Vector3(19.5f, 10.5f, 0.14f), matGlassTower, false);
+            CreatePrimitiveBox("MallSignBand",   mall, new Vector3(0f, 12.6f, 7.62f), new Vector3(22.2f, 1.5f, 0.24f), matSignDark, false);
+            CreateSignTMP("MallSignTxt", mall, mallLabel, new Vector3(0f, 12.6f, 7.80f), new Vector2(21f, 1.3f), 4.6f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f));
+
+            // Deep skyline office towers continuing along the side avenue (Z = 68m & Z = 96m -> makes cities feel HUGE & modern!)
+            CreatePrimitiveBox("CityTowerL1", ave, new Vector3(-18f, 17f, 68f), new Vector3(15f, 34f, 15f), matGlassTower, false);
+            CreatePrimitiveBox("CityTowerR1", ave, new Vector3( 19f, 22f, 74f), new Vector3(16f, 44f, 15f), matGlassTower, false);
+            CreatePrimitiveBox("CityTowerL2", ave, new Vector3(-17f, 12f, 98f), new Vector3(16f, 24f, 14f), matStoneWall, false);
+            CreatePrimitiveBox("CityTowerR2", ave, new Vector3( 18f, 15f, 102f),new Vector3(14f, 30f, 14f), matGlassTower, false);
+        }
+
+        private static void BuildHighwayHotelStop(
+            Transform parent, KenyaNetworkData.TownHub hub, string hotelTitle, float arcTry, float prefSide,
+            GameObject hotelPrefab, Material matTarmac, Material matWhite, Material matInGreen, Material matSignDark,
+            List<GameObject> peoplePrefabs, List<Light> streetPointLights, int seed)
+        {
+            float[] tries = { arcTry, -arcTry, arcTry + 45f, -arcTry - 45f, 140f, -140f };
+            for (int t = 0; t < tries.Length; t++)
+            {
+                if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, tries[t], out Vector3 rPt, out Vector3 rFwd)) continue;
+                if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(rPt.x, rPt.z), 36f)) continue;
+                Vector3 rRight = Vector3.Cross(Vector3.up, rFwd).normalized;
+                float side = (t % 2 == 0) ? prefSide : -prefSide;
+                float yaw = Mathf.Atan2(rFwd.x, rFwd.z) * Mathf.Rad2Deg + (side < 0f ? 180f : 0f);
+                Vector3 cand = rPt + rRight * (side * 27.5f);
+                if (!KenyaNetworkData.IsFootprintClearOfAllRoads(cand, 12.5f, 18.5f, yaw, 3.2f)) continue;
+
+                cand.y = KenyaNetworkData.GetElevationAt(cand.x, cand.z) + 0.06f;
+                var hGo = new GameObject($"HighwayHotel_{hub.name}");
+                hGo.transform.SetParent(parent, false);
+                hGo.transform.SetPositionAndRotation(cand, Quaternion.Euler(0f, yaw, 0f));
+
+                var inst = (GameObject)PrefabUtility.InstantiatePrefab(hotelPrefab);
+                inst.name = "BlenderHighwayHotel";
+                inst.transform.SetParent(hGo.transform, false);
+                inst.transform.localPosition = Vector3.zero;
+                inst.transform.localRotation = Quaternion.identity;
+                // Ensure restaurant building (+X) sits away from road and wide concrete coach bay (-X) + veranda arches face highway!
+                var hall = inst.transform.Find("MainLodgeHall") ?? inst.transform.Find("HotelMainHall");
+                if (hall != null && hall.localPosition.x < 0f) inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+                // Paved IN & OUT Coach Parking Slip-Lanes into Hotel Forecourt!
+                BuildPetrolStationSlipLanes(hGo.transform, matTarmac, matWhite, matInGreen, matSignDark, highwaySideSign: -1f, inLabel: "IN ▸\nHOTEL");
+
+                // Bright Highway Hotel Signage & Warm Night Lighting facing straight out toward the passing highway (-X)!
+                CreateSignTMP("HotelMainSign", hGo.transform, $"{hotelTitle}\nNYAMA CHOMA • CHAI • RESTROOMS • COACH STOP", new Vector3(3.52f, 4.18f, -2.0f), new Vector2(17.8f, 0.78f), 2.85f, Color.white, Quaternion.Euler(0f, 90f, 0f));
+                CreateSignTMP("HotelTotemTxt", hGo.transform, $"TRAVELERS HOTEL\nEAT & REST\nOPEN 24 HRS", new Vector3(-8.52f, 4.8f, 14.8f), new Vector2(2.3f, 3.4f), 2.2f, Color.white, Quaternion.Euler(0f, 90f, 0f));
+
+                var plGo = new GameObject("HotelWarmLight");
+                plGo.transform.SetParent(hGo.transform, false);
+                plGo.transform.localPosition = new Vector3(1.2f, 4.6f, 0f);
+                var pl = plGo.AddComponent<Light>();
+                pl.type = LightType.Point;
+                pl.color = Palette.HeadlightWarm;
+                pl.range = 28f;
+                pl.intensity = 0f;
+                pl.enabled = false;
+                streetPointLights.Add(pl);
+
+                // Interactive Meal & Rest Stop Zone + 2 Animated Roadside Kenyan Hotel Greeters Pointing Toward the Eatery!
+                var mealZone = hGo.AddComponent<KenyaMealStopZone>();
+                mealZone.hotelName = hotelTitle;
+                mealZone.parkRadius = 15.5f;
+
+                if (peoplePrefabs != null && peoplePrefabs.Count > 0)
+                {
+                    var arms = new List<Transform>();
+                    var roots = new List<Transform>();
+                    float[] gz = { -9.5f, 8.5f };
+                    for (int gi = 0; gi < gz.Length; gi++)
+                    {
+                        var gGo = new GameObject($"HotelGreeter_{gi}");
+                        gGo.transform.SetParent(hGo.transform, false);
+                        gGo.transform.localPosition = new Vector3(-9.2f, 0.14f, gz[gi]);
+                        gGo.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+
+                        var pInst = (GameObject)PrefabUtility.InstantiatePrefab(peoplePrefabs[(seed * 3 + gi) % peoplePrefabs.Count]);
+                        pInst.transform.SetParent(gGo.transform, false);
+                        pInst.transform.localPosition = Vector3.zero;
+                        pInst.transform.localRotation = Quaternion.identity;
+                        Transform rightArm = StripIcosphereAndFindRightArm(pInst, seed + gi);
+                        arms.Add(rightArm);
+                        roots.Add(gGo.transform);
+                    }
+                    mealZone.greeterRightArms = arms.ToArray();
+                    mealZone.greeterRoots = roots.ToArray();
+                }
+                return;
+            }
+        }
+
+        private static void BuildKenyanSchoolZone(
+            Transform parent, KenyaNetworkData.TownHub hub, string schoolTitle, float arcOffset,
+            GameObject schoolPrefab, GameObject policeOfficerPrefab, List<GameObject> peoplePrefabs,
+            Material matWarnYellow, Material matRedStop, Material matSteel, Material matSignDark, int seed)
+        {
+            float[] arcTries = { arcOffset, -arcOffset, arcOffset + 90f, -arcOffset - 90f, arcOffset + 170f, -arcOffset - 170f };
+            Vector3 rPt = Vector3.zero, rFwd = Vector3.forward;
+            float roadYaw = 0f, roadHW = 7.4f;
+            bool foundSite = false;
+
+            for (int at = 0; at < arcTries.Length && !foundSite; at++)
+            {
+                if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, arcTries[at], out Vector3 candPt, out Vector3 candFwd)) continue;
+                if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(candPt.x, candPt.z), 30f)) continue;
+                Vector3 candRight = Vector3.Cross(Vector3.up, candFwd).normalized;
+                float candYaw = Mathf.Atan2(candFwd.x, candFwd.z) * Mathf.Rad2Deg;
+                float candHW = KenyaNetworkData.IsInsideMajorCityCorridor(new Vector2(candPt.x, candPt.z)) ? 10.6f : 7.4f;
+                Vector3 schoolCenter = candPt + candRight * (candHW + 15.5f);
+                if (KenyaNetworkData.IsFootprintClearOfAllRoads(schoolCenter, 9.5f, 14.5f, candYaw, 2.0f))
+                {
+                    rPt = candPt; rFwd = candFwd; roadYaw = candYaw; roadHW = candHW;
+                    foundSite = true;
+                }
+            }
+            if (!foundSite) return;
+
+            float baseY = KenyaNetworkData.GetElevationAt(rPt.x, rPt.z);
+            var zoneGo = new GameObject($"SchoolZone_{hub.name}");
+            zoneGo.transform.SetParent(parent, false);
+            zoneGo.transform.SetPositionAndRotation(new Vector3(rPt.x, baseY, rPt.z), Quaternion.Euler(0f, roadYaw, 0f));
+
+            // School Compound positioned neatly beside the highway (+X local!)
+            var schInst = (GameObject)PrefabUtility.InstantiatePrefab(schoolPrefab);
+            schInst.name = "BlenderKenyaSchool";
+            schInst.transform.SetParent(zoneGo.transform, false);
+            schInst.transform.localPosition = new Vector3(roadHW + 15.5f, 0.04f, 0f);
+            schInst.transform.localRotation = Quaternion.identity;
+            var gateBeam = schInst.transform.Find("SchoolGateArchBeam");
+            if (gateBeam != null && gateBeam.localPosition.x > 0f) schInst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            CreateSignTMP("SchoolGateTxt", zoneGo.transform, schoolTitle, new Vector3(roadHW + 7.45f, 4.22f, 0f), new Vector2(9.2f, 0.78f), 2.5f, Color.white, Quaternion.Euler(0f, 90f, 0f));
+
+            // Bright Yellow School Zebra Crossing Bars across the road!
+            for (float x = -(roadHW - 1.2f); x <= (roadHW - 1.2f); x += 1.35f)
+            {
+                CreatePrimitiveBox($"SchoolZebra_{x:0.0}", zoneGo.transform, new Vector3(x, 0.028f, 0f), new Vector3(0.62f, 0.018f, 3.0f), matWarnYellow, false);
+            }
+
+            // Advance "SCHOOL ZONE • 30 KM/H" Warning Signs on BOTH approaches!
+            for (int dir = -1; dir <= 1; dir += 2)
+            {
+                float sx = dir * (roadHW + 1.8f);
+                float sz = -dir * 26f;
+                var sp = new GameObject($"SchoolWarnSign_{dir}").transform;
+                sp.SetParent(zoneGo.transform, false);
+                sp.localPosition = new Vector3(sx, 0f, sz);
+                sp.localRotation = Quaternion.Euler(0f, dir > 0 ? 0f : 180f, 0f);
+                CreatePrimitiveCyl("Post", sp, new Vector3(0f, 1.55f, 0f), new Vector3(0.11f, 1.55f, 0.11f), matSteel);
+                CreatePrimitiveBox("Sign", sp, new Vector3(0f, 2.95f, 0f), new Vector3(2.2f, 1.15f, 0.10f), matWarnYellow, false);
+                CreateSignTMP("Txt", sp, "SCHOOL ZONE\nCHILDREN CROSSING\n30 KM/H", new Vector3(0f, 2.95f, -0.07f), new Vector2(2.05f, 1.05f), 2.1f, Palette.EnaStripeBlack, Quaternion.identity);
+            }
+
+            // Interactive Crossing Guard (hi-vis vest + red "STOP • KIDS" lollipop sign!) + 3 Uniformed Schoolchildren!
+            var szComp = zoneGo.AddComponent<KenyaSchoolCrossingZone>();
+            szComp.schoolName = schoolTitle;
+            szComp.roadHalfWidth = roadHW;
+
+            // Crossing Guard starts at -X curb ready to step out onto crossing!
+            var guardGo = new GameObject("SchoolCrossingGuard");
+            guardGo.transform.SetParent(zoneGo.transform, false);
+            guardGo.transform.localPosition = new Vector3(-(roadHW + 1.1f), 0.05f, -1.6f);
+            guardGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            szComp.crossingGuard = guardGo.transform;
+
+            GameObject guardModelPrefab = policeOfficerPrefab ?? (peoplePrefabs != null && peoplePrefabs.Count > 0 ? peoplePrefabs[0] : null);
+            if (guardModelPrefab != null)
+            {
+                var gInst = (GameObject)PrefabUtility.InstantiatePrefab(guardModelPrefab);
+                gInst.transform.SetParent(guardGo.transform, false);
+                gInst.transform.localPosition = Vector3.zero;
+                gInst.transform.localRotation = Quaternion.identity;
+                Transform rArm = StripIcosphereAndFindRightArm(gInst, seed + 55);
+                szComp.guardRightArm = rArm;
+
+                // Attach iconic Red "STOP • KIDS" Crossing Lollipop Paddle upright in the Guard's right hand!
+                var lollipop = new GameObject("StopLollipopSign").transform;
+                lollipop.SetParent(guardGo.transform, false);
+                lollipop.localPosition = new Vector3(0.32f, 1.05f, 0.28f);
+                CreatePrimitiveCyl("Stick", lollipop, new Vector3(0f, 0.45f, 0f), new Vector3(0.03f, 0.72f, 0.03f), matSteel);
+                var disc = CreatePrimitiveCyl("StopDisc", lollipop, new Vector3(0f, 1.25f, 0f), new Vector3(0.50f, 0.04f, 0.50f), matRedStop);
+                disc.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                CreateSignTMP("StopTxtF", lollipop, "STOP\nKIDS", new Vector3(0f, 1.25f, -0.05f), new Vector2(0.46f, 0.42f), 1.45f, Color.white, Quaternion.identity);
+                CreateSignTMP("StopTxtB", lollipop, "STOP\nKIDS", new Vector3(0f, 1.25f,  0.05f), new Vector2(0.46f, 0.42f), 1.45f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+            }
+
+            // 3 HIGH-VISIBILITY UNIFORMED KENYAN SCHOOLCHILDREN (Bright Yellow/Sky-Blue Uniforms + Bright Red/Orange Backpacks!)
+            // Positioned right at the bright yellow zebra edge so drivers clearly spot EVERY child from 80m away!
+            if (peoplePrefabs != null && peoplePrefabs.Count > 0)
+            {
+                Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+                var matKidPackRed    = MakeMat("SchoolBackpackRed",    litSh, Palette.Hex("#E82820"), 0.35f, 0.0f);
+                var matKidPackOrange = MakeMat("SchoolBackpackOrange", litSh, Palette.Hex("#FF8812"), 0.35f, 0.0f);
+                var matKidUniformYel = MakeMat("SchoolUniformYellow",  litSh, Palette.Hex("#FFD428"), 0.25f, 0.0f);
+
+                var kids = new Transform[3];
+                for (int k = 0; k < 3; k++)
+                {
+                    var kGo = new GameObject($"SchoolKid_{k}");
+                    kGo.transform.SetParent(zoneGo.transform, false);
+                    // Right beside the guard right at the yellow zebra curb so all 3 kids are 100% visible!
+                    kGo.transform.localPosition = new Vector3(-(roadHW + 0.65f + k * 0.78f), 0.05f, 0.45f + (k % 2) * 0.65f);
+                    kGo.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                    kGo.transform.localScale = Vector3.one * (0.80f + k * 0.03f);
+
+                    var kInst = (GameObject)PrefabUtility.InstantiatePrefab(peoplePrefabs[(seed + k * 2) % peoplePrefabs.Count]);
+                    kInst.transform.SetParent(kGo.transform, false);
+                    kInst.transform.localPosition = Vector3.zero;
+                    kInst.transform.localRotation = Quaternion.identity;
+                    StripIcosphereAndFindRightArm(kInst, seed + k);
+
+                    // Bright high-contrast Kenyan Primary School Sweater + Red/Orange School Backpack so kids pop clearly!
+                    CreatePrimitiveBox("SchoolSweaterVest", kGo.transform, new Vector3(0f, 1.06f, 0.02f), new Vector3(0.36f, 0.44f, 0.24f), matKidUniformYel, false);
+                    CreatePrimitiveBox("SchoolBackpack",    kGo.transform, new Vector3(0f, 1.08f, -0.18f), new Vector3(0.30f, 0.38f, 0.16f), k % 2 == 0 ? matKidPackRed : matKidPackOrange, false);
+                    kids[k] = kGo.transform;
+                }
+                szComp.schoolKids = kids;
+            }
+        }
+
+        private static void StripIcosphereAndWireRig(GameObject inst, KenyaPedestrianAI ai, int seed)
+        {
+            foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.IndexOf("Icosphere", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    t.gameObject.SetActive(false);
+                    continue;
+                }
+                switch (t.name)
+                {
+                    case "Torso": ai.torsoBone = t; break;
+                    case "Head": ai.headBone = t; break;
+                    case "UpperArm.L": ai.leftArm = t; break;
+                    case "LowerArm.L": ai.leftForeArm = t; break;
+                    case "UpperArm.R": ai.rightArm = t; break;
+                    case "LowerArm.R": ai.rightForeArm = t; break;
+                    case "UpperLeg.L": ai.leftLeg = t; break;
+                    case "LowerLeg.L": ai.leftLowerLeg = t; break;
+                    case "UpperLeg.R": ai.rightLeg = t; break;
+                    case "LowerLeg.R": ai.rightLowerLeg = t; break;
+                }
+            }
+            ai.useSkeletalRig = true;
+            ai.bodyPivot = inst.transform;
+        }
+
+        private static Transform StripIcosphereAndFindRightArm(GameObject inst, int seed)
+        {
+            Transform lArm = null, rArm = null, lFore = null, rFore = null;
+            foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name.IndexOf("Icosphere", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    t.gameObject.SetActive(false);
+                }
+                else if (t.name == "UpperArm.L") lArm = t;
+                else if (t.name == "UpperArm.R") rArm = t;
+                else if (t.name == "LowerArm.L") lFore = t;
+                else if (t.name == "LowerArm.R") rFore = t;
+            }
+            // Drop T-pose arms cleanly down along sides into a natural relaxed standing posture!
+            RelaxBoneWorldDelta(inst.transform, lArm,  75f,  4f, 0f);
+            RelaxBoneWorldDelta(inst.transform, rArm, -75f,  4f, 0f);
+            RelaxBoneWorldDelta(inst.transform, lFore,  0f, -14f, 0f);
+            RelaxBoneWorldDelta(inst.transform, rFore,  0f, -14f, 0f);
+            return rArm;
+        }
+
+        private static void RelaxBoneWorldDelta(Transform root, Transform bone, float forwardRollDeg, float rightPitchDeg, float upYawDeg)
+        {
+            if (root == null || bone == null || bone.parent == null) return;
+            Quaternion restWorld = bone.parent.rotation * bone.localRotation;
+            Quaternion deltaWorld = Quaternion.AngleAxis(upYawDeg, root.up)
+                                  * Quaternion.AngleAxis(rightPitchDeg, root.right)
+                                  * Quaternion.AngleAxis(forwardRollDeg, root.forward);
+            bone.localRotation = Quaternion.Inverse(bone.parent.rotation) * (deltaWorld * restWorld);
+        }
+
+        private static GameObject CreatePrimitiveBox(string name, Transform parent, Vector3 lp, Vector3 scale, Material mat, bool collider)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = lp;
+            go.transform.localScale = scale;
+            if (!collider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static GameObject CreatePrimitiveCyl(string name, Transform parent, Vector3 lp, Vector3 scale, Material mat)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = lp;
+            go.transform.localScale = scale;
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static void CreateSignTMP(string name, Transform parent, string txt, Vector3 lp, Vector2 size, float fontSize, Color col, Quaternion rot)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = lp;
+            go.transform.localRotation = rot;
+            var tmp = go.AddComponent<TextMeshPro>();
+            tmp.text = txt;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = col;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.rectTransform.sizeDelta = size;
+        }
+
+        private static Material MakeMat(string name, Shader sh, Color col, float smooth, float metal)
+        {
+            string path = $"Assets/KenyaStreetSim/Materials/M_{name}.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            m.shader = sh;
+            m.SetColor("_BaseColor", col);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+    }
+}

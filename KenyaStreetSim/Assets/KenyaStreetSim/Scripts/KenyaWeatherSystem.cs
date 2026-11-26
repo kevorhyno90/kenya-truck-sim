@@ -23,6 +23,10 @@ namespace KenyaStreetSim
 
         public bool IsRaining { get; private set; }
         public float RainIntensity { get; private set; } // 0 = clear sunny, 1 = full Kenyan rain shower
+        public float LightningFlash01 { get; private set; } // Volumetric storm flash consumed smoothly by KenyaTimeOfDay!
+
+        private float nextLightningTimer = 9f;
+        private float pendingThunderDelay = -1f;
 
         private ParticleSystem rainParticles;
         private ParticleSystem groundSplashParticles;
@@ -88,8 +92,8 @@ namespace KenyaStreetSim
             if (showToast && StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
             {
                 StreetGameLoop.Instance.hud.ShowToast(raining
-                    ? "WEATHER: KENYAN HIGHLAND RAIN [R]  •  WIPERS AUTO-ON"
-                    : "WEATHER: CLEAR KENYAN SUNSHINE [R]");
+                    ? "WEATHER: KENYAN RAIN & THUNDERSTORM [R]  •  TAP WIPER [K] TO CLEAR GLASS"
+                    : "WEATHER: CLEAR KENYAN SKIES [R]");
             }
         }
 
@@ -309,7 +313,7 @@ namespace KenyaStreetSim
             {
                 if (highwayTarmacMaterial.HasProperty("_Smoothness"))
                 {
-                    highwayTarmacMaterial.SetFloat("_Smoothness", Mathf.Lerp(dryTarmacSmooth, 0.82f, RainIntensity));
+                    highwayTarmacMaterial.SetFloat("_Smoothness", Mathf.Lerp(dryTarmacSmooth, 0.56f, RainIntensity));
                 }
                 if (highwayTarmacMaterial.HasProperty("_BaseColor"))
                 {
@@ -319,16 +323,36 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Realistic overcast skybox exposure & atmospheric rain mist during Kenyan highland showers
-            if (KenyaTimeOfDay.Instance != null && KenyaTimeOfDay.Instance.CurrentPreset == KenyaTimeOfDay.TimePreset.Day)
+            // Real Kenyan Highland Thunderstorm: volumetric distant lightning flashes + cabin-muffled low rumble thunder!
+            if (RainIntensity > 0.55f)
             {
-                if (sunLight != null) sunLight.intensity = Mathf.Lerp(1.55f, 0.78f, RainIntensity);
-                if (RenderSettings.skybox != null && RenderSettings.skybox.HasProperty("_Exposure"))
+                nextLightningTimer -= Time.deltaTime;
+                if (nextLightningTimer <= 0f)
                 {
-                    RenderSettings.skybox.SetFloat("_Exposure", Mathf.Lerp(0.78f, 0.44f, RainIntensity));
+                    LightningFlash01 = 1f;
+                    nextLightningTimer = Random.Range(9.5f, 22.0f);
+                    // Realistic speed-of-sound delay before soft muffled thunder rolls over the coach roof!
+                    pendingThunderDelay = Random.Range(0.9f, 2.4f);
                 }
-                RenderSettings.fogDensity = Mathf.Lerp(0.00024f, 0.00175f, RainIntensity);
-                RenderSettings.fogColor = Color.Lerp(clearFogColor, new Color(0.50f, 0.56f, 0.63f, 1f), RainIntensity);
+            }
+            if (LightningFlash01 > 0f)
+            {
+                LightningFlash01 = Mathf.MoveTowards(LightningFlash01, 0f, Time.deltaTime * 4.5f);
+            }
+            if (pendingThunderDelay > 0f)
+            {
+                pendingThunderDelay -= Time.deltaTime;
+                if (pendingThunderDelay <= 0f)
+                {
+                    pendingThunderDelay = -1f;
+                    KenyaStreetAudio.Instance?.PlayMuffledThunder();
+                }
+            }
+
+            // Rain mist fog density boost (continuous skybox & sun lighting handled cleanly by KenyaTimeOfDay!)
+            if (RainIntensity > 0.01f)
+            {
+                RenderSettings.fogDensity = Mathf.Lerp(0.00024f, 0.00145f, RainIntensity);
             }
 
             KenyaStreetAudio.Instance?.SetRainIntensity(RainIntensity);
@@ -402,10 +426,14 @@ namespace KenyaStreetSim
 
         private static bool WasRainTogglePressed()
         {
+            var veh = StreetGameLoop.Instance?.ActiveVehicle;
+            bool manualRevUsesR = veh != null && veh.IsManualTransmission;
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame;
+            var kb = Keyboard.current;
+            if (kb == null) return false;
+            return kb.f8Key.wasPressedThisFrame || (!manualRevUsesR && kb.rKey.wasPressedThisFrame);
 #else
-            return Input.GetKeyDown(KeyCode.R);
+            return Input.GetKeyDown(KeyCode.F8) || (!manualRevUsesR && Input.GetKeyDown(KeyCode.R));
 #endif
         }
     }

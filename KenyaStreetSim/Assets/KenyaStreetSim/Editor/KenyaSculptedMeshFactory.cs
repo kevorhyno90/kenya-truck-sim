@@ -531,18 +531,19 @@ namespace KenyaStreetSim.Editor
 
         private static Mesh BuildFullKenyaTerrain()
         {
-            const int resX = 188;
-            const int resZ = 132;
-            const float minX = -2280f;
-            const float maxX = 1560f;
-            const float minZ = -660f;
-            const float maxZ = 1800f;
+            const int resX = 240;
+            const int resZ = 168;
+            float ms = KenyaNetworkData.MapScale;
+            float minX = -2280f * ms;
+            float maxX =  1560f * ms;
+            float minZ =  -660f * ms;
+            float maxZ =  1800f * ms;
 
             var roadSegs = new List<(Vector2 a, Vector2 b, float hw)>();
             for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
             {
                 var def = KenyaNetworkData.Highways[h];
-                var pts = KenyaNetworkData.SampleHighway(def, 22f);
+                var pts = KenyaNetworkData.SampleHighway(def, 34f);
                 for (int i = 0; i < pts.Count - 1; i++)
                 {
                     Vector2 a = new Vector2(pts[i].x, pts[i].z);
@@ -558,10 +559,10 @@ namespace KenyaStreetSim.Editor
 
             Vector2[] airportSites =
             {
-                new Vector2(  135f,  -45f),
-                new Vector2(-1615f,  915f),
-                new Vector2(-1075f, 1085f),
-                new Vector2(  840f, -455f),
+                KenyaNetworkData.ScaleXZ(  135f,  -45f),
+                KenyaNetworkData.ScaleXZ(-1615f,  915f),
+                KenyaNetworkData.ScaleXZ(-1075f, 1085f),
+                KenyaNetworkData.ScaleXZ(  840f, -455f),
             };
 
             for (int iz = 0; iz <= resZ; iz++)
@@ -589,23 +590,26 @@ namespace KenyaStreetSim.Editor
                     }
                     for (int h = 0; h < KenyaNetworkData.Hubs.Length; h++)
                     {
-                        float townPad = KenyaNetworkData.Hubs[h].tier == KenyaNetworkData.TownTier.MajorCity ? 68f : 44f;
+                        float townPad = KenyaNetworkData.Hubs[h].tier == KenyaNetworkData.TownTier.MajorCity ? 135f : 72f;
                         float dTown = Vector2.Distance(p, KenyaNetworkData.Hubs[h].xz) - townPad;
                         if (dTown < minDist) minDist = Mathf.Max(0f, dTown);
                     }
                     for (int r = 0; r < KenyaNetworkData.Roundabouts.Length; r++)
                     {
-                        float dRbt = Vector2.Distance(p, KenyaNetworkData.Roundabouts[r].center) - (KenyaNetworkData.Roundabouts[r].outerRadius + 16f);
+                        float dRbt = Vector2.Distance(p, KenyaNetworkData.Roundabouts[r].center) - (KenyaNetworkData.Roundabouts[r].outerRadius + 24f);
                         if (dRbt < minDist) minDist = Mathf.Max(0f, dRbt);
                     }
                     for (int a = 0; a < airportSites.Length; a++)
                     {
-                        float dAir = Vector2.Distance(p, airportSites[a]) - 78f;
+                        float dAir = Vector2.Distance(p, airportSites[a]) - 95f;
                         if (dAir < minDist) minDist = Mathf.Max(0f, dAir);
                     }
 
-                    bool inLakeVictoria = ((wx < -1895f && wz > 120f && wz < 980f) || (wx < -2045f && wz > -260f && wz < 980f) || (wx < -1600f && wz > 560f && wz < 790f && minDist > 42f));
-                    bool inIndianOcean  = ((wx > 1075f && wz < -395f) || (wx > 1245f && wz < -180f) || (wx > 1345f && wz < 240f));
+                    // Evaluate national water & biome flatness in normalized base coordinates so 1:1 KenyaBiomeMap matches!
+                    float bx = wx / ms;
+                    float bz = wz / ms;
+                    bool inLakeVictoria = ((bx < -1895f && bz > 120f && bz < 980f) || (bx < -2045f && bz > -260f && bz < 980f) || (bx < -1600f && bz > 560f && bz < 790f && minDist > 42f));
+                    bool inIndianOcean  = ((bx > 1075f && bz < -395f) || (bx > 1245f && bz < -180f) || (bx > 1345f && bz < 240f));
 
                     float y;
                     if ((inLakeVictoria || inIndianOcean) && minDist > 34f)
@@ -614,13 +618,13 @@ namespace KenyaStreetSim.Editor
                     }
                     else
                     {
-                        float hillMask = SmoothRange(36f, 150f, minDist);
-                        bool isFlatPlain = (wx > 760f && wz < 120f) || (wx < -1720f && wz < 680f) || (wx > -760f && wx < -320f && wz < 260f);
-                        float regionScale = isFlatPlain ? 0.30f : ((wx < -180f && wz > 120f) ? 1.35f : 0.95f);
+                        float hillMask = SmoothRange(48f, 185f, minDist);
+                        bool isFlatPlain = (bx > 760f && bz < 120f) || (bx < -1720f && bz < 680f) || (bx > -760f && bx < -320f && bz < 260f);
+                        float regionScale = isFlatPlain ? 0.30f : ((bx < -180f && bz > 120f) ? 1.45f : 1.05f);
 
-                        float n1 = Mathf.Clamp01(Mathf.PerlinNoise(wx * 0.0026f + 13.7f, wz * 0.0026f + 29.1f));
-                        float n2 = Mathf.Clamp01(Mathf.PerlinNoise(wx * 0.0082f + 71.3f, wz * 0.0082f + 41.9f));
-                        float ridge = (Mathf.Pow(n1, 1.35f) * 44f + n2 * 12f) * regionScale;
+                        float n1 = Mathf.Clamp01(Mathf.PerlinNoise(bx * 0.0026f + 13.7f, bz * 0.0026f + 29.1f));
+                        float n2 = Mathf.Clamp01(Mathf.PerlinNoise(bx * 0.0082f + 71.3f, bz * 0.0082f + 41.9f));
+                        float ridge = (Mathf.Pow(n1, 1.35f) * 62f + n2 * 16f) * regionScale;
                         y = (baseY - 0.14f) + ridge * hillMask;
                         if (float.IsNaN(y) || float.IsInfinity(y)) y = baseY - 0.14f;
                     }
