@@ -28,12 +28,12 @@ namespace KenyaStreetSim
         public Renderer[] lampGlowRenderers;
 
         [Header("Automatic Kenyan 24-Hour Clock")]
-        [Tooltip("Game hours elapsed per real-time minute (~1.90h/min -> 4:30 PM departure hits golden sunset in 30s, true starry night in 85s, dawn approaching Mombasa!)")]
-        public float gameHoursPerRealMinute = 1.90f;
+        [Tooltip("Game hours elapsed per real-time minute (~0.85h/min -> long crisp bright Kenyan daylight before golden sunset & starry night!)")]
+        public float gameHoursPerRealMinute = 0.85f;
         public bool autoAdvanceClock = true;
 
-        /// <summary>Current 24-hour Kenyan time (0.0 .. 24.0). E.g. 16.5 = 16:30 (4:30 PM).</summary>
-        public float CurrentHour { get; private set; } = 16.5f;
+        /// <summary>Current 24-hour Kenyan time (0.0 .. 24.0). Default 10.5 = 10:30 AM crisp bright Kenyan morning sun!</summary>
+        public float CurrentHour { get; private set; } = 10.5f;
 
         public TimePreset CurrentPreset
         {
@@ -81,7 +81,7 @@ namespace KenyaStreetSim
 
         private void Start()
         {
-            SetClockHour(16.5f, silent: true); // Default 4:30 PM golden Kenyan coach departure!
+            SetClockHour(10.5f, silent: true); // Default 10:30 AM crisp bright Kenyan highland daylight!
         }
 
         private void OnDestroy()
@@ -174,8 +174,8 @@ namespace KenyaStreetSim
                 c = Color.Lerp(c, Color.white, lightningBoost * 0.85f);
                 sunLight.color = c;
 
-                float baseInt = Mathf.Lerp(0.10f, 1.58f, dayFactor) + duskGlow * 0.38f;
-                baseInt *= Mathf.Lerp(1.0f, 0.55f, rainDim);
+                float baseInt = Mathf.Lerp(0.12f, 1.82f, dayFactor) + duskGlow * 0.42f;
+                baseInt *= Mathf.Lerp(1.0f, 0.58f, rainDim);
                 sunLight.intensity = baseInt + lightningBoost * 2.2f;
 
                 float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(8f, sunElevDeg);

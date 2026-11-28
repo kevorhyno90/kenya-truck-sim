@@ -1,0 +1,11 @@
+Real Field-Recorded Volvo Turbo Coach Audio & Pneumatic Air Horn Credits (100% Free CC0 / CC-BY)
+==================================================================================================
+Engine, Turbo, Retarder, Air Brake & Door:
+- Volvo_Engine_Start.wav / Idle / Load / High / Turbo_Spool / Turbo_Blowoff / Retarder_Brake / AirBrake_Hiss / Door_Pneumatic
+  Mastered from CC0 / CC-BY Wikimedia Commons field recordings of real Volvo B7RLE / B11R / B12B buses & pneumatic doors.
+
+Pneumatic Coach Air Horns (tools/master_real_volvo_horns.py):
+- Volvo_Horn_DualAir.wav       : WABCO E2 Dual-Trumpet Air Horn (Wikimedia Commons, CC0 Public Domain)
+- Volvo_Horn_ExpressChime.wav  : Nathan AirChime P5 Pneumatic Horn (Wikimedia Commons, CC BY 4.0)
+- Volvo_Horn_Alpine3Tone.wav   : Swiss PostAuto 3-Tone Coach Air Horn (Wikimedia Commons, CC BY)
+- Volvo_Horn_BasuriReal.wav    : Real Studio 3-Tone Pneumatic Coach Fanfare (Wikimedia Commons, CC BY-SA)

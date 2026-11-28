@@ -78,7 +78,7 @@ namespace KenyaStreetSim
         public float SpeedKmh { get; private set; }
         public float ForwardSpeedMs { get; private set; }
         public float EngineRpm { get; private set; } = 650f;
-        public float RpmNormalized => Mathf.InverseLerp(620f, 2450f, EngineRpm);
+        public float RpmNormalized => EngineRunning ? Mathf.InverseLerp(620f, 2450f, EngineRpm) : Mathf.InverseLerp(0f, 2450f, EngineRpm);
         public string GearLabel { get; private set; } = "N";
         public float ThrottleInput { get; private set; }
         public float SteerInput { get; private set; }
@@ -90,7 +90,14 @@ namespace KenyaStreetSim
         public bool ParkingBrakeOn { get; private set; }
         public float AirPressureBar { get; private set; } = 8.4f;
 
-        // 8-Speed + Reverse + Neutral Transmission (AUTO or MANUAL!)
+        // Real Bus Engine Ignition Switch ON / OFF ([U] key or HUD ENGINE button!)
+        public bool EngineRunning { get; private set; } = true;
+        public bool IsCranking { get; private set; }
+        private float engineCrankTimer;
+        private float engineOffRemindCooldown;
+        public string EngineStatusLabel => IsCranking ? "CRANKING..." : (EngineRunning ? "ENGINE: ON" : "ENGINE: OFF");
+
+        // 8-Speed + Reverse + Neutral Transmission (AUTO or Real Sequential MANUAL via [M] UP / [N] DOWN!)
         public bool IsManualTransmission { get; private set; }
         public int CurrentGear { get; private set; } = 1; // -1 = R, 0 = N, 1..8 = Forward Gears 1..8!
         public string TransmissionLabel => IsManualTransmission ? "MANUAL" : "AUTO";
@@ -193,7 +200,8 @@ namespace KenyaStreetSim
                 js.targetPosition = 0.50f;
                 wc.suspensionSpring = js;
 
-                // Crisp grippy radial coach tires so braking & steering feel planted and never skid out!
+                // Crisp grippy radial coach tires + ultra-low bearing damping so bus coasts smoothly when releasing gas!
+                wc.wheelDampingRate = 0.04f;
                 var sf = wc.sidewaysFriction;
                 sf.stiffness = Mathf.Max(sf.stiffness, 1.65f);
                 wc.sidewaysFriction = sf;
@@ -284,20 +292,67 @@ namespace KenyaStreetSim
         }
 
         // =========================================================================
-        // 8-SPEED + REVERSE + NEUTRAL TRANSMISSION CONTROLS (AUTO / MANUAL)
+        // REAL BUS ENGINE IGNITION SWITCH (ON / OFF WITH STARTER CRANK!)
+        // =========================================================================
+        public void ToggleEngineIgnition()
+        {
+            if (IsCranking) return;
+            SetEngineIgnition(!EngineRunning, silent: false);
+        }
+
+        public void SetEngineIgnition(bool on, bool silent = false)
+        {
+            if (on)
+            {
+                if (EngineRunning && !IsCranking) return;
+                if (silent)
+                {
+                    EngineRunning = true;
+                    IsCranking = false;
+                    engineCrankTimer = 0f;
+                    EngineRpm = 650f;
+                    return;
+                }
+                IsCranking = true;
+                EngineRunning = false;
+                engineCrankTimer = 1.90f;
+                KenyaStreetAudio.Instance?.PlayEngineStartup();
+                StreetGameLoop.Instance?.hud?.ShowToast("IGNITION ON [U] — CRANKING VOLVO TURBO DIESEL...");
+            }
+            else
+            {
+                if (!EngineRunning && !IsCranking) return;
+                EngineRunning = false;
+                IsCranking = false;
+                engineCrankTimer = 0f;
+                CruiseControlOn = false;
+                FuelPedal01 = 0f;
+                smoothedThrottleInput = 0f;
+                ThrottleInput = 0f;
+                if (!silent)
+                {
+                    KenyaStreetAudio.Instance?.PlayEngineShutdown();
+                    StreetGameLoop.Instance?.hud?.ShowToast("ENGINE SWITCHED OFF [U] — PRESS [U] TO START ENGINE");
+                }
+            }
+        }
+
+        // =========================================================================
+        // 8-SPEED + REVERSE + NEUTRAL TRANSMISSION CONTROLS (AUTO / SEQUENTIAL M/N)
         // =========================================================================
         public void ToggleTransmissionMode()
         {
             IsManualTransmission = !IsManualTransmission;
             if (IsManualTransmission)
             {
-                // Start cleanly in best matching gear for current speed!
-                CurrentGear = ForwardSpeedMs < -0.5f ? -1 : Mathf.Clamp(ComputeAutoGearForSpeed(SpeedKmh), 1, 8);
-                StreetGameLoop.Instance?.hud?.ShowToast($"MANUAL 8-SPEED TRANSMISSION: GEAR {FormatGear(CurrentGear)}  (KEYS 1–8, R=REV, N=NEUTRAL!)");
+                // Start cleanly in best matching gear for current speed (Neutral if stopped!)
+                CurrentGear = SpeedKmh < 1.5f ? 0 : (ForwardSpeedMs < -0.5f ? -1 : Mathf.Clamp(ComputeAutoGearForSpeed(SpeedKmh), 1, 8));
+                GearLabel = FormatGear(CurrentGear);
+                StreetGameLoop.Instance?.hud?.ShowToast($"SEQUENTIAL BUS GEARBOX: GEAR {GearLabel}  ([M] GEAR UP • [N] GEAR DOWN)");
             }
             else
             {
-                StreetGameLoop.Instance?.hud?.ShowToast("AUTOMATIC 8-SPEED OPTICRUISE TRANSMISSION ACTIVE");
+                StreetGameLoop.Instance?.hud?.ShowToast("AUTOMATIC 8-SPEED OPTICRUISE ACTIVE  (TAP [M]/[N] ANYTIME TO SHIFT)");
             }
             KenyaStreetAudio.Instance?.PlayUiClick();
         }
@@ -307,28 +362,57 @@ namespace KenyaStreetSim
             if (!IsManualTransmission) IsManualTransmission = true;
             int clamped = Mathf.Clamp(gear, -1, 8);
             if (clamped == CurrentGear) return;
-            // Prevent accidental Reverse while speeding forward!
-            if (clamped == -1 && ForwardSpeedMs > 2.5f)
+            // Prevent accidental Reverse while moving forward!
+            if (clamped == -1 && ForwardSpeedMs > 1.4f)
             {
-                StreetGameLoop.Instance?.hud?.ShowToast("SLOW DOWN TO ENGAGE REVERSE (R)!");
+                StreetGameLoop.Instance?.hud?.ShowToast("STOP THE BUS BEFORE SHIFTING INTO REVERSE (R)!");
                 return;
             }
             int prev = CurrentGear;
             CurrentGear = clamped;
-            shiftCutTimer = 0.14f;
-            if (clamped > prev && clamped >= 2 && SpeedKmh > 8f)
+            shiftCutTimer = 0.18f;
+            // Authentic bus shift feedback: RPM drop on upshift, crisp rev-match blip on downshift!
+            if (clamped > prev)
             {
-                KenyaStreetAudio.Instance?.PlayTurboFlutter();
+                EngineRpm = Mathf.Max(EngineRunning ? 720f : 0f, EngineRpm * 0.76f);
+                if (clamped >= 2 && SpeedKmh > 10f && EngineRunning)
+                    KenyaStreetAudio.Instance?.PlayTurboFlutter();
+                else
+                    KenyaStreetAudio.Instance?.PlayUiClick();
             }
             else
             {
+                if (clamped >= 1 && SpeedKmh > 8f && EngineRunning)
+                    EngineRpm = Mathf.Min(2300f, EngineRpm * 1.22f + 220f);
                 KenyaStreetAudio.Instance?.PlayUiClick();
             }
             GearLabel = FormatGear(CurrentGear);
+            if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveVehicle == this)
+            {
+                string gDesc = CurrentGear == -1 ? "REVERSE (R)" : (CurrentGear == 0 ? "NEUTRAL (N)" : $"GEAR {CurrentGear}");
+                StreetGameLoop.Instance.hud?.ShowToast($"SHIFTED TO {gDesc}  ([M] UP • [N] DOWN)");
+            }
         }
 
-        public void ShiftGearUp() => SetManualGear(CurrentGear + 1);
-        public void ShiftGearDown() => SetManualGear(CurrentGear - 1);
+        public void ShiftGearUp()
+        {
+            if (!IsManualTransmission)
+            {
+                IsManualTransmission = true;
+                CurrentGear = SpeedKmh < 1.5f ? 0 : (ForwardSpeedMs < -0.5f ? -1 : Mathf.Clamp(ComputeAutoGearForSpeed(SpeedKmh), 1, 8));
+            }
+            SetManualGear(CurrentGear + 1);
+        }
+
+        public void ShiftGearDown()
+        {
+            if (!IsManualTransmission)
+            {
+                IsManualTransmission = true;
+                CurrentGear = SpeedKmh < 1.5f ? 0 : (ForwardSpeedMs < -0.5f ? -1 : Mathf.Clamp(ComputeAutoGearForSpeed(SpeedKmh), 1, 8));
+            }
+            SetManualGear(CurrentGear - 1);
+        }
 
         private static string FormatGear(int g) => g < 0 ? "R" : (g == 0 ? "N" : g.ToString());
 
@@ -568,6 +652,20 @@ namespace KenyaStreetSim
                 if (passFlashTimer <= 0f) ApplyHeadlightVisuals();
             }
             if (shiftCutTimer > 0f) shiftCutTimer -= Time.deltaTime;
+            if (engineOffRemindCooldown > 0f) engineOffRemindCooldown -= Time.deltaTime;
+
+            // Real starter motor crank countdown -> diesel catch!
+            if (IsCranking)
+            {
+                engineCrankTimer -= Time.deltaTime;
+                if (engineCrankTimer <= 0f)
+                {
+                    IsCranking = false;
+                    EngineRunning = true;
+                    EngineRpm = 780f;
+                    StreetGameLoop.Instance?.hud?.ShowToast("ENGINE RUNNING — VOLVO TURBO DIESEL READY!");
+                }
+            }
 
             if (!canDrive)
             {
@@ -580,7 +678,7 @@ namespace KenyaStreetSim
                 wantsReverseFromStop = false;
                 IsBraking = true;
                 BrakePressure01 = 0.6f;
-                EngineRpm = Mathf.Lerp(EngineRpm, 650f, Time.unscaledDeltaTime * 5f);
+                EngineRpm = Mathf.Lerp(EngineRpm, EngineRunning ? 650f : 0f, Time.unscaledDeltaTime * 5f);
                 UpdateSteeringWheelVisual();
                 UpdateBrakeLights();
                 return;
@@ -599,6 +697,18 @@ namespace KenyaStreetSim
             float rawFuel = Mathf.Clamp01(Mathf.Max(accel > 0f ? accel : 0f, ExternalFuelPedal01));
             float rawBrakeKey = accel < 0f ? -accel : 0f;
             bool dedicatedBrake = handbrake || ExternalBrakePedal01 > 0.05f;
+
+            // Engine OFF / Cranking safety: gas pedal will NOT move the bus until you switch ignition ON ([U])!
+            if (!EngineRunning)
+            {
+                if ((rawFuel > 0.15f || (wantsReverseFromStop && rawBrakeKey > 0.15f)) && !IsCranking && engineOffRemindCooldown <= 0f)
+                {
+                    engineOffRemindCooldown = 3.2f;
+                    StreetGameLoop.Instance?.hud?.ShowToast("ENGINE IS SWITCHED OFF — PRESS [U] OR CLICK ENGINE ON TO START!");
+                }
+                rawFuel = 0f;
+                CruiseControlOn = false;
+            }
 
             if (cruiseToggle) ToggleCruiseControl();
             if (Mathf.Abs(cruiseDelta) > 0.1f) AdjustCruiseSpeed(cruiseDelta);
@@ -748,48 +858,16 @@ namespace KenyaStreetSim
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
             if (kb == null) return;
+            if (kb.uKey.wasPressedThisFrame) ToggleEngineIgnition();
             if (kb.gKey.wasPressedThisFrame) ToggleTransmissionMode();
-
-            if (IsManualTransmission)
-            {
-                if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) SetManualGear(1);
-                else if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) SetManualGear(2);
-                else if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) SetManualGear(3);
-                else if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) SetManualGear(4);
-                else if (kb.digit5Key.wasPressedThisFrame || kb.numpad5Key.wasPressedThisFrame) SetManualGear(5);
-                else if (kb.digit6Key.wasPressedThisFrame || kb.numpad6Key.wasPressedThisFrame) SetManualGear(6);
-                else if (kb.digit7Key.wasPressedThisFrame || kb.numpad7Key.wasPressedThisFrame) SetManualGear(7);
-                else if (kb.digit8Key.wasPressedThisFrame || kb.numpad8Key.wasPressedThisFrame) SetManualGear(8);
-                else if (kb.digit0Key.wasPressedThisFrame || kb.numpad0Key.wasPressedThisFrame || kb.nKey.wasPressedThisFrame) SetManualGear(0);
-                else if (kb.rKey.wasPressedThisFrame) SetManualGear(-1);
-            }
-            else
-            {
-                if (kb.digit1Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayTeloletRiff(0);
-                else if (kb.digit2Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayTeloletRiff(1);
-                else if (kb.digit3Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayTeloletRiff(2);
-            }
+            // Real Bus Sequential Shifting: [M] = GEAR UP, [N] = GEAR DOWN (replaces 1/2/3/4 keys!)
+            if (kb.mKey.wasPressedThisFrame) ShiftGearUp();
+            else if (kb.nKey.wasPressedThisFrame) ShiftGearDown();
 #else
+            if (Input.GetKeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (Input.GetKeyDown(KeyCode.G)) ToggleTransmissionMode();
-            if (IsManualTransmission)
-            {
-                if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) SetManualGear(1);
-                else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) SetManualGear(2);
-                else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3)) SetManualGear(3);
-                else if (Input.GetKeyDown(KeyCode.Alpha4) || Input.GetKeyDown(KeyCode.Keypad4)) SetManualGear(4);
-                else if (Input.GetKeyDown(KeyCode.Alpha5) || Input.GetKeyDown(KeyCode.Keypad5)) SetManualGear(5);
-                else if (Input.GetKeyDown(KeyCode.Alpha6) || Input.GetKeyDown(KeyCode.Keypad6)) SetManualGear(6);
-                else if (Input.GetKeyDown(KeyCode.Alpha7) || Input.GetKeyDown(KeyCode.Keypad7)) SetManualGear(7);
-                else if (Input.GetKeyDown(KeyCode.Alpha8) || Input.GetKeyDown(KeyCode.Keypad8)) SetManualGear(8);
-                else if (Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.N)) SetManualGear(0);
-                else if (Input.GetKeyDown(KeyCode.R)) SetManualGear(-1);
-            }
-            else
-            {
-                if (Input.GetKeyDown(KeyCode.Alpha1)) KenyaStreetAudio.Instance?.PlayTeloletRiff(0);
-                else if (Input.GetKeyDown(KeyCode.Alpha2)) KenyaStreetAudio.Instance?.PlayTeloletRiff(1);
-                else if (Input.GetKeyDown(KeyCode.Alpha3)) KenyaStreetAudio.Instance?.PlayTeloletRiff(2);
-            }
+            if (Input.GetKeyDown(KeyCode.M)) ShiftGearUp();
+            else if (Input.GetKeyDown(KeyCode.N)) ShiftGearDown();
 #endif
         }
 
@@ -834,11 +912,29 @@ namespace KenyaStreetSim
 
         private void UpdateRpmAndAudio()
         {
+            if (IsCranking)
+            {
+                // Starter motor crank oscillation ramping up to diesel fire catch!
+                float crankT = 1f - Mathf.Clamp01(engineCrankTimer / 1.90f);
+                float crankRpm = crankT < 0.68f
+                    ? 230f + Mathf.Sin(Time.time * 28f) * 45f
+                    : Mathf.Lerp(280f, 880f, (crankT - 0.68f) / 0.32f);
+                EngineRpm = Mathf.Lerp(EngineRpm, crankRpm, Time.deltaTime * 14f);
+                KenyaStreetAudio.Instance?.UpdateEngine(SpeedKmh, 0f, false, RpmNormalized, 0, IsBraking);
+                return;
+            }
+            if (!EngineRunning)
+            {
+                EngineRpm = Mathf.Lerp(EngineRpm, 0f, Time.deltaTime * 4.5f);
+                KenyaStreetAudio.Instance?.UpdateEngine(SpeedKmh, 0f, false, 0f, 0, IsBraking);
+                return;
+            }
+
             int activeG = IsManualTransmission ? CurrentGear : lastAutoGear;
             float targetRpm;
             if (activeG == 0)
             {
-                // Free-rev sweet Scania engine in Neutral!
+                // Free-rev sweet Volvo/Scania diesel in Neutral!
                 targetRpm = Mathf.Lerp(650f, 2250f, Mathf.Max(0f, ThrottleInput));
             }
             else if (activeG < 0)
@@ -913,8 +1009,8 @@ namespace KenyaStreetSim
             }
             else if (IsManualTransmission)
             {
-                // REAL 8-SPEED SCANIA MANUAL TRANSMISSION PHYSICS!
-                float gas = FuelPedal01;
+                // REAL 8-SPEED SEQUENTIAL BUS TRANSMISSION PHYSICS ([M] UP / [N] DOWN)!
+                float gas = EngineRunning ? FuelPedal01 : 0f;
                 if (gas > 0.02f && shiftCutTimer <= 0f)
                 {
                     float launchCurve = Mathf.Lerp(0.42f, 1.0f, gas);
@@ -937,18 +1033,18 @@ namespace KenyaStreetSim
                 }
                 else
                 {
+                    // NATURAL GRADUAL COASTING when gas pedal is released: ZERO wheel-collider brake clamp!
                     float retarderTorque = (RetarderStage == 2 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.22f
                                          : (RetarderStage == 1 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.11f : 0f;
-                    float engineBrake = (CurrentGear >= 1 && CurrentGear <= 4 && SpeedKmh > 8f) ? (5 - CurrentGear) * 190f : 110f;
-                    appliedBrake = SpeedKmh < 1.8f ? perWheelMaxBrake * 0.45f : (engineBrake + retarderTorque);
-                    smoothStopDamp = SpeedKmh < 1.2f;
+                    appliedBrake = SpeedKmh < 0.85f ? perWheelMaxBrake * 0.35f : retarderTorque;
+                    smoothStopDamp = SpeedKmh < 0.65f;
                 }
             }
             else
             {
                 // AUTOMATIC 8-SPEED OPTICRUISE PHYSICS:
-                // Smooth progressive real diesel forward launch when pressing Fuel Pedal + smooth hill-hold when stopped!
-                if (FuelPedal01 > 0.02f)
+                // Smooth progressive real diesel forward launch when pressing Fuel Pedal + natural gradual coasting on release!
+                if (EngineRunning && FuelPedal01 > 0.02f)
                 {
                     if (SpeedKmh < maxSpeedKmh)
                     {
@@ -964,7 +1060,7 @@ namespace KenyaStreetSim
                         appliedMotor = FuelPedal01 * dieselCurve * motorTorque * torqueMult * perDriveShare * 2.35f;
                     }
                 }
-                else if (wantsReverseFromStop && ThrottleInput < -0.02f)
+                else if (EngineRunning && wantsReverseFromStop && ThrottleInput < -0.02f)
                 {
                     if (SpeedKmh < 26f)
                     {
@@ -974,12 +1070,28 @@ namespace KenyaStreetSim
                 }
                 else
                 {
-                    // Coasting naturally when lifting off Fuel Pedal, with gentle hill-hold once stopped!
+                    // NATURAL GRADUAL COASTING when lifting off Fuel Pedal: EXACT 0 brake torque so wheels roll freely!
                     float retarderTorque = (RetarderStage == 2 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.22f
                                          : (RetarderStage == 1 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.11f : 0f;
-                    appliedBrake = SpeedKmh < 1.6f ? perWheelMaxBrake * 0.45f : (115f + retarderTorque);
-                    smoothStopDamp = SpeedKmh < 1.2f;
+                    appliedBrake = SpeedKmh < 0.85f ? perWheelMaxBrake * 0.35f : retarderTorque;
+                    smoothStopDamp = SpeedKmh < 0.65f;
                 }
+            }
+
+            // Gentle realistic aerodynamic + rolling resistance drag during natural coasting (never grabs abruptly!)
+            if (canDrive && !IsBraking && !ParkingBrakeOn && appliedMotor == 0f && SpeedKmh > 0.9f)
+            {
+                Vector3 horizV = new Vector3(vel.x, 0f, vel.z);
+                float speedMs = horizV.magnitude;
+                float engineDrag = (IsManualTransmission && EngineRunning && CurrentGear >= 1 && CurrentGear <= 3) ? (4 - CurrentGear) * 0.12f : 0f;
+                float coastDecelMs2 = 0.28f + engineDrag + 0.00085f * speedMs * speedMs;
+                Vector3 nextHoriz = Vector3.MoveTowards(horizV, Vector3.zero, coastDecelMs2 * Time.fixedDeltaTime);
+#if UNITY_6000_0_OR_NEWER
+                Rb.linearVelocity = new Vector3(nextHoriz.x, vel.y, nextHoriz.z);
+#else
+                Rb.velocity = new Vector3(nextHoriz.x, vel.y, nextHoriz.z);
+#endif
+                vel = new Vector3(nextHoriz.x, vel.y, nextHoriz.z);
             }
 
             // Velvet final-stop cushion: eliminates low-speed wheel-collider jitter & rollback so stopping feels like a real coach!

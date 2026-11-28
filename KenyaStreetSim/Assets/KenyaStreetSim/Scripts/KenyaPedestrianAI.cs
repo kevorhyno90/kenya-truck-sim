@@ -46,6 +46,12 @@ namespace KenyaStreetSim
         private float celebrateTimer;
         private float teloletWaveTimer;
 
+        // Station Luggage & Parcel Loader override states (controlled cleanly by BusStageZone!)
+        private bool loaderOverrideActive;
+        private bool loaderWalking;
+        private bool loaderCarrying;
+        private bool loaderHandRaised;
+
         // Cached bone rest local rotations so Blender/glTF rigs animate cleanly regardless of bone roll
         private Quaternion restTorso, restHead;
         private Quaternion restArmL, restForeL, restArmR, restForeR;
@@ -104,10 +110,22 @@ namespace KenyaStreetSim
             celebrateTimer = 0.75f;
         }
 
+        public void SetLoaderState(bool active, bool walking, bool carrying, bool raiseHandAllClear)
+        {
+            loaderOverrideActive = active;
+            loaderWalking = walking;
+            loaderCarrying = carrying;
+            loaderHandRaised = raiseHandAllClear;
+        }
+
         public void ResetCommuter()
         {
             boarded = false;
             walkingToDoor = false;
+            loaderOverrideActive = false;
+            loaderWalking = false;
+            loaderCarrying = false;
+            loaderHandRaised = false;
             celebrateTimer = 0f;
             gameObject.SetActive(true);
             transform.localScale = Vector3.one;
@@ -120,6 +138,12 @@ namespace KenyaStreetSim
 
         private void Update()
         {
+            // Dedicated Station Luggage & Parcel Loader animation (walking with bags/parcels OR raising hand high when done!)
+            if (loaderOverrideActive)
+            {
+                AnimateLoaderPose();
+                return;
+            }
             if (boarded)
             {
                 celebrateTimer -= Time.deltaTime;
@@ -341,6 +365,90 @@ namespace KenyaStreetSim
                 lp.y = baseBodyY + breath;
                 bodyPivot.localPosition = lp;
             }
+        }
+
+        private void AnimateLoaderPose()
+        {
+            if (loaderWalking)
+            {
+                walkCyclePhase += Time.deltaTime * 2.0f * 5.0f;
+                float s = Mathf.Sin(walkCyclePhase);
+                float swing = s * 28f;
+                float bob = Mathf.Abs(s) * 0.04f;
+                if (useSkeletalRig)
+                {
+                    float kneeL = Mathf.Max(0f, -s) * 30f;
+                    float kneeR = Mathf.Max(0f,  s) * 30f;
+                    ApplyWorldBoneDelta(torsoBone, restTorso, 0f, loaderCarrying ? 8f : 3f, s * 3.5f);
+                    ApplyWorldBoneDelta(headBone, restHead, 0f, 0f, 0f);
+                    if (loaderCarrying)
+                    {
+                        // Both arms reaching forward securely cradling suitcase or parcel box!
+                        ApplyWorldBoneDelta(leftArm, restArmL,   54f, -54f,  18f);
+                        ApplyWorldBoneDelta(rightArm, restArmR, -54f, -54f, -18f);
+                        ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -34f, 0f);
+                        ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -34f, 0f);
+                    }
+                    else
+                    {
+                        ApplyWorldBoneDelta(leftArm, restArmL,  74f, -swing * 0.72f, 0f);
+                        ApplyWorldBoneDelta(rightArm, restArmR, -74f,  swing * 0.72f, 0f);
+                        ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -18f, 0f);
+                        ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -18f, 0f);
+                    }
+                    ApplyWorldBoneDelta(leftLeg, restLegL,  0f,  swing, 0f);
+                    ApplyWorldBoneDelta(rightLeg, restLegR, 0f, -swing, 0f);
+                    ApplyWorldBoneDelta(leftLowerLeg, restShinL,  0f, kneeL, 0f);
+                    ApplyWorldBoneDelta(rightLowerLeg, restShinR, 0f, kneeR, 0f);
+                }
+                else
+                {
+                    if (leftLeg != null) leftLeg.localRotation = Quaternion.Euler(swing, 0f, 0f);
+                    if (rightLeg != null) rightLeg.localRotation = Quaternion.Euler(-swing, 0f, 0f);
+                    if (loaderCarrying)
+                    {
+                        if (leftArm != null) leftArm.localRotation = Quaternion.Euler(-65f, 0f, 12f);
+                        if (rightArm != null) rightArm.localRotation = Quaternion.Euler(-65f, 0f, -12f);
+                    }
+                }
+                if (bodyPivot != null)
+                {
+                    var lp = bodyPivot.localPosition;
+                    lp.y = baseBodyY + bob;
+                    bodyPivot.localPosition = lp;
+                }
+                return;
+            }
+
+            if (loaderHandRaised)
+            {
+                // LOADER ALL-CLEAR SIGNAL: Stands clear & RAISES RIGHT HAND HIGH OVERHEAD waving "DONE LOADING!"
+                float wave = Mathf.Sin(Time.time * 7.2f) * 15f;
+                if (useSkeletalRig)
+                {
+                    ApplyWorldBoneDelta(torsoBone, restTorso, 0f, -3f, 0f);
+                    ApplyWorldBoneDelta(headBone, restHead, 0f, -6f, 0f);
+                    // Left arm relaxed down at side; RIGHT ARM RAISED HIGH SKYWARD (+78 deg)!
+                    ApplyWorldBoneDelta(leftArm, restArmL,  74f, 0f, 0f);
+                    ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -14f, 0f);
+                    ApplyWorldBoneDelta(rightArm, restArmR, 76f + wave, -12f, 0f);
+                    ApplyWorldBoneDelta(rightForeArm, restForeR, wave * 0.4f, -8f, 0f);
+                    ApplyWorldBoneDelta(leftLeg, restLegL,  0f, 0f, 0f);
+                    ApplyWorldBoneDelta(rightLeg, restLegR, 0f, 0f, 0f);
+                    ApplyWorldBoneDelta(leftLowerLeg, restShinL,  0f, 0f, 0f);
+                    ApplyWorldBoneDelta(rightLowerLeg, restShinR, 0f, 0f, 0f);
+                }
+                else
+                {
+                    if (leftArm != null) leftArm.localRotation = Quaternion.Euler(0f, 0f, 4f);
+                    if (rightArm != null) rightArm.localRotation = Quaternion.Euler(-168f + wave, 0f, -10f);
+                    if (leftLeg != null) leftLeg.localRotation = Quaternion.identity;
+                    if (rightLeg != null) rightLeg.localRotation = Quaternion.identity;
+                }
+                return;
+            }
+
+            AnimateIdle(instant: false);
         }
 
         private void ApplyWorldBoneDelta(Transform bone, Quaternion restLocal, float forwardRollDeg, float rightPitchDeg, float upYawDeg)

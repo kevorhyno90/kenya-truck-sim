@@ -29,10 +29,14 @@ namespace KenyaStreetSim
         private AudioClip clipBlowoff;
         private AudioClip clipAirBrake;
         private AudioClip clipDoor;
+        private AudioClip clipHorn;
+        private AudioSource hornSrc;
+        private bool prevEngineRunning = true;
 
         private float turboBoost01;
         private float prevTurboBoost01;
         private float startupDuckTimer;
+        private float shutdownSpoolTimer;
         private string lastGear = "N";
         private bool prevBraking;
         private bool prevParkingBrake;
@@ -49,6 +53,7 @@ namespace KenyaStreetSim
             clipBlowoff  = Resources.Load<AudioClip>("Audio/Volvo_Turbo_Blowoff");
             clipAirBrake = Resources.Load<AudioClip>("Audio/Volvo_AirBrake_Hiss");
             clipDoor     = Resources.Load<AudioClip>("Audio/Volvo_Door_Pneumatic");
+            clipHorn     = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
 
             idleSrc = MakeLoop("VolvoIdleLoop", Resources.Load<AudioClip>("Audio/Volvo_Engine_Idle"), out idleLp, 1600f);
             loadSrc = MakeLoop("VolvoLoadLoop", Resources.Load<AudioClip>("Audio/Volvo_Engine_Load"), out loadLp, 2400f);
@@ -62,6 +67,40 @@ namespace KenyaStreetSim
             sfxSrc.playOnAwake = false;
             sfxSrc.loop = false;
             sfxSrc.spatialBlend = 0f;
+
+            var hornGo = new GameObject("VolvoHornOneShot");
+            hornGo.transform.SetParent(transform, false);
+            hornSrc = hornGo.AddComponent<AudioSource>();
+            hornSrc.playOnAwake = false;
+            hornSrc.loop = false;
+            hornSrc.spatialBlend = 0f;
+        }
+
+        public void PlayRealAirHorn()
+        {
+            if (hornSrc != null && clipHorn != null)
+            {
+                hornSrc.Stop();
+                hornSrc.clip = clipHorn;
+                hornSrc.volume = 0.72f * masterVolume;
+                hornSrc.pitch = 1.0f;
+                hornSrc.Play();
+            }
+            if (bus != null)
+            {
+                MarcopoloHighwayTraffic.NotifyPlayerHorn(bus.transform.position, bus.transform.forward);
+            }
+        }
+
+        public void PlayStarterCrank()
+        {
+            shutdownSpoolTimer = 0f;
+            if (sfxSrc != null && clipStart != null)
+            {
+                startupDuckTimer = 2.4f;
+                sfxSrc.pitch = 0.96f;
+                sfxSrc.PlayOneShot(clipStart, 0.72f * masterVolume);
+            }
         }
 
         private void Start()
@@ -95,7 +134,25 @@ namespace KenyaStreetSim
             if (bus == null) return;
             float dt = Time.deltaTime;
             if (startupDuckTimer > 0f) startupDuckTimer = Mathf.Max(0f, startupDuckTimer - dt);
+            if (shutdownSpoolTimer > 0f) shutdownSpoolTimer = Mathf.Max(0f, shutdownSpoolTimer - dt);
             float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.4f, 0.4f, startupDuckTimer) : 1f;
+
+            // Track Engine Ignition ON / OFF transitions on Marcopolo Test Drive!
+            if (bus.EngineRunning != prevEngineRunning)
+            {
+                if (!bus.EngineRunning && !bus.IsCranking) shutdownSpoolTimer = 1.15f;
+                prevEngineRunning = bus.EngineRunning;
+            }
+            if (!bus.EngineRunning)
+            {
+                float spool = shutdownSpoolTimer > 0f ? Mathf.Clamp01(shutdownSpoolTimer / 1.15f) : 0f;
+                UpdateSource(idleSrc, Mathf.Lerp(0.45f, 0.85f, spool), spool * 0.24f * masterVolume, dt);
+                UpdateSource(loadSrc, 0.72f, 0f, dt);
+                UpdateSource(highSrc, 0.75f, 0f, dt);
+                UpdateSource(turboSrc, 0.72f, 0f, dt);
+                UpdateSource(retarderSrc, 0.80f, 0f, dt);
+                return;
+            }
 
             bool inCabin = camController != null && camController.mode == 1;
             float speed = bus.CurrentSpeedKmh;

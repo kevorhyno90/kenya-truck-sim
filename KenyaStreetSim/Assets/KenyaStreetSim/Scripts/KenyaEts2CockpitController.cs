@@ -235,35 +235,41 @@ namespace KenyaStreetSim
 
         private void UpdateDashboardScreens(bool wipersActive, bool cabinOn, bool doorOpen)
         {
+            bool lugOpen = doorAndWipers != null && doorAndWipers.LuggageBayOpen;
+            string engTag = vehicle.IsCranking ? "CRANK" : (vehicle.EngineRunning ? "ENG:ON" : "ENG:OFF");
+
             if (tripComputerText != null)
             {
                 string cc = vehicle.CruiseControlOn ? $"{vehicle.CruiseTargetKmh:0}" : "OFF";
                 string pb = vehicle.ParkingBrakeOn ? " [P]" : (vehicle.IsBraking ? " BRK" : "");
                 tripComputerText.text =
-                    $"{smoothSpeedKmh:000} km/h  {vehicle.GearLabel}{pb}\n" +
+                    $"{smoothSpeedKmh:000} km/h  {vehicle.GearLabel}{pb}  {engTag}\n" +
                     $"AIR {vehicle.AirPressureBar:0.0} BAR | FUEL {vehicle.FuelPercent:0}%\n" +
-                    $"RET {vehicle.RetarderStage} | CC {cc}";
+                    $"RET {vehicle.RetarderStage} | CC {cc} | [M/N] GEAR";
             }
 
             if (navScreenText != null)
             {
+                string engRich = vehicle.IsCranking ? "<color=#FFD24A>CRANKING</color>"
+                               : (vehicle.EngineRunning ? "<color=#44FF88>ON [U]</color>" : "<color=#FF5544>OFF [U]</color>");
                 string sig = vehicle.HazardsOn ? "HAZARD"
                            : vehicle.LeftSignalOn ? "LEFT <"
                            : vehicle.RightSignalOn ? "> RIGHT" : "OFF";
                 string pb = vehicle.ParkingBrakeOn ? "<color=#FF5544>LOCK</color>"
                           : (vehicle.IsBraking ? "<color=#FFAA33>BRAKE</color>" : "<color=#44FF88>FREE</color>");
                 string doorStr = doorOpen ? "<color=#FFD24A>OPEN</color>" : "SHUT";
+                string lugStr = lugOpen ? "<color=#FFD24A>OPEN</color>" : "SHUT";
                 string stageName = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveStage != null
                     ? StreetGameLoop.Instance.ActiveStage.stageName.ToUpperInvariant()
                     : "KENYA HIGHWAY";
                 if (stageName.Length > 20) stageName = stageName.Substring(0, 20);
 
                 navScreenText.text =
-                    $"<color=#38E0FF><b>{coachShortTitle}</b></color>\n" +
+                    $"<color=#38E0FF><b>{coachShortTitle}</b></color> | {engRich}\n" +
                     $"SPD: {smoothSpeedKmh:0} km/h | RPM: {smoothRpm:0}\n" +
                     $"LGT: {vehicle.HeadlightModeLabel} | SIG: {sig}\n" +
-                    $"WIPER: {(wipersActive ? "ON" : "OFF")} | DOOR: {doorStr}\n" +
-                    $"BRAKE: {pb} | RET: {vehicle.RetarderStage}/2\n" +
+                    $"DOOR: {doorStr} | LUG BAY: {lugStr}\n" +
+                    $"BRAKE: {pb} | GEAR [M/N]: {vehicle.GearLabel}\n" +
                     $"<color=#FFD24A>{stageName}</color>";
             }
         }

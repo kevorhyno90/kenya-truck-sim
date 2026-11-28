@@ -26,9 +26,46 @@ namespace KenyaStreetSim
         public float wheelRadius = 0.36f;
         public Transform[] wheelVisuals;
 
+        private static readonly System.Collections.Generic.List<KenyaTrafficVehicle> ActiveCityTraffic =
+            new System.Collections.Generic.List<KenyaTrafficVehicle>(32);
+
         private float currentSpeed;
         private Vector3 moveDir;
         private float fixedCrossCoord;
+        private float hornPullOffset;
+        private float hornYieldTimer;
+
+        private void OnEnable()
+        {
+            if (!ActiveCityTraffic.Contains(this)) ActiveCityTraffic.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            ActiveCityTraffic.Remove(this);
+        }
+
+        public static void NotifyPlayerHorn(Vector3 hornPos, Vector3 hornFwd)
+        {
+            hornFwd.y = 0f;
+            if (hornFwd.sqrMagnitude < 0.01f) hornFwd = Vector3.forward;
+            hornFwd.Normalize();
+            Vector3 hornRight = Vector3.Cross(Vector3.up, hornFwd).normalized;
+
+            for (int i = 0; i < ActiveCityTraffic.Count; i++)
+            {
+                var car = ActiveCityTraffic[i];
+                if (car == null || !car.gameObject.activeInHierarchy) continue;
+                Vector3 toCar = car.transform.position - hornPos;
+                toCar.y = 0f;
+                float fwd = Vector3.Dot(toCar, hornFwd);
+                float lat = Mathf.Abs(Vector3.Dot(toCar, hornRight));
+                if (fwd > -4f && fwd < 58f && lat < 7.5f)
+                {
+                    car.hornYieldTimer = 5.5f;
+                }
+            }
+        }
 
         private void Start()
         {
@@ -49,8 +86,10 @@ namespace KenyaStreetSim
         private void Update()
         {
             float targetSpeed = cruiseSpeed;
+            if (hornYieldTimer > 0f) hornYieldTimer -= Time.deltaTime;
 
-            if (ShouldStopForTrafficLight())
+            bool redLight = ShouldStopForTrafficLight();
+            if (redLight)
             {
                 targetSpeed = 0f;
             }
@@ -64,15 +103,24 @@ namespace KenyaStreetSim
                 }
             }
 
+            // When player blasts coach air horn, pull gently onto left shoulder & move cleanly if clear ahead!
+            float targetPull = hornYieldTimer > 0f ? 2.4f : 0f;
+            hornPullOffset = Mathf.MoveTowards(hornPullOffset, targetPull, Time.deltaTime * 2.8f);
+            if (hornYieldTimer > 0f && !redLight && targetSpeed < cruiseSpeed * 0.65f)
+            {
+                targetSpeed = Mathf.Max(targetSpeed, cruiseSpeed * 0.75f);
+            }
+
             float accelRate = targetSpeed < currentSpeed ? 14f : 5.5f;
             currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed, accelRate * Time.deltaTime);
 
             Vector3 pos = transform.position + moveDir * (currentSpeed * Time.deltaTime);
 
             // Wrap seamlessly along corridor
+            Vector3 leftShoulder = Vector3.Cross(moveDir, Vector3.up).normalized;
             if (axis == RouteAxis.BoulevardNorthSouth)
             {
-                pos.x = laneCoordinate;
+                pos.x = laneCoordinate + leftShoulder.x * hornPullOffset;
                 if (directionSign > 0 && pos.z > maxLoopCoord)
                 {
                     pos.z = minLoopCoord;
@@ -84,7 +132,7 @@ namespace KenyaStreetSim
             }
             else
             {
-                pos.z = fixedCrossCoord;
+                pos.z = fixedCrossCoord + leftShoulder.z * hornPullOffset;
                 if (directionSign > 0 && pos.x > maxLoopCoord)
                 {
                     pos.x = minLoopCoord;

@@ -36,14 +36,14 @@ namespace KenyaStreetSim
             new RouteDef
             {
                 id = 0,
-                shortName = "NAIROBI – MOMBASA (4:30 PM NIGHT EXPRESS)",
+                shortName = "NAIROBI – MOMBASA (10:30 AM DAY EXPRESS)",
                 fullTitle = "A109 Nairobi Expressway → Tsavo → Mombasa Coast",
                 highwaySummary = "Nairobi Bus Station → Mlolongo → Emali → Makindu → Mtito Andei [Hotel] → Voi → Mariakani → Mombasa",
                 kind = RouteKind.BusPassenger,
                 stopHubIndices = new[] { 0, 41, 42, 43, 36, 44, 37, 45, 38 },
                 highwayIndices = new[] { 0, 14 },
                 bonusKes = 9500,
-                departureHour24 = 16.5f, // 4:30 PM evening departure -> night drive -> morning Mombasa arrival!
+                departureHour24 = 10.5f, // 10:30 AM crisp bright sunny Kenyan daylight departure!
                 isMombasaBound = true
             },
             new RouteDef

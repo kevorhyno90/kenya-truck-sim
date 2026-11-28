@@ -154,6 +154,24 @@ namespace KenyaStreetSim.Editor
             float ms = KenyaNetworkData.MapScale;
             var rng = new System.Random(2541963);
 
+            // Solid static tree trunk colliders container so hitting any roadside/forest tree physically stops the bus!
+            var trunkColliderRoot = new GameObject("SolidTreeTrunkColliders").transform;
+            trunkColliderRoot.SetParent(root, false);
+            trunkColliderRoot.gameObject.isStatic = true;
+            int trunkColCount = 0;
+
+            void AddSolidTreeTrunk(Vector2 xz, float groundY, float scale)
+            {
+                var colGo = new GameObject($"TreeTrunkCol_{trunkColCount++}");
+                colGo.transform.SetParent(trunkColliderRoot, false);
+                colGo.transform.position = new Vector3(xz.x, groundY, xz.y);
+                colGo.isStatic = true;
+                var cap = colGo.AddComponent<CapsuleCollider>();
+                cap.center = new Vector3(0f, 2.3f, 0f);
+                cap.radius = Mathf.Clamp(0.42f * scale, 0.32f, 0.72f);
+                cap.height = 4.6f;
+            }
+
             // =========================================================================
             // 1. CONTINUOUS SCULPTED 3D KERICHO / CHEBILAT / SOTIK / KAPLONG / BOMET / KISII TEA PLANTATIONS!
             // =========================================================================
@@ -206,6 +224,7 @@ namespace KenyaStreetSim.Editor
                             Matrix4x4 trM = Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), trRot, Vector3.one * ts);
                             AddInst(acaciaTrunk, matAcaciaBark, trM);
                             AddInst(acaciaCrown, matAcaciaLeaf, trM);
+                            AddSolidTreeTrunk(wp, gy, ts);
                             totalInstances++;
                         }
 
@@ -285,6 +304,7 @@ namespace KenyaStreetSim.Editor
                             AddInst(palmCrown, matPalmLeaf, m);
                         }
                     }
+                    AddSolidTreeTrunk(wp, gy, scl);
                     totalInstances++;
 
                     if (!signPlaced && KenyaNetworkData.DistanceToAnyTarmacEdge(wp) < 26f)
@@ -449,6 +469,7 @@ namespace KenyaStreetSim.Editor
                                     AddInst(jacarandaCrown, matJacarandaLf, m);
                                 }
                             }
+                            AddSolidTreeTrunk(wp, gy, scl);
                             totalInstances++;
                         }
                     }

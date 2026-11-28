@@ -115,9 +115,10 @@ namespace KenyaStreetSim
             // 1. BUSSID ANIMATED ROOF STROBE LED BAR (10 sweeping multicolor LED cells above windshield!)
             strobeBarObj = new GameObject("BussidRoofStrobeBar");
             strobeBarObj.transform.SetParent(modRoot, false);
-            float barW = halfW * 1.62f;
-            float barY = fullH + 0.04f;
-            float barZ = halfL - 0.55f;
+            bool isDoubleDecker = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            float barW = halfW * (isDoubleDecker ? 1.44f : 1.62f);
+            float barY = isDoubleDecker ? 3.62f : (fullH + 0.04f);
+            float barZ = isDoubleDecker ? (halfL - 1.60f) : (halfL - 0.55f);
             AddPart("StrobeHousing", strobeBarObj.transform, new Vector3(0f, barY, barZ), new Vector3(barW, 0.11f, 0.18f), matBlack);
             strobeModules.Clear();
             const int cellCount = 10;
@@ -265,7 +266,7 @@ namespace KenyaStreetSim
             KenyaStreetAudio.Instance?.PlayUiClick();
             if (showToast && StreetGameLoop.Instance?.hud != null)
             {
-                StreetGameLoop.Instance.hud.ShowToast(StrobeActive ? "BUSSID ROOF STROBES [U]: ON" : "BUSSID ROOF STROBES [U]: OFF");
+                StreetGameLoop.Instance.hud.ShowToast(StrobeActive ? "BUSSID ROOF STROBES [F6]: ON" : "BUSSID ROOF STROBES [F6]: OFF");
             }
             SaveMods();
         }
@@ -373,9 +374,9 @@ namespace KenyaStreetSim
         {
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            return kb != null && kb.uKey.wasPressedThisFrame;
+            return kb != null && kb.f6Key.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.U);
+            return Input.GetKeyDown(KeyCode.F6);
 #endif
         }
     }

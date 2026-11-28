@@ -89,6 +89,11 @@ namespace KenyaStreetSim
         private bool headlightsOn = true;
         private bool cabinLightsOn = true;
         private bool parkingBrakeOn = false;
+        private bool engineRunning = true;
+        private bool isCranking = false;
+        private float crankTimer = 0f;
+        private bool isManualGear = false;
+        private int manualGear = 1;
         private int retarderStage = 0; // 0 = Off, 1 = 50%, 2 = Full
         private bool cruiseControlOn = false;
         private float cruiseTargetKmh = 80f;
@@ -124,6 +129,8 @@ namespace KenyaStreetSim
         public bool HeadlightsOn => headlightsOn;
         public bool CabinLightsOn => cabinLightsOn;
         public bool ParkingBrakeOn => parkingBrakeOn;
+        public bool EngineRunning => engineRunning;
+        public bool IsCranking => isCranking;
         public int RetarderStage => retarderStage;
         public bool CruiseControlOn => cruiseControlOn;
         public float CruiseTargetKmh => cruiseTargetKmh;
@@ -133,6 +140,33 @@ namespace KenyaStreetSim
         public bool HazardsActive => indicatorState == 2;
 
         // Public control toggles (used by keyboard AND interactive ETS2 cockpit/HUD buttons)
+        public void ToggleEngineIgnition()
+        {
+            if (isCranking) return;
+            if (engineRunning)
+            {
+                engineRunning = false;
+                cruiseControlOn = false;
+                fuelPedal01 = 0f;
+            }
+            else
+            {
+                isCranking = true;
+                crankTimer = 1.90f;
+                GetComponent<VolvoBusAudioDriver>()?.PlayStarterCrank();
+            }
+        }
+        public void ShiftGearUp()
+        {
+            isManualGear = true;
+            manualGear = Mathf.Clamp(manualGear + 1, -1, 8);
+        }
+        public void ShiftGearDown()
+        {
+            isManualGear = true;
+            if (manualGear == 0 && ForwardSpeedMs > 1.5f) return;
+            manualGear = Mathf.Clamp(manualGear - 1, -1, 8);
+        }
         public void ToggleDoor() => doorOpen = !doorOpen;
         public void ToggleLuggage() => luggageOpen = !luggageOpen;
         public void ToggleWipers() => wipersOn = !wipersOn;
@@ -168,6 +202,11 @@ namespace KenyaStreetSim
                 // Low center of mass so the tall 14.5t double-decker stays planted in high-speed turns
                 busRigidbody.centerOfMass = centerOfMassOffset;
             }
+
+            // Ultra-low bearing wheel damping so releasing gas pedal lets the 14.5t coach coast smoothly & gradually!
+            WheelCollider[] allWcs = { wc_FL1, wc_FR1, wc_FL2, wc_FR2, wc_RL1, wc_RR1, wc_RL2, wc_RR2 };
+            for (int i = 0; i < allWcs.Length; i++)
+                if (allWcs[i] != null) allWcs[i].wheelDampingRate = 0.04f;
 
             if (frontDoorHinge != null) doorClosedRot = frontDoorHinge.localRotation;
             if (steeringWheel != null) steerBaseRot = steeringWheel.localRotation;
@@ -218,6 +257,7 @@ namespace KenyaStreetSim
                 {
                     KeyCode.O => kb.oKey.wasPressedThisFrame,
                     KeyCode.L => kb.lKey.wasPressedThisFrame,
+                    KeyCode.Y => kb.yKey.wasPressedThisFrame,
                     KeyCode.K => kb.kKey.wasPressedThisFrame,
                     KeyCode.H => kb.hKey.wasPressedThisFrame,
                     KeyCode.I => kb.iKey.wasPressedThisFrame,
@@ -227,7 +267,10 @@ namespace KenyaStreetSim
                     KeyCode.C => kb.cKey.wasPressedThisFrame,
                     KeyCode.R => kb.rKey.wasPressedThisFrame,
                     KeyCode.P => kb.pKey.wasPressedThisFrame,
+                    KeyCode.U => kb.uKey.wasPressedThisFrame,
+                    KeyCode.M => kb.mKey.wasPressedThisFrame,
                     KeyCode.N => kb.nKey.wasPressedThisFrame,
+                    KeyCode.J => kb.jKey.wasPressedThisFrame,
                     KeyCode.X => kb.xKey.wasPressedThisFrame,
                     _ => false
                 };
@@ -278,16 +321,25 @@ namespace KenyaStreetSim
 
         void HandleInputs()
         {
+            if (isCranking)
+            {
+                crankTimer -= Time.deltaTime;
+                if (crankTimer <= 0f) { isCranking = false; engineRunning = true; engineRpm = 720f; }
+            }
+            if (KeyDown(KeyCode.U)) ToggleEngineIgnition();
+            if (KeyDown(KeyCode.M)) ShiftGearUp();
+            if (KeyDown(KeyCode.N)) ShiftGearDown();
+            if (KeyDown(KeyCode.H)) GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn();
             if (KeyDown(KeyCode.O)) ToggleDoor();
-            if (KeyDown(KeyCode.L)) ToggleLuggage();
+            if (KeyDown(KeyCode.Y)) ToggleLuggage();
+            if (KeyDown(KeyCode.L)) ToggleHeadlights();
             if (KeyDown(KeyCode.K)) ToggleWipers();
-            if (KeyDown(KeyCode.H)) ToggleHeadlights();
             if (KeyDown(KeyCode.I)) ToggleCabinLights();
             if (KeyDown(KeyCode.Q)) ToggleLeftSignal();
             if (KeyDown(KeyCode.E)) ToggleRightSignal();
             if (KeyDown(KeyCode.Z)) ToggleHazards();
             if (KeyDown(KeyCode.P)) ToggleParkingBrake();
-            if (KeyDown(KeyCode.N)) CycleRetarder();
+            if (KeyDown(KeyCode.J)) CycleRetarder();
             if (KeyDown(KeyCode.X)) ToggleCruiseControl();
             if (KeyDown(KeyCode.R)) ResetUpright();
         }
@@ -385,9 +437,19 @@ namespace KenyaStreetSim
             float smoothBrakeCurve = Mathf.SmoothStep(0f, 1f, brakePressure01);
 
             float torque = 0f;
-            if (!parkingBrakeOn && !isBraking)
+            if (engineRunning && !isCranking && !parkingBrakeOn && !isBraking)
             {
-                if (fuelPedal01 > 0.02f && speedKmh < maxSpeedKmh)
+                if (isManualGear)
+                {
+                    if (fuelPedal01 > 0.02f)
+                    {
+                        if (manualGear == -1 && speedKmh < 26f)
+                            torque = -fuelPedal01 * (motorTorque * 0.58f);
+                        else if (manualGear >= 1 && speedKmh < GearMaxKmh[Mathf.Clamp(manualGear, 1, 8)])
+                            torque = fuelPedal01 * Mathf.Lerp(0.42f, 1.0f, fuelPedal01) * motorTorque;
+                    }
+                }
+                else if (fuelPedal01 > 0.02f && speedKmh < maxSpeedKmh)
                 {
                     float dieselCurve = Mathf.Lerp(0.42f, 1.0f, fuelPedal01);
                     torque = fuelPedal01 * dieselCurve * motorTorque;
@@ -403,22 +465,33 @@ namespace KenyaStreetSim
             if (wc_RL2 != null) wc_RL2.motorTorque = torque;
             if (wc_RR2 != null) wc_RR2.motorTorque = torque;
 
-            // Smooth progressive all-wheel pneumatic air brakes + retarder + low-speed stop cushion
+            // Smooth progressive all-wheel pneumatic air brakes + retarder + natural gradual coasting on gas release
             float retarderBrake = (!parkingBrakeOn && !isBraking && retarderStage > 0 && speedKmh > 8f)
                 ? (retarderStage == 2 ? brakeTorque * 0.24f : brakeTorque * 0.12f)
                 : 0f;
             float brake = parkingBrakeOn
                 ? brakeTorque * 1.25f
                 : (isBraking ? brakeTorque * Mathf.Lerp(0.16f, 1.0f, smoothBrakeCurve)
-                             : (speedKmh < 1.5f && torque == 0f ? brakeTorque * 0.40f : retarderBrake));
+                             : (speedKmh < 0.85f && torque == 0f ? brakeTorque * 0.38f : retarderBrake));
 
             ApplyBrake(wc_FL1, brake); ApplyBrake(wc_FR1, brake);
             ApplyBrake(wc_FL2, brake); ApplyBrake(wc_FR2, brake);
             ApplyBrake(wc_RL1, brake); ApplyBrake(wc_RR1, brake);
             ApplyBrake(wc_RL2, brake); ApplyBrake(wc_RR2, brake);
 
+            // Gentle realistic gradual coasting when gas pedal is released (never grabs abruptly!)
+            if (busRigidbody != null && !isBraking && !parkingBrakeOn && torque == 0f && speedKmh > 0.9f)
+            {
+                Vector3 vel = busRigidbody.linearVelocity;
+                Vector3 horiz = new Vector3(vel.x, 0f, vel.z);
+                float spMs = horiz.magnitude;
+                float decel = 0.24f + 0.00075f * spMs * spMs;
+                Vector3 nextH = Vector3.MoveTowards(horiz, Vector3.zero, decel * fdt);
+                busRigidbody.linearVelocity = new Vector3(nextH.x, vel.y, nextH.z);
+            }
+
             // Velvet final-stop cushion so the coach stops smoothly at 0.0 km/h with zero jitter or creep
-            if (busRigidbody != null && torque == 0f && ((isBraking && speedKmh < 5.5f) || speedKmh < 1.2f))
+            if (busRigidbody != null && torque == 0f && ((isBraking && speedKmh < 5.5f) || speedKmh < 0.7f))
             {
                 Vector3 vel = busRigidbody.linearVelocity;
                 Vector3 horiz = new Vector3(vel.x, 0f, vel.z);

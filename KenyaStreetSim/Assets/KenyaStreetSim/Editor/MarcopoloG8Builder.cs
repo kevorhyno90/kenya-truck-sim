@@ -378,7 +378,7 @@ namespace KenyaStreetSim.Editor
                 }
             }
 
-            // 5. Lush Kenyan Acacia, Jacaranda, Palm & Pine trees along both highway flanks!
+            // 5. Lush Kenyan Acacia, Jacaranda, Palm & Pine trees along both highway flanks (SOLID collidable trunks!)
             int treeIdx = 0;
             for (float tz = -30f; tz <= 1480f; tz += 34f)
             {
@@ -389,7 +389,14 @@ namespace KenyaStreetSim.Editor
                     if (tPrefab == null) continue;
                     float tx = side * (16.5f + (treeIdx % 4) * 5.2f);
                     float tHeight = 7.5f + (treeIdx % 3) * 2.1f;
-                    PlaceGroundedProp(tPrefab, featuresRoot, $"KenyaTree_{treeIdx}", new Vector3(tx, 0f, tz + (side > 0 ? 11f : 0f)), (treeIdx * 47f) % 360f, targetHeightY: tHeight);
+                    var treeGo = PlaceGroundedProp(tPrefab, featuresRoot, $"KenyaTree_{treeIdx}", new Vector3(tx, 0f, tz + (side > 0 ? 11f : 0f)), (treeIdx * 47f) % 360f, targetHeightY: tHeight);
+                    if (treeGo != null)
+                    {
+                        var trunkCol = treeGo.AddComponent<CapsuleCollider>();
+                        trunkCol.center = new Vector3(0f, 2.3f, 0f);
+                        trunkCol.radius = 0.46f;
+                        trunkCol.height = 4.6f;
+                    }
                 }
             }
         }

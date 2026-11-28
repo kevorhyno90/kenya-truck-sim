@@ -28,9 +28,10 @@ namespace KenyaStreetSim
         public KenyaPedestrianAI[] waitingCommuters;
         [Tooltip("Exact off-road Bus Station Departure Bay spawn point & forward direction so coaches start INSIDE the station!")]
         public Transform departureSpawnAnchor;
-        [Tooltip("Station Luggage Helper who carries suitcases into the open bus luggage bay during boarding!")]
+        [Tooltip("Station Luggage Helper who carries suitcases & parcels into the open bus luggage bay & raises hand when done!")]
         public Transform luggageHelper;
         public Transform luggageProp;
+        public Transform parcelProp;
 
         public bool IsCompleted { get; private set; }
         public bool IsCurrentActive { get; private set; }
@@ -38,18 +39,23 @@ namespace KenyaStreetSim
         public bool PlayerInside { get; private set; }
         public bool WaitingForDoorOpen { get; private set; }
         public bool ReadyForDoorClose { get; private set; }
+        public bool LoaderRaisedHand { get; private set; }
 
         private Vector3 beaconBaseLocalPos;
         private Vector3 beaconBaseScale;
         private Vector3 helperHomeLocal;
         private Quaternion helperHomeRot;
         private Vector3 luggageHomeLocal;
+        private Vector3 parcelHomeLocal;
         private bool savedHelperPose;
         private bool boardingStarted;
         private bool alightingTriggered;
         private bool luggageLoaded;
+        private bool parcelLoaded;
+        private bool handRaiseAnnounced;
         private float doorPromptCooldown;
         private float helperAnimT;
+        private KenyaPedestrianAI helperPedAi;
         private int plannedAlightCount;
         private int plannedBoardCount;
         private int alreadyAlighted;
@@ -77,12 +83,59 @@ namespace KenyaStreetSim
             {
                 helperHomeLocal = luggageHelper.localPosition;
                 helperHomeRot = luggageHelper.localRotation;
+                helperPedAi = luggageHelper.GetComponent<KenyaPedestrianAI>();
             }
             if (luggageProp != null)
             {
                 luggageHomeLocal = luggageProp.localPosition;
             }
+            if (parcelProp == null && luggageHelper != null)
+            {
+                // Auto-create a visible taped brown Kenyan Courier Parcel beside the loader if not pre-wired!
+                parcelProp = CreateRuntimeKenyaParcel(transform, helperHomeLocal + new Vector3(-0.35f, 0.22f, -0.85f));
+            }
+            if (parcelProp != null)
+            {
+                parcelHomeLocal = parcelProp.localPosition;
+            }
             savedHelperPose = true;
+        }
+
+        private static Transform CreateRuntimeKenyaParcel(Transform parent, Vector3 localPos)
+        {
+            var root = new GameObject("StationKenyaParcel").transform;
+            root.SetParent(parent, false);
+            root.localPosition = localPos;
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            var mBox = new Material(lit);
+            mBox.SetColor("_BaseColor", new Color(0.74f, 0.54f, 0.30f));
+            mBox.SetFloat("_Smoothness", 0.14f);
+            var mTape = new Material(lit);
+            mTape.SetColor("_BaseColor", new Color(0.95f, 0.85f, 0.45f));
+            mTape.SetFloat("_Smoothness", 0.35f);
+            var mLabel = new Material(lit);
+            mLabel.SetColor("_BaseColor", new Color(0.96f, 0.96f, 0.96f));
+
+            var c = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            c.transform.SetParent(root, false);
+            c.transform.localScale = new Vector3(0.54f, 0.40f, 0.46f);
+            Destroy(c.GetComponent<Collider>());
+            c.GetComponent<Renderer>().sharedMaterial = mBox;
+
+            var t = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            t.transform.SetParent(root, false);
+            t.transform.localPosition = new Vector3(0f, 0.205f, 0f);
+            t.transform.localScale = new Vector3(0.55f, 0.018f, 0.11f);
+            Destroy(t.GetComponent<Collider>());
+            t.GetComponent<Renderer>().sharedMaterial = mTape;
+
+            var lbl = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            lbl.transform.SetParent(root, false);
+            lbl.transform.localPosition = new Vector3(0.275f, 0.04f, 0f);
+            lbl.transform.localScale = new Vector3(0.012f, 0.14f, 0.20f);
+            Destroy(lbl.GetComponent<Collider>());
+            lbl.GetComponent<Renderer>().sharedMaterial = mLabel;
+            return root;
         }
 
         public void SetStageState(bool active, bool completed)
@@ -113,6 +166,9 @@ namespace KenyaStreetSim
             boardingStarted = false;
             alightingTriggered = false;
             luggageLoaded = false;
+            parcelLoaded = false;
+            handRaiseAnnounced = false;
+            LoaderRaisedHand = false;
             helperAnimT = 0f;
             alreadyAlighted = 0;
 
@@ -121,11 +177,17 @@ namespace KenyaStreetSim
             {
                 luggageHelper.localPosition = helperHomeLocal;
                 luggageHelper.localRotation = helperHomeRot;
+                helperPedAi?.SetLoaderState(false, false, false, false);
             }
             if (luggageProp != null)
             {
                 luggageProp.gameObject.SetActive(true);
                 luggageProp.localPosition = luggageHomeLocal;
+            }
+            if (parcelProp != null)
+            {
+                parcelProp.gameObject.SetActive(true);
+                parcelProp.localPosition = parcelHomeLocal;
             }
             if (waitingCommuters != null)
             {
@@ -151,14 +213,33 @@ namespace KenyaStreetSim
             }
 
             if (doorPromptCooldown > 0f) doorPromptCooldown -= Time.deltaTime;
-            if (!IsCurrentActive || IsCompleted) return;
+            if (IsCompleted) return;
             if (StreetGameLoop.Instance == null || StreetGameLoop.Instance.State != StreetGameLoop.RunState.Running) return;
 
             var vehicle = StreetGameLoop.Instance.ActiveVehicle;
             if (vehicle == null) return;
 
             Vector3 localDelta = transform.InverseTransformPoint(vehicle.transform.position);
-            PlayerInside = Mathf.Abs(localDelta.x) <= 8.5f && Mathf.Abs(localDelta.z) <= 15.0f;
+            PlayerInside = Mathf.Abs(localDelta.x) <= 9.5f && Mathf.Abs(localDelta.z) <= 16.5f;
+
+            // Even at a non-current station: if player stops beside it & opens Door [O], let waiting commuters visibly walk in & loader load bags!
+            if (!IsCurrentActive)
+            {
+                if (PlayerInside && vehicle.SpeedKmh <= 6f)
+                {
+                    var dOpen = vehicle.GetComponent<KenyaVehicleDoorAndWipers>();
+                    if (dOpen != null && dOpen.DoorOpen)
+                    {
+                        if (!alightingTriggered)
+                        {
+                            alightingTriggered = true;
+                            TriggerWaitingCommutersToBoard(dOpen);
+                        }
+                        AnimateStationLuggageHelper(dOpen, vehicle);
+                    }
+                }
+                return;
+            }
 
             if (!PlayerInside)
             {
@@ -174,12 +255,14 @@ namespace KenyaStreetSim
             var cabin = vehicle.GetComponent<KenyaBusPassengerCabin>();
             bool doorOpen = doorSys != null && doorSys.DoorOpen;
 
-            // PHASE 3: Boarding finished -> Wait for player to CLOSE DOOR [O] before departing!
+            // PHASE 3: Boarding & Luggage/Parcel loading finished -> Loader holds hand raised high until player CLOSES DOOR [O]!
             if (ReadyForDoorClose)
             {
+                AnimateStationLuggageHelper(doorSys, vehicle);
                 if (!doorOpen)
                 {
                     ReadyForDoorClose = false;
+                    helperPedAi?.SetLoaderState(false, false, false, false);
                     CompleteBoarding();
                 }
                 else if (doorPromptCooldown <= 0f)
@@ -187,7 +270,7 @@ namespace KenyaStreetSim
                     doorPromptCooldown = 4.0f;
                     int cur = cabin != null ? cabin.CurrentOnboardCount : 44;
                     int cap = cabin != null ? cabin.MaxSeatCapacity : 44;
-                    StreetGameLoop.Instance.hud?.ShowToast($"BOARDING COMPLETE ({cur}/{cap} PAX & LUGGAGE LOADED) — CLOSE DOOR [O] TO DEPART!");
+                    StreetGameLoop.Instance.hud?.ShowToast($"LOADER RAISED HAND — BAGS & PARCELS LOADED ({cur}/{cap} PAX)! CLOSE DOOR [O] TO DEPART!");
                 }
                 return;
             }
@@ -228,18 +311,21 @@ namespace KenyaStreetSim
                 alightSpawnTimer = 0.25f;
                 helperAnimT = 0f;
                 luggageLoaded = false;
+                parcelLoaded = false;
+                handRaiseAnnounced = false;
+                LoaderRaisedHand = false;
 
                 string statusMsg = plannedAlightCount > 0
-                    ? $"{stageName.ToUpperInvariant()}: {plannedAlightCount} PAX ALIGHTING, THEN {plannedBoardCount} BOARDING + LUGGAGE LOADING!"
-                    : $"{stageName.ToUpperInvariant()}: BOARDING {plannedBoardCount} PASSENGERS & LOADING LUGGAGE!";
+                    ? $"{stageName.ToUpperInvariant()}: {plannedAlightCount} PAX ALIGHTING, THEN {plannedBoardCount} BOARDING + BAGS & PARCELS LOADING!"
+                    : $"{stageName.ToUpperInvariant()}: PASSENGERS BOARDING + LOADER LOADING SUITCASES & PARCELS!";
                 StreetGameLoop.Instance.hud?.ShowToast(statusMsg);
             }
 
-            // PHASE 1 (0% -> 38%): Passengers visibly get DOWN from the open bus door onto the platform!
-            float totalDur = Mathf.Max(4.8f, requiredHoldSeconds);
+            // PHASE 1 (0% -> 30%): Passengers visibly get DOWN from the open bus door onto the platform!
+            float totalDur = Mathf.Max(6.4f, requiredHoldSeconds + 1.8f);
             BoardingProgress = Mathf.Clamp01(BoardingProgress + Time.deltaTime / totalDur);
 
-            if (plannedAlightCount > 0 && alreadyAlighted < plannedAlightCount && BoardingProgress < 0.48f)
+            if (plannedAlightCount > 0 && alreadyAlighted < plannedAlightCount && BoardingProgress < 0.42f)
             {
                 alightSpawnTimer -= Time.deltaTime;
                 if (alightSpawnTimer <= 0f)
@@ -258,25 +344,15 @@ namespace KenyaStreetSim
                 }
             }
 
-            // PHASE 2 (32% -> 100%): Waiting station commuters walk IN up to strict 44/44 seat cap!
-            if (BoardingProgress >= 0.30f && !alightingTriggered)
+            // PHASE 2 (12% -> 100%): Waiting station commuters visibly walk straight into the open bus door!
+            if (BoardingProgress >= (plannedAlightCount > 0 ? 0.26f : 0.08f) && !alightingTriggered)
             {
                 alightingTriggered = true;
-                if (waitingCommuters != null && doorSys != null)
-                {
-                    Vector3 doorWorld = doorSys.GetDoorWorldPoint();
-                    for (int i = 0; i < waitingCommuters.Length; i++)
-                    {
-                        if (waitingCommuters[i] != null && waitingCommuters[i].gameObject.activeSelf)
-                        {
-                            waitingCommuters[i].BeginBoardingToDoor(doorWorld);
-                        }
-                    }
-                }
+                TriggerWaitingCommutersToBoard(doorSys);
             }
 
-            // Animate Station Luggage Helper carrying 3D suitcases from station trolley straight into open Bus Luggage Bay!
-            AnimateStationLuggageHelper(doorSys);
+            // Animate Station Luggage Helper carrying BOTH 3D Suitcases AND Brown Kenyan Parcels into the open bay, then RAISING HIS HAND when done!
+            AnimateStationLuggageHelper(doorSys, vehicle);
 
             if (BoardingProgress >= 1f)
             {
@@ -285,7 +361,6 @@ namespace KenyaStreetSim
                 {
                     int remainingAlight = Mathf.Max(0, plannedAlightCount - alreadyAlighted);
                     int targetOnboard = Mathf.Clamp(cabin.CurrentOnboardCount - remainingAlight + Mathf.Max(0, plannedBoardCount - 3), 0, cabin.MaxSeatCapacity);
-                    // Ensure at least planned fill up to 44
                     int expected = Mathf.Clamp(cabin.CurrentOnboardCount + Mathf.Max(1, plannedBoardCount / 2), 0, cabin.MaxSeatCapacity);
                     cabin.SetOnboardCount(Mathf.Min(cabin.MaxSeatCapacity, Mathf.Max(targetOnboard, expected)));
                 }
@@ -295,46 +370,123 @@ namespace KenyaStreetSim
             }
         }
 
-        private void AnimateStationLuggageHelper(KenyaVehicleDoorAndWipers doorSys)
+        private void TriggerWaitingCommutersToBoard(KenyaVehicleDoorAndWipers doorSys)
+        {
+            if (waitingCommuters == null || doorSys == null) return;
+            Vector3 doorWorld = doorSys.GetDoorWorldPoint();
+            for (int i = 0; i < waitingCommuters.Length; i++)
+            {
+                if (waitingCommuters[i] != null && waitingCommuters[i].gameObject.activeSelf)
+                {
+                    waitingCommuters[i].BeginBoardingToDoor(doorWorld);
+                }
+            }
+        }
+
+        private void AnimateStationLuggageHelper(KenyaVehicleDoorAndWipers doorSys, KenyaStreetVehicle vehicle)
         {
             if (luggageHelper == null || doorSys == null) return;
-            helperAnimT = Mathf.Clamp01(helperAnimT + Time.deltaTime * 0.32f);
+            if (helperPedAi == null) helperPedAi = luggageHelper.GetComponent<KenyaPedestrianAI>();
+
+            // 4 clear visual stages across ~5.8s:
+            //   0.00 -> 0.28: Walk from platform TO open luggage bay carrying SUITCASE
+            //   0.28 -> 0.44: Load suitcase inside bay -> walk back to parcel stack
+            //   0.44 -> 0.72: Walk from platform TO open luggage bay carrying BROWN KENYAN PARCEL
+            //   0.72 -> 0.86: Load parcel inside bay -> step back clear of bay door
+            //   0.86 -> 1.00+: Turn toward bus captain/mirror & RAISE RIGHT HAND HIGH ("ALL CLEAR / DONE LOADING!")
+            helperAnimT = Mathf.Clamp01(helperAnimT + Time.deltaTime * 0.19f);
+
             Vector3 bayWorld = doorSys.GetLuggageBayWorldPoint();
             Vector3 bayLocal = transform.InverseTransformPoint(bayWorld);
             bayLocal.y = helperHomeLocal.y;
+            Vector3 bayStopLocal = bayLocal + (helperHomeLocal - bayLocal).normalized * 0.92f;
+            bayStopLocal.y = helperHomeLocal.y;
+            Vector3 parcelPickLocal = parcelProp != null
+                ? new Vector3(parcelHomeLocal.x + 0.35f, helperHomeLocal.y, parcelHomeLocal.z)
+                : helperHomeLocal;
 
-            if (helperAnimT < 0.55f)
+            if (helperAnimT < 0.28f)
             {
-                // Walk from luggage trolley TO open bus luggage bay carrying suitcases!
-                float f = helperAnimT / 0.55f;
-                Vector3 pos = Vector3.Lerp(helperHomeLocal, bayLocal - new Vector3(0.85f, 0f, 0f), f);
-                luggageHelper.localPosition = pos;
-                Vector3 lookDir = (bayLocal - helperHomeLocal);
-                lookDir.y = 0f;
-                if (lookDir.sqrMagnitude > 0.01f) luggageHelper.localRotation = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
-
+                float f = helperAnimT / 0.28f;
+                MoveHelper(helperHomeLocal, bayStopLocal, f, carrying: true);
                 if (luggageProp != null)
-                {
-                    luggageProp.localPosition = pos + luggageHelper.localRotation * new Vector3(0f, 0.72f, 0.52f);
-                }
+                    luggageProp.localPosition = luggageHelper.localPosition + luggageHelper.localRotation * new Vector3(0f, 0.82f, 0.52f);
             }
-            else
+            else if (helperAnimT < 0.44f)
             {
-                // Stash suitcases neatly inside open bus luggage compartment & return to trolley!
                 if (!luggageLoaded)
                 {
                     luggageLoaded = true;
                     if (luggageProp != null) luggageProp.gameObject.SetActive(false);
+                    doorSys.AddLoadedCargoItem(isParcel: false);
+                    doorSys.AddLoadedCargoItem(isParcel: false);
+                    vehicle?.PulseBoardingSpring(0.45f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
-                    StreetGameLoop.Instance?.hud?.ShowToast("STATION HELPER LOADED PASSENGER LUGGAGE INTO BUS BAY!");
+                    StreetGameLoop.Instance?.hud?.ShowToast("LOADER STOWED PASSENGER SUITCASES — FETCHING PARCELS...");
                 }
-                float f = (helperAnimT - 0.55f) / 0.45f;
-                Vector3 pos = Vector3.Lerp(bayLocal - new Vector3(0.85f, 0f, 0f), helperHomeLocal, f);
-                luggageHelper.localPosition = pos;
-                Vector3 backDir = (helperHomeLocal - bayLocal);
-                backDir.y = 0f;
-                if (backDir.sqrMagnitude > 0.01f) luggageHelper.localRotation = Quaternion.LookRotation(backDir.normalized, Vector3.up);
+                float f = (helperAnimT - 0.28f) / 0.16f;
+                MoveHelper(bayStopLocal, parcelPickLocal, f, carrying: false);
             }
+            else if (helperAnimT < 0.72f)
+            {
+                float f = (helperAnimT - 0.44f) / 0.28f;
+                MoveHelper(parcelPickLocal, bayStopLocal, f, carrying: true);
+                if (parcelProp != null)
+                {
+                    parcelProp.gameObject.SetActive(true);
+                    parcelProp.localPosition = luggageHelper.localPosition + luggageHelper.localRotation * new Vector3(0f, 0.88f, 0.50f);
+                }
+            }
+            else if (helperAnimT < 0.86f)
+            {
+                if (!parcelLoaded)
+                {
+                    parcelLoaded = true;
+                    if (parcelProp != null) parcelProp.gameObject.SetActive(false);
+                    doorSys.AddLoadedCargoItem(isParcel: true);
+                    doorSys.AddLoadedCargoItem(isParcel: true);
+                    vehicle?.PulseBoardingSpring(0.50f);
+                    KenyaStreetAudio.Instance?.PlayUiClick();
+                    StreetGameLoop.Instance?.hud?.ShowToast("LOADER STOWED COURIER PARCELS INTO LUGGAGE BAY!");
+                }
+                float f = (helperAnimT - 0.72f) / 0.14f;
+                Vector3 signalSpot = Vector3.Lerp(bayStopLocal, helperHomeLocal, 0.65f);
+                MoveHelper(bayStopLocal, signalSpot, f, carrying: false);
+            }
+            else
+            {
+                // LOADER DONE: Steps clear beside the bay, faces bus driver/front mirror, and RAISES RIGHT HAND HIGH!
+                Vector3 signalSpot = Vector3.Lerp(bayStopLocal, helperHomeLocal, 0.65f);
+                luggageHelper.localPosition = signalSpot;
+                if (vehicle != null)
+                {
+                    Vector3 driverFrontWorld = vehicle.transform.position + vehicle.transform.forward * 5.2f;
+                    Vector3 driverLocal = transform.InverseTransformPoint(driverFrontWorld);
+                    Vector3 lookDir = driverLocal - signalSpot;
+                    lookDir.y = 0f;
+                    if (lookDir.sqrMagnitude > 0.01f)
+                        luggageHelper.localRotation = Quaternion.Slerp(luggageHelper.localRotation, Quaternion.LookRotation(lookDir.normalized, Vector3.up), Time.deltaTime * 8f);
+                }
+                helperPedAi?.SetLoaderState(active: true, walking: false, carrying: false, raiseHandAllClear: true);
+                LoaderRaisedHand = true;
+                if (!handRaiseAnnounced)
+                {
+                    handRaiseAnnounced = true;
+                    KenyaStreetAudio.Instance?.PlayPickupBlip();
+                    StreetGameLoop.Instance?.hud?.ShowToast("LOADER RAISED HAND — ALL BAGS & PARCELS LOADED! CLOSE DOOR [O]!");
+                }
+            }
+        }
+
+        private void MoveHelper(Vector3 fromLocal, Vector3 toLocal, float frac, bool carrying)
+        {
+            Vector3 pos = Vector3.Lerp(fromLocal, toLocal, Mathf.Clamp01(frac));
+            luggageHelper.localPosition = pos;
+            Vector3 dir = toLocal - fromLocal;
+            dir.y = 0f;
+            if (dir.sqrMagnitude > 0.005f)
+                luggageHelper.localRotation = Quaternion.Slerp(luggageHelper.localRotation, Quaternion.LookRotation(dir.normalized, Vector3.up), Time.deltaTime * 10f);
+            helperPedAi?.SetLoaderState(active: true, walking: true, carrying: carrying, raiseHandAllClear: false);
         }
 
         public void CompleteBoarding()

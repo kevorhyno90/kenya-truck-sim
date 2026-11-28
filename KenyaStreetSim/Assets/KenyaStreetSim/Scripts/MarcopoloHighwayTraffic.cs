@@ -21,6 +21,33 @@ namespace KenyaStreetSim
             public float speedMs; // positive = +Z (same direction), negative = -Z (oncoming)
             public float minZ;
             public float maxZ;
+            [System.NonSerialized] public float hornPullOffset;
+            [System.NonSerialized] public float hornTimer;
+        }
+
+        public static MarcopoloHighwayTraffic Instance { get; private set; }
+
+        private void Awake() => Instance = this;
+        private void OnDestroy() { if (Instance == this) Instance = null; }
+
+        public static int NotifyPlayerHorn(Vector3 hornPos, Vector3 hornFwd)
+        {
+            if (Instance == null || Instance.vehicles == null) return 0;
+            int reacted = 0;
+            for (int i = 0; i < Instance.vehicles.Count; i++)
+            {
+                var v = Instance.vehicles[i];
+                if (v == null || v.root == null) continue;
+                Vector3 toCar = v.root.position - hornPos;
+                toCar.y = 0f;
+                float fwd = Vector3.Dot(toCar, hornFwd);
+                if (fwd > -4f && fwd < 75f && Mathf.Abs(toCar.x) < 7.5f)
+                {
+                    v.hornTimer = 5.5f;
+                    reacted++;
+                }
+            }
+            return reacted;
         }
 
         public Transform playerBus;
@@ -42,7 +69,10 @@ namespace KenyaStreetSim
                 if (v == null || v.root == null) continue;
 
                 Vector3 pos = v.root.position;
-                pos.x = v.laneX;
+                if (v.hornTimer > 0f) v.hornTimer -= dt;
+                float targetPull = v.hornTimer > 0f ? (v.speedMs > 0f ? -2.4f : 2.2f) : 0f;
+                v.hornPullOffset = Mathf.MoveTowards(v.hornPullOffset, targetPull, dt * 2.8f);
+                pos.x = v.laneX + v.hornPullOffset;
                 float effectiveSpeed = v.speedMs;
 
                 // Smart braking: never rear-end the player bus or another vehicle in the same lane!

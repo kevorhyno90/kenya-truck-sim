@@ -328,9 +328,9 @@ namespace KenyaStreetSim
             instanceCrystalGlassMat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             instanceCrystalGlassMat.SetOverrideTag("RenderType", "Transparent");
             instanceCrystalGlassMat.renderQueue = (int)RenderQueue.Transparent;
-            instanceCrystalGlassMat.SetColor("_BaseColor", new Color(0.14f, 0.22f, 0.28f, 0.22f));
+            instanceCrystalGlassMat.SetColor("_BaseColor", new Color(0.14f, 0.22f, 0.28f, 0.16f));
             instanceCrystalGlassMat.SetFloat("_Smoothness", 0.94f);
-            instanceCrystalGlassMat.SetFloat("_Metallic", 0.14f);
+            instanceCrystalGlassMat.SetFloat("_Metallic", 0.10f);
 
             // Iterate EVERY material slot on EVERY renderer (NEVER clobber slot 0 on multi-material meshes!)
             vehicleWindowSlots.Clear();
@@ -341,6 +341,8 @@ namespace KenyaStreetSim
                 if (on.Contains("mirror") || on.Contains("head") || on.Contains("fog") ||
                     on.Contains("tail") || on.Contains("brake") || on.Contains("light") ||
                     on.Contains("led") || on.Contains("wheel") || on.Contains("dash")) continue;
+
+                bool isMarcopoloRealGlassObj = (r.gameObject.name == "Object_26" || r.gameObject.name == "Object_69");
 
                 var mats = r.sharedMaterials;
                 if (mats == null || mats.Length == 0) continue;
@@ -361,16 +363,18 @@ namespace KenyaStreetSim
                     string mn = m.name.ToLowerInvariant();
                     if (mn.Contains("scaniacrystal") || mn.Contains("crystalwindshield")) continue;
 
-                    bool isWindowGlass = mn.Contains("gl_glass") || mn.Contains("glass_panoramic") ||
+                    bool isWindowGlass = isMarcopoloRealGlassObj ||
+                                         mn.Contains("gl_glass") || mn.Contains("glass_panoramic") ||
                                          mn.Contains("glass_black") || mn.Contains("eut2.glass") ||
                                          mn.Contains("vidro") || mn.Contains("tintedglass") ||
+                                         mn.Contains("alcoal3d.png.011_19") || mn.Contains("alcoal3d.png.011_30") ||
                                          (mn.Contains("glass") && !mn.Contains("cover") && !mn.Contains("fog") && !mn.Contains("light"));
                     if (!isWindowGlass) continue;
 
                     // Preserve already-clear URP transparent glass
                     if (m.shader.name == lit.name && m.HasProperty("_BaseColor") &&
                         m.HasProperty("_Surface") && m.GetFloat("_Surface") > 0.5f &&
-                        m.GetColor("_BaseColor").a < 0.30f)
+                        m.GetColor("_BaseColor").a < 0.25f)
                     {
                         continue;
                     }
@@ -465,13 +469,22 @@ namespace KenyaStreetSim
             var bc = GetComponent<BoxCollider>();
             float hullFrontZ = bc != null ? (bc.center.z + bc.size.z * 0.5f) : (vehicle.isCoach ? 6.85f : 2.65f);
 
-            // LOCK DRIVER EXACTLY INTO THE REAL DRIVER SEAT behind the bus's actual 3D steering wheel!
-            Transform sw = vehicle.steeringWheelVisual;
+            // LOCK DRIVER EXACTLY INTO THE REAL DRIVER SEAT behind the bus's actual exterior-visible 3D steering wheel!
+            // Ignore the hidden Cockpit-Only ETS2 overlay steering wheel (which sits high on the upper brow for 1st-person view).
+            Transform sw = null;
+            if (vehicle.steeringWheelVisual != null && !vehicle.steeringWheelVisual.name.Contains("SteeringWheelPivot"))
+            {
+                sw = vehicle.steeringWheelVisual;
+            }
             if (sw == null)
             {
                 foreach (var t in GetComponentsInChildren<Transform>(true))
                 {
-                    if (t.name.Contains("SteeringWheel") || t.name.Contains("SteeringPivot"))
+                    if (t == null) continue;
+                    // Skip the cockpit-only overlay rig
+                    if (IsInsideCockpitOnlyRig(t)) continue;
+                    string tn = t.name;
+                    if (tn == "Steering_Wheel" || tn == "ScaniaSteeringPivot" || tn.Contains("SteeringWheel_lp") || tn == "CoachSteerRim" || tn.Contains("SteeringWheel"))
                     {
                         sw = t;
                         break;
@@ -480,34 +493,65 @@ namespace KenyaStreetSim
             }
 
             Vector3 driverPos;
-            if (sw != null)
+            bool isMarcopoloDD = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isManCoach = name.IndexOf("MAN", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (isMarcopoloDD)
             {
-                // Measure exact steering wheel rim center in bus local space -> seat hips sit ~0.48m behind wheel & ~0.58m below rim center!
+                // Marcopolo Paradiso 1800 DD has a lower-deck cockpit! Seat Captain squarely behind the real lower-deck wheel!
+                Vector3 swLocal = sw != null ? transform.InverseTransformPoint(sw.position) : new Vector3(-0.68f, 1.18f, 6.22f);
+                driverPos = new Vector3(
+                    Mathf.Clamp(swLocal.x, -0.82f, 0.82f),
+                    Mathf.Clamp(swLocal.y - 0.44f, 0.68f, 1.05f),
+                    Mathf.Clamp(swLocal.z - 0.46f, 5.20f, hullFrontZ - 0.95f));
+            }
+            else if (sw != null)
+            {
+                // Measure exact exterior steering wheel rim center in bus local space -> seat hips cleanly behind & below rim!
                 Vector3 swLocal = transform.InverseTransformPoint(sw.position);
                 driverPos = new Vector3(
                     Mathf.Clamp(swLocal.x, -0.92f, 0.92f),
-                    Mathf.Clamp(swLocal.y - 0.56f, 0.90f, 2.15f),
-                    Mathf.Min(swLocal.z - 0.44f, hullFrontZ - 1.15f));
+                    Mathf.Clamp(swLocal.y - 0.48f, 1.05f, 2.05f),
+                    Mathf.Min(swLocal.z - 0.46f, hullFrontZ - 1.05f));
             }
-            else if (vehicle.cockpitCameraAnchor != null)
+            else if (isManCoach)
             {
-                Vector3 camLocal = transform.InverseTransformPoint(vehicle.cockpitCameraAnchor.position);
-                driverPos = new Vector3(
-                    Mathf.Clamp(camLocal.x, -0.88f, 0.88f),
-                    Mathf.Max(0.95f, camLocal.y - 0.72f),
-                    Mathf.Min(camLocal.z - 0.24f, hullFrontZ - 1.35f));
+                driverPos = new Vector3(0.62f, 1.54f, hullFrontZ - 1.38f);
             }
             else
             {
-                driverPos = new Vector3(0.68f, 1.48f, hullFrontZ - 1.55f);
+                driverPos = new Vector3(0.66f, 1.56f, hullFrontZ - 1.42f);
             }
 
             driverModelObj = Instantiate(cachedDriverPrefab, cabinRoot);
             driverModelObj.name = "RealKenyanBusDriver";
             driverModelObj.transform.localPosition = driverPos;
             driverModelObj.transform.localRotation = Quaternion.identity;
-            driverModelObj.transform.localScale = Vector3.one * 0.94f;
+            driverModelObj.transform.localScale = Vector3.one * 0.96f;
             DisableShadowsAndColliders(driverModelObj);
+
+            // Soft natural cab face fill light right in front of the Captain so his authentic dark Kenyan skin
+            // and crisp white captain uniform stay clearly visible behind the front windshield day & night!
+            var faceLightGo = new GameObject("DriverCabFaceLight");
+            faceLightGo.transform.SetParent(driverModelObj.transform, false);
+            faceLightGo.transform.localPosition = new Vector3(0f, 0.88f, 0.68f);
+            var fl = faceLightGo.AddComponent<Light>();
+            fl.type = LightType.Point;
+            fl.color = new Color(1.0f, 0.95f, 0.88f);
+            fl.intensity = 0.60f;
+            fl.range = 2.4f;
+            fl.shadows = LightShadows.None;
+        }
+
+        private static bool IsInsideCockpitOnlyRig(Transform t)
+        {
+            var cur = t;
+            while (cur != null)
+            {
+                if (cur.name == "Ets2PanoramicCockpitRig" || cur.name == "ModCockpitDashboardRig") return true;
+                cur = cur.parent;
+            }
+            return false;
         }
 
         private void SpawnRealMakangaConductor()
@@ -649,8 +693,8 @@ namespace KenyaStreetSim
         {
             if (cachedPaxPrefabs == null || cachedPaxPrefabs.Length == 0 || cachedPaxPrefabs[0] == null)
             {
-                var list = new List<GameObject>(6);
-                for (int i = 0; i < 6; i++)
+                var list = new List<GameObject>(8);
+                for (int i = 0; i < 8; i++)
                 {
                     var p = Resources.Load<GameObject>($"RealHumans/Kenya_Pax_Seated_{i}");
                     if (p != null) list.Add(p);

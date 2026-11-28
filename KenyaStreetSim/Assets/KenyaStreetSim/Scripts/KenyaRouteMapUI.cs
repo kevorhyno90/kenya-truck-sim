@@ -872,9 +872,9 @@ namespace KenyaStreetSim
         private static bool WasMapKeyPressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame;
+            return Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.M);
+            return Input.GetKeyDown(KeyCode.Tab);
 #endif
         }
 

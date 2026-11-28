@@ -100,9 +100,9 @@ namespace KenyaStreetSim
                 transform.rotation = Quaternion.Slerp(transform.rotation, wantRot, Time.deltaTime * 4f);
             }
 
-            // Articulated leg stride & gentle neck motion
+            // Articulated leg stride & gentle neck motion (plus organic walking bob/sway for sculpted Blender animals!)
             float stridePhase = walking ? Time.time * 5.2f + phaseOffset * 3f : 0f;
-            if (legs != null)
+            if (legs != null && legs.Length > 0)
             {
                 for (int i = 0; i < legs.Length; i++)
                 {
@@ -110,6 +110,14 @@ namespace KenyaStreetSim
                     float swing = walking ? Mathf.Sin(stridePhase + (i % 2 == 0 ? 0f : Mathf.PI)) * 18f : 0f;
                     legs[i].localRotation = Quaternion.Euler(swing, 0f, 0f);
                 }
+            }
+            else if (transform.childCount > 0)
+            {
+                var meshChild = transform.GetChild(0);
+                float bob = walking ? Mathf.Abs(Mathf.Sin(stridePhase)) * 0.06f : 0f;
+                float sway = walking ? Mathf.Sin(stridePhase) * 2.4f : 0f;
+                meshChild.localPosition = new Vector3(0f, bob, 0f);
+                meshChild.localRotation = Quaternion.Euler(0f, 180f, sway);
             }
             if (neckPivot != null)
             {

@@ -57,9 +57,58 @@ namespace KenyaStreetSim
         private float currentDist;
         private float currentSpeed;
         private float sirenPullOverOffset;
+        private float hornGiveWayTimer;
+        private float hornPullOverOffset;
+        private float hornBoostTimer;
+        private static float lastHornGiveWayToastTime = -10f;
         private float halfWheelbase;
         private float vehicleHalfWidth = 1.25f;
         private int trafficUid;
+
+        /// <summary>
+        /// Real Kenyan highway horn response: blasting the coach air horn makes nearby vehicles ahead
+        /// (especially stopped, yielding, or slower vehicles blocking your lane) smoothly pull onto the
+        /// left shoulder to give way OR accelerate cleanly forward out of your path!
+        /// </summary>
+        public static int NotifyPlayerHorn(Vector3 hornPos, Vector3 hornForward)
+        {
+            hornForward.y = 0f;
+            if (hornForward.sqrMagnitude < 0.01f) hornForward = Vector3.forward;
+            hornForward.Normalize();
+            Vector3 hornRight = Vector3.Cross(Vector3.up, hornForward).normalized;
+
+            int reacted = 0;
+            for (int i = 0; i < ActiveTraffic.Count; i++)
+            {
+                var car = ActiveTraffic[i];
+                if (car == null || !car.gameObject.activeInHierarchy) continue;
+
+                Vector3 toCar = car.transform.position - hornPos;
+                toCar.y = 0f;
+                float fwd = Vector3.Dot(toCar, hornForward);
+                float lat = Mathf.Abs(Vector3.Dot(toCar, hornRight));
+                if (fwd < -6f || fwd > 72f || lat > 8.5f) continue;
+
+                bool sameDirection = Vector3.Dot(car.transform.forward, hornForward) > 0.15f;
+                bool stoppedOrSlow = car.currentSpeed < car.cruiseSpeed * 0.72f;
+                if (sameDirection || stoppedOrSlow || fwd < 38f)
+                {
+                    car.hornGiveWayTimer = 6.0f;
+                    // If the vehicle is stopped/crawling on the road, gently urge it forward too!
+                    if (stoppedOrSlow) car.hornBoostTimer = 4.2f;
+                    reacted++;
+                }
+            }
+
+            if (reacted > 0 && Time.time - lastHornGiveWayToastTime > 4.5f)
+            {
+                lastHornGiveWayToastTime = Time.time;
+                StreetGameLoop.Instance?.hud?.ShowToast(reacted == 1
+                    ? "VEHICLE AHEAD PULLING ASIDE TO GIVE WAY!"
+                    : $"{reacted} VEHICLES AHEAD GIVING WAY FOR COACH!");
+            }
+            return reacted;
+        }
 
         // Cached renderers & collider for distance LOD (saves ~3,800 renderers when distant!)
         private Renderer[] cachedRenderers;
@@ -614,13 +663,24 @@ namespace KenyaStreetSim
                 targetSpeed = 0f;
             }
 
-            // 4. Player Road Respect & Police Siren Yield (never pushes or rams the player!)
+            // 4. Player Road Respect, Horn Give-Way & Police Siren Yield (never pushes or rams the player!)
             bool yieldingToPlayer = CheckPlayerRespect(out float playerSpeedCap, out float desiredSirenPullOver, out bool hardHalt);
             if (yieldingToPlayer)
             {
                 targetSpeed = Mathf.Min(targetSpeed, playerSpeedCap);
             }
             sirenPullOverOffset = Mathf.MoveTowards(sirenPullOverOffset, desiredSirenPullOver, dt * 2.2f);
+
+            // Real Horn Give-Way: when player blasts the bus air horn, pull gently onto the left shoulder (Kenyan LHT)
+            // and nudge forward cleanly if previously stopped/crawling on the road (except red lights)!
+            if (hornGiveWayTimer > 0f) hornGiveWayTimer -= dt;
+            if (hornBoostTimer > 0f) hornBoostTimer -= dt;
+            float desiredHornPull = hornGiveWayTimer > 0f ? 2.65f : 0f;
+            hornPullOverOffset = Mathf.MoveTowards(hornPullOverOffset, desiredHornPull, dt * 2.9f);
+            if (hornBoostTimer > 0f && !hardHalt && targetSpeed < cruiseSpeed * 0.85f && !(highwayIndex == 0 && ShouldStopForNairobiLight()))
+            {
+                targetSpeed = Mathf.Max(targetSpeed, cruiseSpeed * 0.90f);
+            }
 
             // 5. ZERO-OVERLAP Curved-Path AI Following (works on highways, sharp bends AND inside roundabouts!)
             if (CheckAiTrafficAhead(out float aiSpeedCap, out bool aiHardStop))
@@ -641,9 +701,10 @@ namespace KenyaStreetSim
             }
 
             EvaluateWheelbasePose(nextDist, out Vector3 pos, out Quaternion rot);
-            if (Mathf.Abs(sirenPullOverOffset) > 0.02f)
+            float totalPullOffset = Mathf.Max(sirenPullOverOffset, hornPullOverOffset);
+            if (Mathf.Abs(totalPullOffset) > 0.02f)
             {
-                pos -= (rot * Vector3.right) * sirenPullOverOffset;
+                pos -= (rot * Vector3.right) * totalPullOffset;
                 pos.y = KenyaNetworkData.GetElevationAt(pos.x, pos.z);
             }
 

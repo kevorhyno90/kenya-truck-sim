@@ -26,13 +26,13 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _MainTex:
-        m_Texture: {fileID: 2800000, guid: ef356369a47be594f92f6205763e350d, type: 3}
+        m_Texture: {fileID: 2800000, guid: ba5da14a2fb8fb14c969c23b453d3636, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _AtmosphereThickness: 0.72
-    - _Exposure: 0.2
+    - _Exposure: 0.9
     - _ImageType: 0
     - _Layout: 0
     - _Mapping: 1

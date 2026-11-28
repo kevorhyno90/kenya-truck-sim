@@ -278,20 +278,25 @@ namespace KenyaStreetSim.Editor
             CreateSignTMP("FlyTxtB", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f,  (deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.Euler(0f, 180f, 0f));
 
             // Live animated cruising traffic vehicles driving ACROSS the elevated flyover deck overhead!
+            // Wrap each prefab inside a clean parent GameObject so glTFast's internal prefab root rotation is preserved (ZERO backwards cars!).
             if (trafficCarPrefabs != null && trafficCarPrefabs.Count > 0)
             {
                 for (int vi = 0; vi < 4; vi++)
                 {
                     var prefab = trafficCarPrefabs[vi % trafficCarPrefabs.Count];
                     if (prefab == null) continue;
-                    var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
-                    car.name = $"FlyoverCar_{vi}";
-                    car.transform.SetParent(fly, false);
+                    var holder = new GameObject($"FlyoverCar_{vi}");
+                    holder.transform.SetParent(fly, false);
                     bool rightBound = (vi % 2 == 0);
-                    car.transform.localPosition = new Vector3(0f, deckY + 0.62f, rightBound ? -3.4f : 3.4f);
+                    holder.transform.localPosition = new Vector3(0f, deckY + 0.62f, rightBound ? -3.4f : 3.4f);
+
+                    var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                    car.transform.SetParent(holder.transform, false);
+                    car.transform.localPosition = Vector3.zero;
                     // Remove colliders so overhead cars are ultra-lightweight visuals
                     foreach (var col in car.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
-                    var mover = car.AddComponent<KenyaFlyoverTraffic>();
+
+                    var mover = holder.AddComponent<KenyaFlyoverTraffic>();
                     mover.halfSpan = deckLen * 0.46f;
                     mover.laneZOffset = rightBound ? -3.4f : 3.4f;
                     mover.speedMs = rightBound ? (16f + vi * 2.2f) : -(17f + vi * 1.8f);
@@ -318,12 +323,12 @@ namespace KenyaStreetSim.Editor
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
 
-            // Spawn 3 real 3D animated Kenyan pedestrians walking safely ACROSS the elevated metallic footbridge deck (Y = +6.24m)!
+            // Spawn 5 real 3D animated Kenyan pedestrians walking safely ACROSS the elevated metallic footbridge deck (Y = +6.24m)!
             if (peoplePrefabs != null && peoplePrefabs.Count > 0)
             {
-                for (int p = 0; p < 3; p++)
+                for (int p = 0; p < 5; p++)
                 {
-                    float startX = -10.5f + p * 8.5f;
+                    float startX = -10.4f + p * 5.2f;
                     float zOff = (p % 2 == 0) ? -0.52f : 0.52f;
                     Vector3 worldA = holder.TransformPoint(new Vector3(-11.2f, 6.26f, zOff));
                     Vector3 worldB = holder.TransformPoint(new Vector3( 11.2f, 6.26f, zOff));

@@ -15,12 +15,12 @@ namespace KenyaStreetSim
         public static KenyaWorldPerformanceManager Instance { get; private set; }
 
         [Header("Streaming Distances (Meters)")]
-        public float townEnableDist = 560f;
-        public float townDisableDist = 650f;
-        public float propEnableDist = 420f;
-        public float propDisableDist = 500f;
-        public float lightEnableDist = 175f;
-        public float cameraFarClip = 860f;
+        public float townEnableDist = 640f;
+        public float townDisableDist = 740f;
+        public float propEnableDist = 480f;
+        public float propDisableDist = 560f;
+        public float lightEnableDist = 195f;
+        public float cameraFarClip = 1180f;
 
         private struct SpatialChunk
         {
@@ -91,11 +91,11 @@ namespace KenyaStreetSim
                 cam.farClipPlane = Mathf.Min(cam.farClipPlane, cameraFarClip);
             }
 
-            // Smooth atmospheric Kenyan horizon haze that masks the far clip cleanly
+            // Crisp long-range Kenyan daylight visibility — zero close-range haze, smooth horizon blend only beyond 520m!
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = Mathf.Max(260f, cameraFarClip * 0.42f);
-            RenderSettings.fogEndDistance = cameraFarClip * 0.96f;
+            RenderSettings.fogStartDistance = Mathf.Max(520f, cameraFarClip * 0.50f);
+            RenderSettings.fogEndDistance = cameraFarClip * 0.98f;
         }
 
         private void BuildSpatialIndex()

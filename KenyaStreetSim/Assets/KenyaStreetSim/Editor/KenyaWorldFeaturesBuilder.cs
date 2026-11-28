@@ -532,6 +532,8 @@ namespace KenyaStreetSim.Editor
                 inst.name = "BlenderZebraMesh";
                 inst.transform.SetParent(t, false);
                 inst.transform.localPosition = Vector3.zero;
+                // GLB head/muzzle faces -Z natively -> rotate 180° around Y so Zebra ALWAYS walks forward (+Z)!
+                inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
                 var aiB = go.AddComponent<KenyaWildlifeAI>();
                 aiB.startPoint = a; aiB.endPoint = b; aiB.isGrazerOnly = isGrazer; aiB.phaseOffset = phase; aiB.walkSpeed = 1.85f;
                 return;
@@ -571,6 +573,8 @@ namespace KenyaStreetSim.Editor
                 inst.name = "BlenderGiraffeMesh";
                 inst.transform.SetParent(t, false);
                 inst.transform.localPosition = Vector3.zero;
+                // GLB neck/head faces -Z natively -> rotate 180° around Y so Giraffe ALWAYS walks forward (+Z)!
+                inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
                 var aiG = go.AddComponent<KenyaWildlifeAI>();
                 aiG.startPoint = a; aiG.endPoint = b; aiG.isGrazerOnly = isGrazer; aiG.phaseOffset = phase; aiG.walkSpeed = 1.4f;
                 return;
@@ -640,6 +644,8 @@ namespace KenyaStreetSim.Editor
                 inst.name = "BlenderElephantMesh";
                 inst.transform.SetParent(t, false);
                 inst.transform.localPosition = Vector3.zero;
+                // GLB trunk/tusks face -Z natively -> rotate 180° around Y so Elephant ALWAYS walks forward (+Z)!
+                inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
                 var aiE = go.AddComponent<KenyaWildlifeAI>();
                 aiE.startPoint = a; aiE.endPoint = b; aiE.isGrazerOnly = isGrazer; aiE.phaseOffset = phase; aiE.walkSpeed = 1.35f;
                 return;

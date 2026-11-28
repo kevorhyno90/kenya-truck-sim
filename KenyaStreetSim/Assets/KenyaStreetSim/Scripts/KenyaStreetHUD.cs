@@ -56,7 +56,11 @@ namespace KenyaStreetSim
         private TextMeshProUGUI boardingLabelText;
         private TextMeshProUGUI toastText;
         // Live Dynamic Side Rail Labels & Manual 8-Speed Gear Strip!
+        private TextMeshProUGUI engineBtnLabel;
+        private Image engineBtnBg;
         private TextMeshProUGUI doorBtnLabel;
+        private TextMeshProUGUI luggageBtnLabel;
+        private Image luggageBtnBg;
         private TextMeshProUGUI lightBtnLabel;
         private TextMeshProUGUI transBtnLabel;
         private GameObject manualGearStripPanel;
@@ -227,10 +231,23 @@ namespace KenyaStreetSim
                     string beamTag = veh.HeadlightModeLabel;
                     lightsTodStatusText.text = $"{clockStr} • {veh.TransmissionLabel} • {beamTag} • {weather}";
                 }
+                if (engineBtnLabel != null)
+                {
+                    engineBtnLabel.text = veh.IsCranking ? "CRANKING..." : (veh.EngineRunning ? "ENGINE: ON" : "ENGINE: OFF");
+                }
+                if (engineBtnBg != null)
+                {
+                    engineBtnBg.color = veh.IsCranking ? Palette.Hex("#B8760C")
+                                      : (veh.EngineRunning ? Palette.Hex("#0F7A42") : Palette.Hex("#9E1C1C"));
+                }
                 if (doorBtnLabel != null)
                 {
                     var dSys = veh.GetComponent<KenyaVehicleDoorAndWipers>();
                     doorBtnLabel.text = (dSys != null && dSys.DoorOpen) ? "CLOSE [O]" : "DOOR [O]";
+                    if (luggageBtnLabel != null)
+                        luggageBtnLabel.text = (dSys != null && dSys.LuggageBayOpen) ? "BAY: OPEN" : "LUGGAGE [Y]";
+                    if (luggageBtnBg != null)
+                        luggageBtnBg.color = (dSys != null && dSys.LuggageBayOpen) ? Palette.Hex("#B8760C") : Palette.Hex("#1E4C6A");
                 }
                 if (lightBtnLabel != null)
                 {
@@ -333,13 +350,13 @@ namespace KenyaStreetSim
                     if (boardingLabelText != null)
                     {
                         if (activeStage.ReadyForDoorClose)
-                            boardingLabelText.text = $"BOARDING & LUGGAGE DONE! PRESS DOOR [O] TO CLOSE & DEPART";
+                            boardingLabelText.text = $"LOADER HAND RAISED — BAGS, PARCELS & PAX READY! CLOSE DOOR [O]";
                         else if (activeStage.WaitingForDoorOpen)
                             boardingLabelText.text = $"STOPPED AT {activeStage.stageName.ToUpperInvariant()} — PRESS DOOR [O] TO OPEN!";
                         else if (veh.SpeedKmh > 10f)
                             boardingLabelText.text = $"STOP IN BAY AT {activeStage.stageName.ToUpperInvariant()}";
                         else
-                            boardingLabelText.text = $"ALIGHTING / BOARDING & LOADING LUGGAGE — {Mathf.RoundToInt(activeStage.BoardingProgress * 100f)}%";
+                            boardingLabelText.text = $"PASSENGERS BOARDING & LOADING BAGS/PARCELS — {Mathf.RoundToInt(activeStage.BoardingProgress * 100f)}%";
                     }
                 }
             }
@@ -915,27 +932,38 @@ namespace KenyaStreetSim
             gearValueText = CreateText("GearVal", gearPill, "N", 38f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             StretchRect(gearValueText.rectTransform, 0f, 0f, 0f, 0f);
 
-            // REAL BUS PEDALS DECK (Hold BRAKE to stop smoothly to 0 km/h, hold FUEL to drive forward, tap P-BRK to park!)
-            var pedalDeck = CreateBorderedCornerPanel("RealBusPedalsDeck", gr, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-348f, 26f), new Vector2(236f, 152f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 2f);
-            BuildHoldPedal(pedalDeck, "BrakePedalBtn", "BRAKE\n[S / SPC]", new Vector2(-58f, 14f), new Vector2(96f, 96f),
+            // REAL BUS PEDALS DECK (Hold BRAKE to stop smoothly to 0 km/h, hold FUEL to drive forward, [N]/[M] Gears + P-BRK!)
+            var pedalDeck = CreateBorderedCornerPanel("RealBusPedalsDeck", gr, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-372f, 26f), new Vector2(232f, 168f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 2f);
+            var gearDnBtn = CreateButton("SeqGearDownBtn", pedalDeck, "GEAR - [N]", new Vector2(-56f, 64f), new Vector2(102f, 26f),
+                Palette.Hex("#25364C"), Palette.UiTextPrimary, () => StreetGameLoop.Instance?.ActiveVehicle?.ShiftGearDown());
+            var gearDnTmp = gearDnBtn.GetComponentInChildren<TextMeshProUGUI>();
+            if (gearDnTmp != null) { gearDnTmp.fontSize = 12f; gearDnTmp.textWrappingMode = TextWrappingModes.NoWrap; }
+            var gearUpBtn = CreateButton("SeqGearUpBtn", pedalDeck, "GEAR + [M]", new Vector2(56f, 64f), new Vector2(102f, 26f),
+                Palette.Hex("#8A4E0B"), Palette.UiTextPrimary, () => StreetGameLoop.Instance?.ActiveVehicle?.ShiftGearUp());
+            var gearUpTmp = gearUpBtn.GetComponentInChildren<TextMeshProUGUI>();
+            if (gearUpTmp != null) { gearUpTmp.fontSize = 12f; gearUpTmp.textWrappingMode = TextWrappingModes.NoWrap; }
+
+            BuildHoldPedal(pedalDeck, "BrakePedalBtn", "BRAKE\n[S / SPC]", new Vector2(-56f, 2f), new Vector2(96f, 84f),
                 Palette.Hex("#3A1A1A"), Palette.Hex("#FF4433"),
                 out brakePedalBg, out brakePedalFill,
                 held => StreetGameLoop.Instance?.ActiveVehicle?.SetExternalBrakePedal(held ? 1f : 0f));
-            BuildHoldPedal(pedalDeck, "FuelPedalBtn", "FUEL\n[W / UP]", new Vector2(58f, 14f), new Vector2(96f, 96f),
+            BuildHoldPedal(pedalDeck, "FuelPedalBtn", "FUEL\n[W / UP]", new Vector2(56f, 2f), new Vector2(96f, 84f),
                 Palette.Hex("#173626"), Palette.Hex("#24E07A"),
                 out fuelPedalBg, out fuelPedalFill,
                 held => StreetGameLoop.Instance?.ActiveVehicle?.SetExternalFuelPedal(held ? 1f : 0f));
-            var pBrkBtn = CreateButton("ParkingBrakeBtn", pedalDeck, "P-BRK", new Vector2(0f, -52f), new Vector2(212f, 28f),
+            var pBrkBtn = CreateButton("ParkingBrakeBtn", pedalDeck, "P-BRK", new Vector2(0f, -58f), new Vector2(208f, 26f),
                 Palette.Hex("#202A38"), Palette.UiTextPrimary, () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleParkingBrake());
             parkingBrakeBg = pBrkBtn.GetComponent<Image>();
             parkingBrakeLabel = pBrkBtn.GetComponentInChildren<TextMeshProUGUI>();
             if (parkingBrakeLabel != null) parkingBrakeLabel.fontSize = 13f;
 
-            // LEFT-SIDE VERTICAL BUSSID CONTROL RAIL (Door, 3-Stage Dim/Full Light, Pass Light Flash, Wiper, Hazard, Turn Signals, Cabin!)
-            var leftRail = CreateBorderedCornerPanel("BussidLeftControlRail", gr, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(26f, 22f), new Vector2(154f, 434f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 1.5f);
+            // LEFT-SIDE VERTICAL BUSSID CONTROL RAIL (Engine ON/OFF, Door, Luggage Bay, 3-Stage Light, Pass Flash, Wiper, Hazard, Turn Signals, Cabin!)
+            var leftRail = CreateBorderedCornerPanel("BussidLeftControlRail", gr, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(26f, 12f), new Vector2(154f, 476f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 1.5f);
             (string lbl, Color col, UnityEngine.Events.UnityAction act)[] leftActions =
             {
+                ("ENGINE: ON",  Palette.Hex("#0F7A42"), () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleEngineIgnition()),
                 ("DOOR [O]",    Palette.Hex("#145C8A"), () => { var v = StreetGameLoop.Instance?.ActiveVehicle; var d = v != null ? v.GetComponent<KenyaVehicleDoorAndWipers>() : null; if (d != null) d.SetDoorOpen(!d.DoorOpen); }),
+                ("LUGGAGE [Y]", Palette.Hex("#1E4C6A"), () => { var v = StreetGameLoop.Instance?.ActiveVehicle; var d = v != null ? v.GetComponent<KenyaVehicleDoorAndWipers>() : null; if (d != null) d.SetLuggageBayOpen(!d.LuggageBayOpen); }),
                 ("LIGHT: OFF",  Palette.Hex("#1E3A5F"), () => StreetGameLoop.Instance?.ActiveVehicle?.CycleHeadlights()),
                 ("PASS [F]",    Palette.Hex("#8A640C"), () => StreetGameLoop.Instance?.ActiveVehicle?.TriggerPassFlash()),
                 ("WIPER [K]",   Palette.Hex("#1E2F42"), () => { var v = StreetGameLoop.Instance?.ActiveVehicle; var d = v != null ? v.GetComponent<KenyaVehicleDoorAndWipers>() : null; if (d != null) d.SetWipers(!d.WipersOn); }),
@@ -947,23 +975,25 @@ namespace KenyaStreetSim
             for (int li = 0; li < leftActions.Length; li++)
             {
                 var la = leftActions[li];
-                float cy = 186f - li * 53f;
-                var lb = CreateButton($"LeftRailBtn_{li}", leftRail, la.lbl, new Vector2(0f, cy), new Vector2(138f, 45f), la.col, Palette.UiTextPrimary, la.act);
+                float cy = 207f - li * 46f;
+                var lb = CreateButton($"LeftRailBtn_{li}", leftRail, la.lbl, new Vector2(0f, cy), new Vector2(138f, 40f), la.col, Palette.UiTextPrimary, la.act);
                 var ltmp = lb.GetComponentInChildren<TextMeshProUGUI>();
-                if (ltmp != null) { ltmp.fontSize = 13.5f; ltmp.textWrappingMode = TextWrappingModes.NoWrap; }
-                if (li == 0) doorBtnLabel = ltmp;
-                else if (li == 1) lightBtnLabel = ltmp;
+                if (ltmp != null) { ltmp.fontSize = 13f; ltmp.textWrappingMode = TextWrappingModes.NoWrap; }
+                if (li == 0) { engineBtnLabel = ltmp; engineBtnBg = lb.GetComponent<Image>(); }
+                else if (li == 1) doorBtnLabel = ltmp;
+                else if (li == 2) { luggageBtnLabel = ltmp; luggageBtnBg = lb.GetComponent<Image>(); }
+                else if (li == 3) lightBtnLabel = ltmp;
             }
 
-            // RIGHT-SIDE VERTICAL BUSSID CONTROL RAIL (Auto/Manual Gearbox Toggle, Telolet, Camera, Walk-Out, Map, Garage, Rain, Time!)
+            // RIGHT-SIDE VERTICAL BUSSID CONTROL RAIL (Auto/Manual Gearbox Toggle, Real Air Horn, Camera, Walk-Out, Map [TAB], Garage, Rain, Time!)
             var rightRail = CreateBorderedCornerPanel("BussidRightControlRail", gr, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-26f, 126f), new Vector2(154f, 434f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 1.5f);
             (string lbl, Color col, UnityEngine.Events.UnityAction act)[] rightActions =
             {
                 ("GEAR: AUTO",  Palette.Hex("#88281C"), () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleTransmissionMode()),
-                ("TELOLET [H]", Palette.Hex("#8A500B"), () => KenyaStreetAudio.Instance?.PlaySelectedHornOnce()),
+                ("HORN [H]",    Palette.Hex("#8A500B"), () => KenyaStreetAudio.Instance?.PlaySelectedHornOnce()),
                 ("CAMERA [C]",  Palette.Hex("#1E3A5F"), () => StreetGameLoop.Instance?.streetCamera?.CycleMode()),
                 ("WALK [P]",    Palette.Hex("#0F5A3E"), () => KenyaDriverWalkAround.Instance?.ToggleWalkAround()),
-                ("MAP [M]",     Palette.Hex("#0E4E64"), () => StreetGameLoop.Instance?.routeMap?.ToggleFullMap()),
+                ("MAP [TAB]",   Palette.Hex("#0E4E64"), () => StreetGameLoop.Instance?.routeMap?.ToggleFullMap()),
                 ("GARAGE [F4]", Palette.Hex("#0E5A8A"), () => KenyaBussidGarageUI.Instance?.OpenGarage(false)),
                 ("RAIN [F8]",   Palette.Hex("#233447"), () => { if (KenyaWeatherSystem.Instance != null) KenyaWeatherSystem.Instance.SetRaining(!KenyaWeatherSystem.Instance.IsRaining); }),
                 ("TIME [T]",    Palette.Hex("#233447"), () => KenyaTimeOfDay.Instance?.CyclePreset()),

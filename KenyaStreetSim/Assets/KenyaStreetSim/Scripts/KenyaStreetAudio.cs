@@ -64,6 +64,10 @@ namespace KenyaStreetSim
         private AudioClip volvoRetarderRealClip;
         private AudioClip scaniaAirBrakeStudioClip;
         private AudioClip scaniaDoorStudioClip;
+        private AudioClip volvoHornDualAirClip;
+        private AudioClip volvoHornExpressChimeClip;
+        private AudioClip volvoHornAlpine3ToneClip;
+        private AudioClip volvoHornBasuriRealClip;
 
         private float currentLoadVolumeFactor = 0.0f;
         private float currentLoadPitch = 0.88f;
@@ -76,6 +80,7 @@ namespace KenyaStreetSim
         private float turboBoost01 = 0.0f;
         private float prevTurboBoost01 = 0.0f;
         private float startupDuckTimer = 0.0f;
+        private float shutdownSpoolTimer = 0.0f;
         private float lastFlutterTime = -5f;
 
         private AudioClip ambientClip;
@@ -98,13 +103,13 @@ namespace KenyaStreetSim
         private AudioClip indicatorTickClip;
         private AudioClip[] teloletClips;
 
-        public int ActiveHornIndex { get; private set; } = 1; // 0 = Real Air Horn, 1..3 = BUSSID Telolet Basuri!
+        public int ActiveHornIndex { get; private set; } = 0; // 0 = Real Volvo Dual Air Horn, 1..3 = Real Pneumatic Coach Horns!
         public string ActiveHornLabel => ActiveHornIndex switch
         {
-            1 => "TELOLET BASURI V1 (CLASSIC)",
-            2 => "TELOLET EXPRESS V2 (KENYA)",
-            3 => "TELOLET HIGHWAY V3 (PARTY)",
-            _ => "REAL COACH AIR HORN"
+            1 => "EXPRESS 5-CHIME AIR HORN",
+            2 => "COACH ALPINE 3-TONE HORN",
+            3 => "KENYA FANFARE 3-TONE HORN",
+            _ => "VOLVO DUAL-TRUMPET AIR HORN"
         };
 
         private EngineProfile currentEngineProfile = EngineProfile.HeavyCoachDiesel;
@@ -348,10 +353,20 @@ namespace KenyaStreetSim
 
         public void PlayEngineStartup()
         {
+            shutdownSpoolTimer = 0f;
             if (sfxSource == null || volvoStartRealClip == null) return;
             startupDuckTimer = 2.6f;
             sfxSource.pitch = currentEngineProfile == EngineProfile.VolvoCoachTurbo ? 0.96f : 1.0f;
             sfxSource.PlayOneShot(volvoStartRealClip, 0.72f);
+        }
+
+        public void PlayEngineShutdown()
+        {
+            startupDuckTimer = 0f;
+            shutdownSpoolTimer = 1.15f;
+            turboBoost01 = 0f;
+            prevTurboBoost01 = 0f;
+            PlayUiClick();
         }
 
         public void UpdateEngine(float speedKmh, float throttleAbs, bool isRunning, float rpmNormalized = 0f, int retarderStage = 0, bool isBraking = false)
@@ -359,7 +374,24 @@ namespace KenyaStreetSim
             if (engineSource == null) return;
             float dt = Time.unscaledDeltaTime;
             if (startupDuckTimer > 0f) startupDuckTimer = Mathf.Max(0f, startupDuckTimer - dt);
+            if (shutdownSpoolTimer > 0f) shutdownSpoolTimer = Mathf.Max(0f, shutdownSpoolTimer - dt);
             float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.4f, 0.4f, startupDuckTimer) : 1f;
+
+            // When engine is switched OFF, organically spool diesel pitch & volume cleanly down to total silence!
+            if (!isRunning)
+            {
+                turboBoost01 = Mathf.MoveTowards(turboBoost01, 0f, 3.8f * dt);
+                prevTurboBoost01 = turboBoost01;
+                float spoolDown = shutdownSpoolTimer > 0f ? Mathf.Clamp01(shutdownSpoolTimer / 1.15f) : 0f;
+                currentEnginePitch = Mathf.Lerp(currentEnginePitch, Mathf.Lerp(0.42f, 0.85f, spoolDown), dt * 5f);
+                currentEngineVolumeFactor = Mathf.Lerp(currentEngineVolumeFactor, spoolDown * 0.24f, dt * 6f);
+                currentLoadVolumeFactor = Mathf.Lerp(currentLoadVolumeFactor, 0f, dt * 8f);
+                currentHighVolumeFactor = Mathf.Lerp(currentHighVolumeFactor, 0f, dt * 8f);
+                currentTurboVolumeFactor = Mathf.Lerp(currentTurboVolumeFactor, 0f, dt * 8f);
+                currentRetarderVolumeFactor = Mathf.Lerp(currentRetarderVolumeFactor, 0f, dt * 8f);
+                ApplyVolumes();
+                return;
+            }
 
             bool inCabin = StreetGameLoop.Instance != null
                         && StreetGameLoop.Instance.streetCamera != null
@@ -502,28 +534,31 @@ namespace KenyaStreetSim
         public void CycleHornProfile()
         {
             ActiveHornIndex = (ActiveHornIndex + 1) % 4;
-            PlayerPrefs.SetInt("KenyaBussid_HornIdx", ActiveHornIndex);
+            PlayerPrefs.SetInt("KenyaVolvo_HornIdx_v2", ActiveHornIndex);
             PlayUiClick();
             StreetGameLoop.Instance?.hud?.ShowToast($"HORN SELECTED: {ActiveHornLabel}");
         }
 
         public void PlaySelectedHornOnce()
         {
-            if (ActiveHornIndex > 0 && teloletClips != null && ActiveHornIndex - 1 < teloletClips.Length)
-            {
-                PlayTeloletRiff(ActiveHornIndex - 1);
-            }
-            else
-            {
-                PlayHornForProfile(currentEngineProfile);
-            }
+            PlayRealCoachHorn(ActiveHornIndex);
         }
 
         public void PlayTeloletRiff(int riffIndex)
         {
-            if (teloletClips == null || teloletClips.Length == 0) return;
-            int idx = Mathf.Clamp(riffIndex, 0, teloletClips.Length - 1);
-            var clip = teloletClips[idx];
+            // Map 0..2 cleanly onto our real field-recorded multi-tone pneumatic coach horns (indexes 1..3)!
+            PlayRealCoachHorn(Mathf.Clamp(riffIndex + 1, 1, 3));
+        }
+
+        public void PlayRealCoachHorn(int hornIdx)
+        {
+            AudioClip clip = hornIdx switch
+            {
+                1 => volvoHornExpressChimeClip ?? volvoHornDualAirClip ?? enaHornClip,
+                2 => volvoHornAlpine3ToneClip ?? volvoHornDualAirClip ?? enaHornClip,
+                3 => volvoHornBasuriRealClip ?? volvoHornDualAirClip ?? enaHornClip,
+                _ => volvoHornDualAirClip ?? enaHornClip
+            };
             if (clip == null || hornSource == null) return;
 
             CancelInvoke(nameof(StopHornBurst));
@@ -534,20 +569,31 @@ namespace KenyaStreetSim
             hornSource.time = 0f;
             hornSource.pitch = 1.0f;
             hornSource.Play();
-            Invoke(nameof(StopHornBurst), clip.length + 0.05f);
-            Invoke(nameof(ResetHornCooldown), Mathf.Min(clip.length, 1.8f));
+            float playLen = Mathf.Min(clip.length + 0.05f, 2.70f);
+            Invoke(nameof(StopHornBurst), playLen);
+            Invoke(nameof(ResetHornCooldown), Mathf.Min(clip.length * 0.75f, 1.4f));
 
-            // BUSSID Magic: Nearby Kenyan pedestrians wave happily when you blast Telolet Basuri!
+            BroadcastHornToTrafficAndPedestrians();
+        }
+
+        private void BroadcastHornToTrafficAndPedestrians()
+        {
             var veh = StreetGameLoop.Instance?.ActiveVehicle;
-            if (veh != null)
+            if (veh == null) return;
+
+            Vector3 vPos = veh.transform.position;
+            Vector3 vFwd = veh.transform.forward;
+
+            // Real Kenyan highway response: nearby/stopped vehicles ahead smoothly pull aside or move to give way!
+            KenyaSplineTraffic.NotifyPlayerHorn(vPos, vFwd);
+            KenyaTrafficVehicle.NotifyPlayerHorn(vPos, vFwd);
+
+            // Nearby roadside Kenyan commuters & pedestrians look over and wave happily!
+            foreach (var ped in FindObjectsByType<KenyaPedestrianAI>())
             {
-                Vector3 vPos = veh.transform.position;
-                foreach (var ped in FindObjectsByType<KenyaPedestrianAI>())
+                if (ped != null && (ped.transform.position - vPos).sqrMagnitude < 1600f)
                 {
-                    if (ped != null && (ped.transform.position - vPos).sqrMagnitude < 1600f)
-                    {
-                        ped.TriggerTeloletWave();
-                    }
+                    ped.TriggerTeloletWave();
                 }
             }
         }
@@ -559,22 +605,22 @@ namespace KenyaStreetSim
                 PlayHornForProfile(EngineProfile.PoliceLandCruiserV8);
                 return;
             }
-            if (ActiveHornIndex > 0 && teloletClips != null && ActiveHornIndex - 1 < teloletClips.Length)
-            {
-                PlayTeloletRiff(ActiveHornIndex - 1);
-                return;
-            }
-            PlayHornForProfile(isCoach ? EngineProfile.HeavyCoachDiesel : EngineProfile.IsuzuCargoDiesel);
+            PlayRealCoachHorn(ActiveHornIndex);
         }
 
         public void PlayHornForProfile(EngineProfile profile)
         {
             if (isHornPlaying) return;
+            if (profile != EngineProfile.PoliceLandCruiserV8 && volvoHornDualAirClip != null)
+            {
+                PlayRealCoachHorn(ActiveHornIndex);
+                return;
+            }
             AudioClip clip = profile switch
             {
-                EngineProfile.HeavyCoachDiesel => (realCoachHornClip != null ? realCoachHornClip : enaHornClip),
+                EngineProfile.HeavyCoachDiesel => (volvoHornDualAirClip != null ? volvoHornDualAirClip : enaHornClip),
                 EngineProfile.PoliceLandCruiserV8 => (realCarHornClip != null ? realCarHornClip : policeHornClip),
-                _ => (realCoachHornClip != null ? realCoachHornClip : isuzuHornClip)
+                _ => (volvoHornDualAirClip != null ? volvoHornDualAirClip : isuzuHornClip)
             };
             if (clip == null) return;
             isHornPlaying = true;
@@ -584,17 +630,19 @@ namespace KenyaStreetSim
                 CancelInvoke(nameof(StopHornBurst));
                 hornSource.clip = clip;
                 hornSource.time = 0f;
-                hornSource.pitch = profile == EngineProfile.IsuzuCargoDiesel ? 0.78f : 1.0f;
+                hornSource.pitch = profile == EngineProfile.IsuzuCargoDiesel ? 0.88f : 1.0f;
                 hornSource.Play();
-                float dur = Mathf.Min(clip.length, 0.78f);
+                float dur = Mathf.Min(clip.length, 1.05f);
                 Invoke(nameof(StopHornBurst), dur);
                 Invoke(nameof(ResetHornCooldown), dur + 0.12f);
+                BroadcastHornToTrafficAndPedestrians();
             }
             else if (sfxSource != null)
             {
                 sfxSource.pitch = 1f;
                 sfxSource.PlayOneShot(clip, 0.72f);
                 Invoke(nameof(ResetHornCooldown), 0.65f);
+                BroadcastHornToTrafficAndPedestrians();
             }
         }
 
@@ -614,7 +662,7 @@ namespace KenyaStreetSim
 
         private void BuildClips()
         {
-            // Load REAL field-recorded 44.1 kHz Volvo Turbo Coach engine, turbo, retarder, air-brake & door WAVs!
+            // Load REAL field-recorded 44.1 kHz Volvo Turbo Coach engine, turbo, retarder, air-brake, door & pneumatic horn WAVs!
             volvoStartRealClip       = Resources.Load<AudioClip>("Audio/Volvo_Engine_Start");
             scaniaIdleStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Engine_Idle") ?? Resources.Load<AudioClip>("Audio/Scania_Engine_Idle");
             scaniaLoadStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Engine_Load") ?? Resources.Load<AudioClip>("Audio/Scania_Engine_Load");
@@ -624,6 +672,10 @@ namespace KenyaStreetSim
             volvoRetarderRealClip    = Resources.Load<AudioClip>("Audio/Volvo_Retarder_Brake");
             scaniaAirBrakeStudioClip = Resources.Load<AudioClip>("Audio/Volvo_AirBrake_Hiss") ?? Resources.Load<AudioClip>("Audio/Scania_AirBrake_Hiss");
             scaniaDoorStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Door_Pneumatic") ?? Resources.Load<AudioClip>("Audio/Scania_Door_Pneumatic");
+            volvoHornDualAirClip     = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
+            volvoHornExpressChimeClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_ExpressChime");
+            volvoHornAlpine3ToneClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_Alpine3Tone");
+            volvoHornBasuriRealClip  = Resources.Load<AudioClip>("Audio/Volvo_Horn_BasuriReal");
 
             const int sr = 22050;
             ambientClip = SynthesizeAmbientBed(sr, 6.0f);
@@ -644,27 +696,12 @@ namespace KenyaStreetSim
             bumpClip = SynthesizeBump(sr, 0.18f);
             airBrakeClip = SynthesizeAirBrake(sr, 0.42f);
             indicatorTickClip = SynthesizeIndicatorTick(sr, 0.018f);
-            ActiveHornIndex = PlayerPrefs.GetInt("KenyaBussid_HornIdx", 1);
+            ActiveHornIndex = Mathf.Clamp(PlayerPrefs.GetInt("KenyaVolvo_HornIdx_v2", 0), 0, 3);
             teloletClips = new[]
             {
-                // BUSSID Telolet Basuri V1 — Classic bouncy 6-note pneumatic bus melody!
-                SynthesizeTeloletMelody(sr, new[]
-                {
-                    (523.25f, 0.14f), (659.25f, 0.14f), (783.99f, 0.14f), (659.25f, 0.12f),
-                    (587.33f, 0.14f), (659.25f, 0.14f), (783.99f, 0.34f)
-                }),
-                // BUSSID Telolet Express V2 — Kenyan Highway Fanfare!
-                SynthesizeTeloletMelody(sr, new[]
-                {
-                    (440.00f, 0.13f), (554.37f, 0.13f), (659.25f, 0.18f), (0f, 0.05f),
-                    (659.25f, 0.13f), (739.99f, 0.13f), (880.00f, 0.36f)
-                }),
-                // BUSSID Telolet Highway V3 — Fast Celebration Riff!
-                SynthesizeTeloletMelody(sr, new[]
-                {
-                    (587.33f, 0.11f), (659.25f, 0.11f), (783.99f, 0.11f), (880.00f, 0.14f),
-                    (783.99f, 0.11f), (880.00f, 0.11f), (1046.5f, 0.32f)
-                })
+                volvoHornExpressChimeClip ?? volvoHornDualAirClip ?? enaHornClip,
+                volvoHornAlpine3ToneClip ?? volvoHornDualAirClip ?? enaHornClip,
+                volvoHornBasuriRealClip ?? volvoHornDualAirClip ?? enaHornClip
             };
             muffledThunderClip = SynthesizeMuffledCabinThunder(sr, 3.8f);
         }

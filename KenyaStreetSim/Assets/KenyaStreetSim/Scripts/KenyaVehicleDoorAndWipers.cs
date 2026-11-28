@@ -37,9 +37,12 @@ namespace KenyaStreetSim
         public Transform rpmNeedlePivot;
 
         public bool DoorOpen { get; private set; }
+        public bool LuggageBayOpen { get; private set; }
         public bool WipersOn { get; private set; }
         public float DoorOpen01 => doorAnim01;
         public float LuggageOpen01 => luggageAnim01;
+        public int LoadedLuggageCount { get; private set; }
+        public int LoadedParcelCount { get; private set; }
 
         private KenyaStreetVehicle vehicle;
         private float doorAnim01;
@@ -47,6 +50,9 @@ namespace KenyaStreetSim
         private float wiperPhase;
         private float lastSwishPhase;
         private Quaternion[] luggageClosedRots;
+        private readonly List<GameObject> stowedBagVisuals = new List<GameObject>();
+        private readonly List<GameObject> stowedParcelVisuals = new List<GameObject>();
+        private Transform stowedBayRoot;
         private Quaternion speedNeedleRestRot = Quaternion.identity;
         private Quaternion rpmNeedleRestRot = Quaternion.identity;
         private bool savedNeedleRests;
@@ -116,6 +122,15 @@ namespace KenyaStreetSim
                 return;
             }
             DoorOpen = open;
+            // Opening passenger door while stopped also opens the under-floor luggage bays for passengers & loader!
+            if (open && (vehicle == null || vehicle.SpeedKmh < 8f))
+            {
+                LuggageBayOpen = true;
+            }
+            else if (!open)
+            {
+                LuggageBayOpen = false;
+            }
             if (!silent)
             {
                 KenyaStreetAudio.Instance?.PlayDoorPneumatic(open);
@@ -125,6 +140,120 @@ namespace KenyaStreetSim
                         ? "DOOR & LUGGAGE BAY OPEN [O] — BOARDING & LOADING!"
                         : "DOOR & LUGGAGE BAY CLOSED [O] — SAFE TO DEPART!");
                 }
+            }
+        }
+
+        public void SetLuggageBayOpen(bool open, bool silent = false)
+        {
+            if (LuggageBayOpen == open) return;
+            if (open && vehicle != null && vehicle.SpeedKmh > 12f)
+            {
+                if (!silent) StreetGameLoop.Instance?.hud?.ShowToast("STOP THE BUS FIRST BEFORE OPENING THE LUGGAGE BAY!");
+                return;
+            }
+            LuggageBayOpen = open;
+            if (!silent)
+            {
+                KenyaStreetAudio.Instance?.PlayDoorPneumatic(open);
+                if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveVehicle == vehicle && StreetGameLoop.Instance.hud != null)
+                {
+                    StreetGameLoop.Instance.hud.ShowToast(open
+                        ? "UNDER-FLOOR LUGGAGE BAY OPEN [Y]"
+                        : "UNDER-FLOOR LUGGAGE BAY CLOSED [Y]");
+                }
+            }
+        }
+
+        public void AddLoadedCargoItem(bool isParcel)
+        {
+            EnsureStowedBayVisuals();
+            if (isParcel)
+            {
+                LoadedParcelCount++;
+                if (LoadedParcelCount - 1 < stowedParcelVisuals.Count)
+                    stowedParcelVisuals[LoadedParcelCount - 1].SetActive(true);
+            }
+            else
+            {
+                LoadedLuggageCount++;
+                if (LoadedLuggageCount - 1 < stowedBagVisuals.Count)
+                    stowedBagVisuals[LoadedLuggageCount - 1].SetActive(true);
+            }
+        }
+
+        private void EnsureStowedBayVisuals()
+        {
+            if (stowedBayRoot != null) return;
+            stowedBayRoot = new GameObject("StowedBayBagsAndParcels").transform;
+            stowedBayRoot.SetParent(transform, false);
+
+            // Position neatly right inside the curb-side (-X) under-floor luggage bay opening so bags & parcels are clearly visible!
+            Vector3 bayCenter = new Vector3(-1.14f, 0.78f, 0.30f);
+            if (luggageDoorHinges != null && luggageDoorHinges.Length > 0 && luggageDoorHinges[0] != null)
+            {
+                Vector3 avg = Vector3.zero;
+                int cnt = 0;
+                for (int i = 0; i < luggageDoorHinges.Length; i++)
+                {
+                    if (luggageDoorHinges[i] == null) continue;
+                    avg += transform.InverseTransformPoint(luggageDoorHinges[i].position);
+                    cnt++;
+                }
+                if (cnt > 0)
+                {
+                    avg /= cnt;
+                    bayCenter = new Vector3(avg.x + 0.16f, Mathf.Max(0.68f, avg.y - 0.62f), avg.z);
+                }
+            }
+            stowedBayRoot.localPosition = bayCenter;
+
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            Color[] bagColors = { new Color(0.14f, 0.24f, 0.48f), new Color(0.64f, 0.14f, 0.16f), new Color(0.16f, 0.42f, 0.24f), new Color(0.22f, 0.24f, 0.28f) };
+            var matParcelCardboard = new Material(lit);
+            matParcelCardboard.SetColor("_BaseColor", new Color(0.72f, 0.52f, 0.30f));
+            matParcelCardboard.SetFloat("_Smoothness", 0.12f);
+            var matParcelTape = new Material(lit);
+            matParcelTape.SetColor("_BaseColor", new Color(0.92f, 0.82f, 0.48f));
+            matParcelTape.SetFloat("_Smoothness", 0.30f);
+
+            // 6 visible passenger suitcases (front half of under-floor bay)
+            for (int i = 0; i < 6; i++)
+            {
+                var bag = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                bag.name = $"StowedSuitcase_{i}";
+                bag.transform.SetParent(stowedBayRoot, false);
+                bag.transform.localPosition = new Vector3((i % 2) * 0.26f - 0.12f, (i / 4) * 0.34f + 0.18f, 0.45f + (i % 3) * 0.52f);
+                bag.transform.localScale = new Vector3(0.42f, 0.32f, 0.46f);
+                Destroy(bag.GetComponent<Collider>());
+                var bm = new Material(lit);
+                bm.SetColor("_BaseColor", bagColors[i % bagColors.Length]);
+                bm.SetFloat("_Smoothness", 0.38f);
+                bag.GetComponent<Renderer>().sharedMaterial = bm;
+                bag.SetActive(i < 2); // Start with 2 traveler bags already stowed, reveal more live as loader loads!
+                stowedBagVisuals.Add(bag);
+            }
+
+            // 6 visible brown taped Kenyan courier parcels (rear half of under-floor bay!)
+            for (int p = 0; p < 6; p++)
+            {
+                var box = new GameObject($"StowedKenyaParcel_{p}");
+                box.transform.SetParent(stowedBayRoot, false);
+                box.transform.localPosition = new Vector3((p % 2) * 0.28f - 0.12f, (p / 4) * 0.38f + 0.20f, -0.35f - (p % 3) * 0.52f);
+                var carton = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                carton.transform.SetParent(box.transform, false);
+                carton.transform.localScale = new Vector3(0.46f, 0.34f, 0.44f);
+                Destroy(carton.GetComponent<Collider>());
+                carton.GetComponent<Renderer>().sharedMaterial = matParcelCardboard;
+
+                var tape = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                tape.transform.SetParent(box.transform, false);
+                tape.transform.localPosition = new Vector3(0f, 0.172f, 0f);
+                tape.transform.localScale = new Vector3(0.47f, 0.015f, 0.10f);
+                Destroy(tape.GetComponent<Collider>());
+                tape.GetComponent<Renderer>().sharedMaterial = matParcelTape;
+
+                box.SetActive(p < 1);
+                stowedParcelVisuals.Add(box);
             }
         }
 
@@ -164,15 +293,22 @@ namespace KenyaStreetSim
                 {
                     SetDoorOpen(!DoorOpen);
                 }
+                if (WasKeyPressed(KeyCode.Y))
+                {
+                    SetLuggageBayOpen(!LuggageBayOpen);
+                }
                 if (WasKeyPressed(KeyCode.K))
                 {
                     SetWipers(!WipersOn);
                 }
-                // Doors & Wipers are 100% PLAYER-CONTROLLED (never auto-open at stations & never auto-start wipers in rain!)
-                // Auto-safety close ONLY if player accelerates above 22 km/h with door left open!
-                if (DoorOpen && vehicle != null && vehicle.SpeedKmh > 22f)
+                // Auto-safety close ONLY if player accelerates above 20 km/h with door or luggage bay left open!
+                if (DoorOpen && vehicle != null && vehicle.SpeedKmh > 20f)
                 {
                     SetDoorOpen(false, silent: false);
+                }
+                if (LuggageBayOpen && vehicle != null && vehicle.SpeedKmh > 20f)
+                {
+                    SetLuggageBayOpen(false, silent: false);
                 }
             }
 
@@ -189,12 +325,12 @@ namespace KenyaStreetSim
                 doorStepLight.enabled = doorAnim01 > 0.15f;
             }
 
-            // 2. Smooth Under-Floor Luggage Bay Doors swinging UP whenever Door is Open while stopped!
-            bool wantLuggageOpen = DoorOpen && (vehicle == null || vehicle.SpeedKmh < 8f);
-            luggageAnim01 = Mathf.MoveTowards(luggageAnim01, wantLuggageOpen ? 1f : 0f, Time.deltaTime * 1.45f);
+            // 2. Smooth Under-Floor Luggage Bay Doors swinging UP whenever LuggageBayOpen (via [Y] or [O]!)
+            bool wantLuggageOpen = LuggageBayOpen && (vehicle == null || vehicle.SpeedKmh < 12f);
+            luggageAnim01 = Mathf.MoveTowards(luggageAnim01, wantLuggageOpen ? 1f : 0f, Time.deltaTime * 1.55f);
             if (luggageDoorHinges != null && luggageClosedRots != null)
             {
-                float openDeg = SmoothStep(luggageAnim01) * 102f;
+                float openDeg = SmoothStep(luggageAnim01) * 105f;
                 for (int i = 0; i < luggageDoorHinges.Length && i < luggageClosedRots.Length; i++)
                 {
                     if (luggageDoorHinges[i] == null) continue;
@@ -253,7 +389,10 @@ namespace KenyaStreetSim
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
             if (kb == null) return false;
-            return key == KeyCode.O ? kb.oKey.wasPressedThisFrame : kb.kKey.wasPressedThisFrame;
+            if (key == KeyCode.O) return kb.oKey.wasPressedThisFrame;
+            if (key == KeyCode.Y) return kb.yKey.wasPressedThisFrame;
+            if (key == KeyCode.K) return kb.kKey.wasPressedThisFrame;
+            return false;
 #else
             return Input.GetKeyDown(key);
 #endif

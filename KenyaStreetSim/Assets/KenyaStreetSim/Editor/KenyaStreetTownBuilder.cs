@@ -260,7 +260,8 @@ namespace KenyaStreetSim.Editor
                     AttachUnifiedPanoramicEts2Cockpit(veh, ets2DashPrefab, brandBadge, shortTitle, matSharedBlk, matSharedChr);
                 }
 
-                // 2. For Scania MF 1200: add sleek Modern Kenyan Painted Trim Stripes + Hinged Opening Left Luggage Bay Doors!
+                // 2. Ensure ALL 3 playable coaches (Scania MF 1200, MAN Lion's Coach & Marcopolo 1800 DD)
+                //    have working animated curb-side Under-Floor Luggage Bay Doors (LuggageHinge_L1/L2) + dark bay cavity!
                 if (fi == 0)
                 {
                     var lugBayRoot = new GameObject("Scania_ModernLivery_And_LuggageBays").transform;
@@ -285,8 +286,9 @@ namespace KenyaStreetSim.Editor
                     }
                     CreateBox("ScaniaAeroSpoiler", lugBayRoot, new Vector3(0f, 3.68f, -6.45f), new Vector3(2.44f, 0.14f, 0.42f), matModCrimson, false);
 
-                    // Animated Left-Side Under-Floor Hinged Luggage Bay Doors + dark recessed luggage cavity!
-                    CreateBox("ScaniaLuggageCavity", lugBayRoot, new Vector3(-0.78f, 1.05f, 0.30f), new Vector3(0.95f, 0.86f, 4.10f), matLugDark, false);
+                    // Animated Left-Side Under-Floor Hinged Luggage Bay Doors + crystal-clear visible dark bay interior!
+                    CreateBox("ScaniaLuggageCavity", lugBayRoot, new Vector3(-1.292f, 1.04f, 0.30f), new Vector3(0.04f, 0.84f, 4.02f), matLugDark, false);
+                    CreateBox("ScaniaLuggageShelf",  lugBayRoot, new Vector3(-1.14f, 0.64f, 0.30f), new Vector3(0.36f, 0.05f, 4.02f), matLugDark, false);
                     float[] lugZs = { 1.35f, -0.75f };
                     for (int l = 0; l < lugZs.Length; l++)
                     {
@@ -296,6 +298,33 @@ namespace KenyaStreetSim.Editor
                         CreateBox($"LugDoorPanel_{l}", hinge, new Vector3(0f, -0.44f, 0f), new Vector3(0.05f, 0.88f, 1.98f), matModNavy, false);
                         CreateBox($"LugDoorCrim_{l}",  hinge, new Vector3(-0.028f, -0.18f, 0f), new Vector3(0.02f, 0.30f, 1.94f), matModCrimson, false);
                         CreateBox($"LugDoorGold_{l}",  hinge, new Vector3(-0.032f, -0.02f, 0f), new Vector3(0.02f, 0.08f, 1.94f), matModGold, false);
+                    }
+                }
+                else
+                {
+                    // Check if coach already has LuggageHinge_L* hinges; if not (MAN & Marcopolo 1800 DD), mount clean curb-side bays!
+                    bool hasLugHinge = false;
+                    foreach (var ct in veh.GetComponentsInChildren<Transform>(true))
+                    {
+                        if (ct.name.StartsWith("LuggageHinge_L")) { hasLugHinge = true; break; }
+                    }
+                    if (!hasLugHinge)
+                    {
+                        var bcVeh = veh.GetComponent<BoxCollider>();
+                        float sideX = bcVeh != null ? -(bcVeh.size.x * 0.5f + 0.02f) : -1.32f;
+                        var lugRoot = new GameObject("Coach_Underfloor_LuggageBays").transform;
+                        lugRoot.SetParent(veh.transform, false);
+                        CreateBox("CoachLuggageCavity", lugRoot, new Vector3(sideX + 0.03f, 0.96f, 0.25f), new Vector3(0.04f, 0.76f, 3.82f), matLugDark, false);
+                        CreateBox("CoachLuggageShelf",  lugRoot, new Vector3(sideX + 0.18f, 0.60f, 0.25f), new Vector3(0.34f, 0.05f, 3.82f), matLugDark, false);
+                        float[] lugZs = { 1.25f, -0.75f };
+                        for (int l = 0; l < lugZs.Length; l++)
+                        {
+                            var hinge = new GameObject($"LuggageHinge_L{l + 1}").transform;
+                            hinge.SetParent(lugRoot, false);
+                            hinge.localPosition = new Vector3(sideX, 1.36f, lugZs[l]);
+                            CreateBox($"LugDoorPanel_{l}", hinge, new Vector3(0f, -0.39f, 0f), new Vector3(0.05f, 0.78f, 1.86f), matModNavy, false);
+                            CreateBox($"LugDoorTrim_{l}",  hinge, new Vector3(-0.028f, -0.06f, 0f), new Vector3(0.02f, 0.07f, 1.82f), matModGold, false);
+                        }
                     }
                 }
 
@@ -649,12 +678,12 @@ namespace KenyaStreetSim.Editor
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.color = Palette.SunKey;
-            sun.intensity = 1.55f;
+            sun.intensity = 1.82f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.85f;
-            sun.shadowBias = 0.04f;
-            sun.shadowNormalBias = 0.35f;
-            sunGo.transform.rotation = Quaternion.Euler(42f, -34f, 0f);
+            sun.shadowStrength = 0.82f;
+            sun.shadowBias = 0.035f;
+            sun.shadowNormalBias = 0.30f;
+            sunGo.transform.rotation = Quaternion.Euler(52f, -34f, 0f);
 
             skyMat = AssetDatabase.LoadAssetAtPath<Material>(SkyMatPath);
             var panoShader = Shader.Find("Skybox/Panoramic");
@@ -669,7 +698,7 @@ namespace KenyaStreetSim.Editor
                 skyMat.shader = panoShader;
                 skyMat.SetTexture("_MainTex", texSkyDay);
                 skyMat.SetColor("_Tint", Color.white);
-                skyMat.SetFloat("_Exposure", 0.78f);
+                skyMat.SetFloat("_Exposure", 0.90f);
                 skyMat.SetFloat("_Rotation", 28f);
                 skyMat.SetFloat("_Mapping", 1f);   // Latitude Longitude Layout
                 skyMat.SetFloat("_ImageType", 0f); // 360 Degrees
@@ -681,23 +710,23 @@ namespace KenyaStreetSim.Editor
                 skyMat.SetColor("_GroundColor", Palette.SkyGround);
                 skyMat.SetFloat("_AtmosphereThickness", 0.72f);
                 skyMat.SetFloat("_SunSize", 0.028f);
-                skyMat.SetFloat("_Exposure", 1.24f);
+                skyMat.SetFloat("_Exposure", 1.28f);
             }
             EditorUtility.SetDirty(skyMat);
 
             RenderSettings.skybox = skyMat;
             RenderSettings.sun = sun;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
-            RenderSettings.reflectionIntensity = 1.0f;
+            RenderSettings.reflectionIntensity = 1.10f;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Palette.AmbientSky;
             RenderSettings.ambientEquatorColor = Palette.AmbientEquator;
             RenderSettings.ambientGroundColor = Palette.AmbientGround;
-            // Warm East African atmospheric horizon haze (ETS2-grade distant mountain & Rift Valley depth!)
+            // Crisp clean Kenyan daylight clarity with only gentle distant horizon atmospheric depth!
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.75f, 0.84f, 0.93f, 1f);
-            RenderSettings.fogDensity = 0.00048f;
+            RenderSettings.fogColor = new Color(0.78f, 0.87f, 0.96f, 1f);
+            RenderSettings.fogDensity = 0.00022f;
             DynamicGI.UpdateEnvironment();
 
             var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
@@ -712,11 +741,11 @@ namespace KenyaStreetSim.Editor
 
             if (!profile.TryGet<Bloom>(out var bl)) bl = profile.Add<Bloom>();
             bl.threshold.overrideState = true;
-            bl.threshold.value = 1.25f;
+            bl.threshold.value = 1.35f;
             bl.intensity.overrideState = true;
-            bl.intensity.value = 0.14f;
+            bl.intensity.value = 0.10f;
             bl.scatter.overrideState = true;
-            bl.scatter.value = 0.55f;
+            bl.scatter.value = 0.48f;
 
             // Zero dark muddy vignette for crisp bright edge-to-edge clarity
             if (!profile.TryGet<Vignette>(out var vig)) vig = profile.Add<Vignette>();
@@ -727,11 +756,11 @@ namespace KenyaStreetSim.Editor
 
             if (!profile.TryGet<ColorAdjustments>(out var ca)) ca = profile.Add<ColorAdjustments>();
             ca.saturation.overrideState = true;
-            ca.saturation.value = 12f;
+            ca.saturation.value = 14f;
             ca.contrast.overrideState = true;
-            ca.contrast.value = 14f;
+            ca.contrast.value = 16f;
             ca.postExposure.overrideState = true;
-            ca.postExposure.value = 0.16f;
+            ca.postExposure.value = 0.24f;
             EditorUtility.SetDirty(profile);
 
             var volGo = new GameObject("Global Volume");
@@ -1308,7 +1337,7 @@ namespace KenyaStreetSim.Editor
                     shelter = stageGo.transform;
 
                     // Waiting Kenyan passengers standing squarely on the raised tiled waiting concourse (-1.65 local X, facing +90° toward Bay 1)!
-                    int commuterCount = (h == 0) ? 6 : 5;
+                    int commuterCount = (h == 0) ? 8 : 6;
                     var commuters = new KenyaPedestrianAI[commuterCount];
                     for (int c = 0; c < commuterCount; c++)
                     {
@@ -1325,14 +1354,14 @@ namespace KenyaStreetSim.Editor
                     CreateWorldSignText("BookingOfficeTxt", stageGo.transform, "TICKETS & BOOKING OFFICE\nPARCEL DESK  •  M-PESA", new Vector3(-5.92f, 3.68f, 0f), new Vector2(10.5f, 1.1f), 2.8f, Color.white, Quaternion.Euler(0f, -90f, 0f));
                     CreateWorldSignText("DepartureBoardTxt", stageGo.transform, $"DEPARTURES — {hub.name.ToUpperInvariant()}\nBAY 1: MOMBASA 16:30  •  BAY 2: KISUMU  •  BAY 3: ELDORET", new Vector3(-2.98f, 4.48f, 0f), new Vector2(5.6f, 0.96f), 1.9f, Palette.Hex("#14E8FF"), Quaternion.Euler(0f, -90f, 0f));
 
-                    // STATION LUGGAGE HELPER + 3D SUITCASES STACK right beside the Luggage Trolley!
-                    // When player opens door at the station, Helper visibly walks over & loads suitcases into the open bus luggage bay!
+                    // STATION LUGGAGE & PARCEL LOADER + 3D SUITCASES + BROWN COURIER PARCELS!
+                    // When player opens door at the station, Loader visibly carries BOTH bags & parcels into the open luggage bay & raises his hand when done!
                     var helperPed = CreateArticulatedPedestrianLocal(stageGo.transform, $"StationLuggageHelper_{h}", new Vector3(-1.35f, 0.44f, 4.0f), 90f, h * 19 + 3);
                     helperPed.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
                     zone.luggageHelper = helperPed.transform;
-                    // Give Helper a bright high-visibility Kenyan Station Loader orange safety vest!
+                    // Give Helper a sleek hi-vis Kenyan Station Loader safety orange uniform (tinted directly on rigged mesh — zero blocky cube!)
                     var matLoaderVest = GetMat("StationLoaderVest", Palette.Hex("#FF7B14"), 0.35f);
-                    CreateBox("LoaderSafetyVest", helperPed.transform, new Vector3(0f, 1.12f, 0f), new Vector3(0.42f, 0.48f, 0.28f), matLoaderVest, false);
+                    TintLoaderHighVisVest(helperPed.transform, matLoaderVest);
 
                     var lugPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Luggage_Suite.glb");
                     if (lugPrefab != null)
@@ -1344,6 +1373,15 @@ namespace KenyaStreetSim.Editor
                         lugInst.transform.localRotation = Quaternion.identity;
                         zone.luggageProp = lugInst.transform;
                     }
+                    // Visible Kenyan Courier Parcel Box beside the Loader waiting to be stowed in the under-floor bay!
+                    var matParcelBox = GetMat("KenyaParcelCardboard", Palette.Hex("#BA854B"), 0.16f);
+                    var matParcelTape = GetMat("KenyaParcelTape", Palette.Hex("#F0D975"), 0.35f);
+                    var parcelGo = new GameObject($"StationParcel_{h}").transform;
+                    parcelGo.SetParent(stageGo.transform, false);
+                    parcelGo.localPosition = new Vector3(-1.72f, 0.66f, 3.15f);
+                    CreateBox("ParcelCarton", parcelGo, Vector3.zero, new Vector3(0.56f, 0.42f, 0.48f), matParcelBox, false);
+                    CreateBox("ParcelTape",   parcelGo, new Vector3(0f, 0.215f, 0f), new Vector3(0.57f, 0.02f, 0.12f), matParcelTape, false);
+                    zone.parcelProp = parcelGo;
                 }
                 else
                 {
@@ -1395,17 +1433,42 @@ namespace KenyaStreetSim.Editor
                         CreateWorldSignText("StageSignText", shelter, $"{stageHeader}\n{hub.name.ToUpperInvariant()}", new Vector3(1.10f, 2.74f, 0f), new Vector2(7.6f, 0.90f), 2.7f, Palette.EnaBodyWhite, Quaternion.Euler(0f, -90f, 0f));
                     }
 
-                    int commuterCount = 3;
+                    int commuterCount = 5;
                     var commuters = new KenyaPedestrianAI[commuterCount];
                     for (int c = 0; c < commuterCount; c++)
                     {
-                        float zSpread = Mathf.Lerp(-2.6f, 2.6f, c / 2f);
-                        var ped = CreateArticulatedPedestrianLocal(stageGo.transform, $"Commuter_{h}_{c}", new Vector3(-4.35f, 0.16f, zSpread), 90f, h * 7 + c);
+                        float zSpread = Mathf.Lerp(-3.4f, 3.4f, c / (float)(commuterCount - 1));
+                        var ped = CreateArticulatedPedestrianLocal(stageGo.transform, $"Commuter_{h}_{c}", new Vector3(-4.25f, 0.16f, zSpread), 90f, h * 7 + c);
                         ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
                         ped.stageIndex = h;
                         commuters[c] = ped;
                     }
                     zone.waitingCommuters = commuters;
+
+                    // Give roadside town coach stages a real 3D Loader + Suitcase + Brown Parcel too!
+                    var roadLoader = CreateArticulatedPedestrianLocal(stageGo.transform, $"RoadStageLoader_{h}", new Vector3(-3.85f, 0.16f, 4.1f), 90f, h * 23 + 5);
+                    roadLoader.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                    zone.luggageHelper = roadLoader.transform;
+                    var matRoadVest = GetMat("StationLoaderVest", Palette.Hex("#FF7B14"), 0.35f);
+                    TintLoaderHighVisVest(roadLoader.transform, matRoadVest);
+
+                    var lugPrefabSmall = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Luggage_Suite.glb");
+                    if (lugPrefabSmall != null)
+                    {
+                        var lugInst = (GameObject)PrefabUtility.InstantiatePrefab(lugPrefabSmall);
+                        lugInst.name = $"StageSuitcase_{h}";
+                        lugInst.transform.SetParent(stageGo.transform, false);
+                        lugInst.transform.localPosition = new Vector3(-4.15f, 0.36f, 4.1f);
+                        zone.luggageProp = lugInst.transform;
+                    }
+                    var matRoadParcel = GetMat("KenyaParcelCardboard", Palette.Hex("#BA854B"), 0.16f);
+                    var matRoadTape = GetMat("KenyaParcelTape", Palette.Hex("#F0D975"), 0.35f);
+                    var roadParcel = new GameObject($"StageParcel_{h}").transform;
+                    roadParcel.SetParent(stageGo.transform, false);
+                    roadParcel.localPosition = new Vector3(-4.20f, 0.38f, 3.35f);
+                    CreateBox("ParcelCarton", roadParcel, Vector3.zero, new Vector3(0.54f, 0.40f, 0.46f), matRoadParcel, false);
+                    CreateBox("ParcelTape",   roadParcel, new Vector3(0f, 0.205f, 0f), new Vector3(0.55f, 0.02f, 0.11f), matRoadTape, false);
+                    zone.parcelProp = roadParcel;
                 }
 
                 // Confetti celebration burst
@@ -1593,6 +1656,10 @@ namespace KenyaStreetSim.Editor
                     pTr.SetParent(tusks, false);
                     pTr.localPosition = new Vector3(side * 14.2f, -0.05f, palmZs[pz]);
                     pTr.localRotation = Quaternion.Euler(0f, (pz * 73 + side * 40) % 360, 0f);
+                    var palmCap = pTr.gameObject.AddComponent<CapsuleCollider>();
+                    palmCap.center = new Vector3(0f, 2.3f, 0f);
+                    palmCap.radius = 0.42f;
+                    palmCap.height = 4.6f;
                     float scl = 1.02f + (pz % 2) * 0.16f;
                     if (realPalmPrefab != null)
                     {
@@ -1745,6 +1812,11 @@ namespace KenyaStreetSim.Editor
                             CreateCustomMesh("AcaciaTrunk", tr, Vector3.zero, Quaternion.Euler(0f, yaw, 0f), Vector3.one * scl, KenyaSculptedMeshFactory.TreeTrunkMesh, matBark, false);
                             CreateCustomMesh("AcaciaCrown", tr, Vector3.zero, Quaternion.Euler(0f, yaw, 0f), Vector3.one * scl, KenyaSculptedMeshFactory.TreeFoliageMesh, matLeaf, false);
                         }
+                        // Solid collidable trunk so hitting any roadside tree stops the bus instead of passing through!
+                        var trunkCol = tr.gameObject.AddComponent<CapsuleCollider>();
+                        trunkCol.center = new Vector3(0f, 2.3f, 0f);
+                        trunkCol.radius = Mathf.Clamp(0.42f * scl, 0.34f, 0.65f);
+                        trunkCol.height = 4.6f;
                     }
                 }
             }
@@ -2539,20 +2611,20 @@ namespace KenyaStreetSim.Editor
             var root = new GameObject("Nairobi_Walking_Pedestrians").transform;
             root.SetParent(parent, false);
             int seed = 300;
-            // Sidewalk-only Nairobi boulevard walkers (ZERO street-level highway jaywalkers — cities use elevated Metallic Footbridges!)
-            float[] startZs = { -85f, -30f, 18f, 178f, 245f, 310f };
+            // Lively sidewalk-only Nairobi boulevard walkers (ZERO street-level highway jaywalkers — cities use elevated Metallic Footbridges!)
+            float[] startZs = { -95f, -60f, -28f, 4f, 32f, 68f, 110f, 152f, 188f, 224f, 268f, 315f };
             for (int i = 0; i < startZs.Length; i++)
             {
                 for (int side = -1; side <= 1; side += 2)
                 {
-                    float xWalk = side * (12.6f + (i % 2) * 1.1f);
+                    float xWalk = side * (12.4f + (i % 2) * 1.25f);
                     float yA = KenyaNetworkData.GetElevationAt(xWalk, startZs[i]) + 0.18f;
                     float yB = KenyaNetworkData.GetElevationAt(xWalk, startZs[i] + 28f) + 0.18f;
                     var ped = CreateArticulatedPedestrianLocal(root, $"NairobiWalker_{i}_{side}", new Vector3(xWalk, yA, startZs[i]), 0f, seed++);
                     ped.mode = KenyaPedestrianAI.BehaviorMode.SidewalkPatrol;
                     ped.pointA = new Vector3(xWalk, yA, startZs[i]);
                     ped.pointB = new Vector3(xWalk, yB, startZs[i] + 28f);
-                    ped.walkSpeed = 1.35f + (seed % 3) * 0.18f;
+                    ped.walkSpeed = 1.30f + (seed % 4) * 0.16f;
                 }
             }
         }
@@ -3027,6 +3099,27 @@ namespace KenyaStreetSim.Editor
             ai.leftLeg = CreateLimbPivot(bodyPivot, "LeftLeg", new Vector3(-0.11f, -0.06f, 0f), new Vector3(0.15f, 0.80f, 0.16f), matTrouser, matHair);
             ai.rightLeg = CreateLimbPivot(bodyPivot, "RightLeg", new Vector3(0.11f, -0.06f, 0f), new Vector3(0.15f, 0.80f, 0.16f), matTrouser, matHair);
             return ai;
+        }
+
+        private static void TintLoaderHighVisVest(Transform loaderRoot, Material matHiVisOrange)
+        {
+            foreach (var r in loaderRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string rn = r.name.ToLowerInvariant();
+                if (!rn.Contains("body")) continue;
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == null) continue;
+                    string mn = mats[m].name.ToLowerInvariant();
+                    if (mn.Contains("skin") || mn.Contains("hair") || mn.Contains("eye")) continue;
+                    mats[m] = matHiVisOrange;
+                    changed = true;
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
         }
 
         private static Transform CreateLimbPivot(Transform parent, string name, Vector3 pivotLocal, Vector3 size, Material upperMat, Material tipMat)
@@ -4223,6 +4316,20 @@ namespace KenyaStreetSim.Editor
                 badgeTmp.fontSize = 0.082f;
                 badgeTmp.color = Color.white;
                 badgeTmp.rectTransform.sizeDelta = new Vector2(0.16f, 0.032f);
+            }
+
+            // 5b. Sleek 1st-Person Kenyan Captain Hands gripping the steering wheel at 9 & 3 o'clock!
+            var handsPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Cockpit_DriverHands.glb");
+            if (handsPrefab != null && cCtrl.cockpitSteeringWheel != null)
+            {
+                var handsInst = (GameObject)PrefabUtility.InstantiatePrefab(handsPrefab);
+                handsInst.name = "CaptainDriverHands";
+                handsInst.transform.SetParent(cCtrl.cockpitSteeringWheel, false);
+                handsInst.transform.localPosition = Vector3.zero;
+                handsInst.transform.localRotation = Quaternion.identity;
+                handsInst.transform.localScale = Vector3.one;
+                foreach (var hc in handsInst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(hc);
+                foreach (var hr in handsInst.GetComponentsInChildren<Renderer>(true)) hr.shadowCastingMode = ShadowCastingMode.Off;
             }
 
             // 6. Animated Gear Selector Lever on driver's left lower console
