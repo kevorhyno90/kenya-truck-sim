@@ -27,6 +27,7 @@ namespace KenyaStreetSim.Editor
         private const string VolumeProfilePath = "Assets/KenyaStreetSim/Settings/KenyaStreetVolumeProfile.asset";
         private const string SkyMatPath = "Assets/KenyaStreetSim/Materials/KenyaSky.mat";
         private const string OwnedCoachAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Savanna_Express_Coach_2026.glb";
+        private const string OwnedMarcopoloG8AssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Marcopolo_Real_1800_DD.glb";
         private const string OwnedLorryAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Savanna_Parcel_Lorry_FRR.glb";
         private const string OwnedSemiTrailerAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Kenya_SemiTrailer_Transit.glb";
         private const string OwnedMatatuAssetPath = "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Matatu_14Seater_PSV.glb";
@@ -223,6 +224,19 @@ namespace KenyaStreetSim.Editor
                 fleetList.Add(manCoach);
             }
 
+            // Coach #3: REAL MARCOPOLO PARADISO 1800 DD (8x2 Double-Decker Coach!)
+            var marcopoloG8 = BuildImportedModVehicle(
+                fleetRoot.transform, startPos, OwnedMarcopoloG8AssetPath,
+                "Marcopolo_G8_1800DD_KDN800M", "Marcopolo Paradiso 1800 DD (KDN 800M)", "KDN 800M",
+                isCoach: true, targetLength: 14.45f, massKg: 14500f, motorTorque: 5600f, maxSpeedKmh: 120f,
+                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
+            if (marcopoloG8 != null)
+            {
+                marcopoloG8.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                marcopoloG8.antiRollStiffness = 26000f;
+                fleetList.Add(marcopoloG8);
+            }
+
             // Attach Real ETS2 3D Sculpted Backlit Dashboard + Opening Luggage Bays + Modern Painted Accents + Real Cabin to BOTH Playable Coaches!
             var ets2DashPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_ETS2_Bus_Dashboard.glb");
             var matModNavy    = GetMat("CoachModNavy",    Palette.Hex("#0E2858"), 0.80f, 0.38f);
@@ -235,24 +249,15 @@ namespace KenyaStreetSim.Editor
                 var veh = fleetList[fi];
                 if (veh == null) continue;
 
-                // 1. Mount REAL ETS2-Grade Sculpted 3D Backlit Dashboard right behind the coach's steering wheel!
-                if (ets2DashPrefab != null && veh.steeringWheelVisual != null)
+                // 1. Attach the COMPLETE Verified Panoramic ETS2 3D Coach Cockpit (live Speedo/RPM needles, 6 illuminated
+                //    labeled rocker switches, 7 glowing telltales, Trip Computer LCD, Nav Controls Monitor, animated stalks,
+                //    red AIR BRAKE lever, gear shifter, sculpted brand steering wheel, flat-parked dual wipers, BOTH live
+                //    symmetrical side mirrors & high panoramic sightline OVER the dash!) to ALL 3 playable coaches!
+                if (ets2DashPrefab != null)
                 {
-                    Vector3 swLocal = veh.transform.InverseTransformPoint(veh.steeringWheelVisual.position);
-                    var dashInst = (GameObject)PrefabUtility.InstantiatePrefab(ets2DashPrefab);
-                    dashInst.name = "ETS2_Scania_MAN_RealDashboard";
-                    dashInst.transform.SetParent(veh.transform, false);
-                    dashInst.transform.localPosition = new Vector3(swLocal.x, swLocal.y + 0.13f, swLocal.z + 0.30f);
-                    dashInst.transform.localRotation = Quaternion.identity;
-                    dashInst.transform.localScale = Vector3.one * 1.05f;
-                    foreach (var col in dashInst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
-
-                    // Frame Driver Cockpit Camera cleanly right behind steering wheel & glowing backlit ETS2 gauges!
-                    if (veh.cockpitCameraAnchor != null)
-                    {
-                        veh.cockpitCameraAnchor.localPosition = new Vector3(swLocal.x, swLocal.y + 0.38f, swLocal.z - 0.44f);
-                        veh.cockpitCameraAnchor.localRotation = Quaternion.Euler(7.0f, 0f, 0f);
-                    }
+                    string brandBadge = fi == 0 ? "SCANIA" : (fi == 1 ? "MAN" : "MARCOPOLO");
+                    string shortTitle = fi == 0 ? "SCANIA MF 1200" : (fi == 1 ? "MAN LION'S COACH" : "MARCOPOLO 1800 DD");
+                    AttachUnifiedPanoramicEts2Cockpit(veh, ets2DashPrefab, brandBadge, shortTitle, matSharedBlk, matSharedChr);
                 }
 
                 // 2. For Scania MF 1200: add sleek Modern Kenyan Painted Trim Stripes + Hinged Opening Left Luggage Bay Doors!
@@ -3421,7 +3426,8 @@ namespace KenyaStreetSim.Editor
             chassisCol.center = new Vector3(0f, fullH * 0.52f, 0f);
             chassisCol.size = new Vector3(halfW * 1.92f, fullH * 0.78f, halfL * 1.94f);
 
-            bool isOwnedBlenderHero = goName.StartsWith("Savanna_", System.StringComparison.OrdinalIgnoreCase);
+            bool isOwnedBlenderHero = goName.StartsWith("Savanna_", System.StringComparison.OrdinalIgnoreCase)
+                                   || goName.StartsWith("Marcopolo_G8_", System.StringComparison.OrdinalIgnoreCase);
 
             // Kenyan Yellow Plates & Lamps:
             // For our Blender 5.3 owned heroes, bind directly to the vehicle's real recessed Blender headlights,
@@ -3435,10 +3441,23 @@ namespace KenyaStreetSim.Editor
                 foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
                 {
                     string rn = r.name;
-                    if (rn.StartsWith("HeadL_") || rn.StartsWith("DRL_") || rn.StartsWith("FogF_")) hList.Add(r);
-                    else if (rn.StartsWith("Tail_") || rn.StartsWith("RearTopBrake")) bList.Add(r);
-                    else if (rn.StartsWith("IndF_-1") || rn.StartsWith("IndR_-1")) lInd.Add(r);
-                    else if (rn.StartsWith("IndF_1") || rn.StartsWith("IndR_1")) rInd.Add(r);
+                    bool matched = false;
+                    if (rn.StartsWith("HeadL_") || rn.StartsWith("DRL_") || rn.StartsWith("FogF_")) { hList.Add(r); matched = true; }
+                    else if (rn.StartsWith("Tail_") || rn.StartsWith("RearTopBrake")) { bList.Add(r); matched = true; }
+                    else if (rn.StartsWith("IndF_-1") || rn.StartsWith("IndR_-1")) { lInd.Add(r); matched = true; }
+                    else if (rn.StartsWith("IndF_1") || rn.StartsWith("IndR_1")) { rInd.Add(r); matched = true; }
+
+                    if (!matched && r.sharedMaterials != null)
+                    {
+                        foreach (var m in r.sharedMaterials)
+                        {
+                            if (m == null) continue;
+                            if (m.name.StartsWith("Headlight_Bulb") && !hList.Contains(r)) hList.Add(r);
+                            else if (m.name.StartsWith("Taillight_Bulb") && !bList.Contains(r)) bList.Add(r);
+                            else if (m.name.StartsWith("Indicator_Left_Bulb") && !lInd.Contains(r)) lInd.Add(r);
+                            else if (m.name.StartsWith("Indicator_Right_Bulb") && !rInd.Contains(r)) rInd.Add(r);
+                        }
+                    }
                 }
                 ctrl.headlightRenderers = hList.ToArray();
                 ctrl.brakeLightRenderers = bList.ToArray();
@@ -3561,7 +3580,7 @@ namespace KenyaStreetSim.Editor
 
                 foreach (var t in inst.GetComponentsInChildren<Transform>(true))
                 {
-                    if (t.name.StartsWith("Wheel_") && t.GetComponent<Renderer>() != null)
+                    if (t.name.StartsWith("Wheel_") && !t.name.EndsWith("_Steer_Pivot") && !t.name.EndsWith("_Rim") && t.GetComponent<Renderer>() != null)
                         blenderWheels.Add(t);
                     else if (t.name.StartsWith("Coach_PassengerDoor_Pivot"))
                         blenderCoachDoor = t;
@@ -3620,18 +3639,21 @@ namespace KenyaStreetSim.Editor
 
                     var wcGo = new GameObject($"WC_{bw.name}");
                     wcGo.transform.SetParent(wcRoot, false);
-                    wcGo.transform.localPosition = new Vector3(localPos.x, rad + 0.08f, localPos.z);
+                    wcGo.transform.localPosition = new Vector3(localPos.x, rad + 0.12f, localPos.z);
                     var wc = wcGo.AddComponent<WheelCollider>();
                     wc.radius = rad;
-                    wc.suspensionDistance = 0.22f;
-                    wc.mass = 45f;
+                    wc.suspensionDistance = 0.24f;
+                    wc.mass = 60f;
+                    float perWheelSpring = isCoach
+                        ? Mathf.Max(68000f, (massKg * 9.81f / Mathf.Max(4, blenderWheels.Count)) / 0.11f)
+                        : 48000f;
                     var spr = wc.suspensionSpring;
-                    spr.spring = isCoach ? 58000f : 44000f;
-                    spr.damper = isCoach ? 6200f : 4800f;
-                    spr.targetPosition = 0.45f;
+                    spr.spring = perWheelSpring;
+                    spr.damper = perWheelSpring * 0.115f;
+                    spr.targetPosition = 0.50f;
                     wc.suspensionSpring = spr;
                     var fwdF = wc.forwardFriction; fwdF.stiffness = 1.65f; wc.forwardFriction = fwdF;
-                    var sideF = wc.sidewaysFriction; sideF.stiffness = 1.85f; wc.sidewaysFriction = sideF;
+                    var sideF = wc.sidewaysFriction; sideF.stiffness = isCoach ? 1.65f : 1.85f; wc.sidewaysFriction = sideF;
 
                     // Wrap Blender wheel inside an axle-centered identity pivot so WheelCollider.GetWorldPose rolls & steers cleanly!
                     var pivot = new GameObject($"Visual_{bw.name}").transform;
@@ -3645,7 +3667,8 @@ namespace KenyaStreetSim.Editor
                         collider = wc,
                         visualMesh = pivot,
                         isSteer = isSteer,
-                        isDrive = isDrive
+                        isDrive = isDrive,
+                        isLeft = bw.name.Contains("_FL") || bw.name.Contains("_RL") || bw.name.Contains("_ML")
                     });
                 }
                 ctrl.wheels = wheelEntries.ToArray();
@@ -4026,6 +4049,270 @@ namespace KenyaStreetSim.Editor
             tmp.textWrappingMode = noWrap ? TextWrappingModes.NoWrap : TextWrappingModes.Normal;
             tmp.rectTransform.sizeDelta = rectSize;
             return tmp;
+        }
+
+        /// <summary>
+        /// Attaches the complete verified panoramic ETS2 3D coach cockpit (sculpted dashboard, slim glare hood,
+        /// live sweeping Speedo/RPM needles, digital Trip Computer LCD, live Nav Controls screen, 7 glowing telltales,
+        /// 6 illuminated labeled 3D rocker switches, animated turn/retarder stalks, red AIR BRAKE lever, gear shifter,
+        /// sculpted brand steering wheel, flat-parked dual wipers, BOTH symmetrical live side mirrors & unobstructed
+        /// panoramic front sightline looking OVER the dash) to any playable coach in KenyaTownStreets.unity!
+        /// </summary>
+        private static void AttachUnifiedPanoramicEts2Cockpit(
+            KenyaStreetVehicle veh, GameObject ets2DashPrefab, string brandBadge, string shortTitle,
+            Material matBlack, Material matChrome)
+        {
+            if (veh == null || ets2DashPrefab == null) return;
+
+            Material matLeather  = GetMat("Ets2Coach_Leather",   new Color(0.10f, 0.11f, 0.13f), 0.32f, 0.08f);
+            Material matSoftDash = GetMat("Ets2Coach_SoftDash",  new Color(0.14f, 0.155f, 0.18f), 0.25f, 0.08f);
+            Material matLedBase  = GetMat("Ets2Coach_Telltale",  new Color(0.15f, 0.18f, 0.20f), 0.55f, 0.0f, Color.white * 0.2f);
+            Material matWiperRub = GetMat("Ets2Coach_WiperRub",  new Color(0.06f, 0.065f, 0.075f), 0.18f, 0.05f);
+
+            var mir = veh.GetComponent<KenyaVehicleMirrors>();
+            if (mir == null) mir = veh.gameObject.AddComponent<KenyaVehicleMirrors>();
+
+            // Replace any older overlapping procedural cockpit-only rig cleanly while keeping 100% of exterior bus intact!
+            if (mir.cockpitOnlyRig != null)
+            {
+                Object.DestroyImmediate(mir.cockpitOnlyRig);
+                mir.cockpitOnlyRig = null;
+            }
+
+            // Measure coach hull forward nose & half-width cleanly in vehicle-local space
+            float halfW = 1.30f;
+            float frontZ = 7.20f;
+            var bc = veh.GetComponent<BoxCollider>();
+            if (bc != null)
+            {
+                halfW = Mathf.Clamp(bc.size.x * 0.5f, 1.18f, 1.38f);
+                frontZ = Mathf.Clamp(bc.center.z + bc.size.z * 0.5f, 6.60f, 7.60f);
+            }
+
+            float cabY = 2.22f;
+            float cabZ = frontZ + 0.34f;
+            float driverX = 0.26f;
+
+            var cockpitRig = new GameObject("Ets2PanoramicCockpitRig").transform;
+            cockpitRig.SetParent(veh.transform, false);
+            cockpitRig.localPosition = new Vector3(0f, cabY, cabZ);
+
+            var cCtrl = veh.GetComponent<KenyaEts2CockpitController>() ?? veh.gameObject.AddComponent<KenyaEts2CockpitController>();
+            cCtrl.vehicle = veh;
+            cCtrl.doorAndWipers = veh.GetComponent<KenyaVehicleDoorAndWipers>();
+            cCtrl.passengerCabin = veh.GetComponent<KenyaBusPassengerCabin>();
+            cCtrl.cockpitRigRoot = cockpitRig.gameObject;
+            cCtrl.coachShortTitle = shortTitle;
+
+            // 1. Sculpted ETS2 Bus Dashboard GLB positioned low enough for panoramic road view over the gauges!
+            Vector3 dashOrigin = new Vector3(driverX, -0.25f, 0.42f);
+            var dashInst = (GameObject)PrefabUtility.InstantiatePrefab(ets2DashPrefab);
+            dashInst.name = "ETS2_Bus_Dashboard_Model";
+            dashInst.transform.SetParent(cockpitRig, false);
+            dashInst.transform.localPosition = dashOrigin;
+            dashInst.transform.localRotation = Quaternion.identity;
+            dashInst.transform.localScale = Vector3.one;
+            if (PrefabUtility.IsPartOfPrefabInstance(dashInst))
+                PrefabUtility.UnpackPrefabInstance(dashInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            foreach (var col in dashInst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+
+            Transform dashClusterScreen = null;
+            Transform dashNavScreen = null;
+            Transform airBrakeKnob = null;
+            var rockers = new Transform[6];
+            var leds = new Renderer[6];
+
+            foreach (var t in dashInst.GetComponentsInChildren<Transform>(true))
+            {
+                string n = t.name;
+                if (n == "SpeedNeedlePivot") cCtrl.speedNeedlePivot = t;
+                else if (n == "RpmNeedlePivot") cCtrl.rpmNeedlePivot = t;
+                else if (n == "DashClusterScreen") dashClusterScreen = t;
+                else if (n == "DashNavScreen") dashNavScreen = t;
+                else if (n == "CenterConsoleWing")
+                {
+                    t.localScale = new Vector3(1.0f, 0.65f, 0.80f);
+                    t.localPosition += new Vector3(0f, -0.055f, 0.14f);
+                }
+                else if (n == "ClusterGlareHood")
+                {
+                    t.localScale = new Vector3(1.0f, 0.65f, 0.85f);
+                    t.localPosition += new Vector3(0f, -0.025f, 0f);
+                }
+                else if (n == "StalkIndicatorL") cCtrl.indicatorStalkPivot = t;
+                else if (n == "StalkRetarderR") cCtrl.retarderStalkPivot = t;
+                else if (n == "AirBrakeLever") cCtrl.airBrakeLeverPivot = t;
+                else if (n == "AirBrakeKnobRed") airBrakeKnob = t;
+                else if (n.StartsWith("RockerSw_") && int.TryParse(n.Substring(9), out int si) && si >= 0 && si < 6)
+                    rockers[si] = t;
+                else if (n.StartsWith("RockerLED_") && int.TryParse(n.Substring(10), out int li) && li >= 0 && li < 6)
+                    leds[li] = t.GetComponent<Renderer>();
+            }
+            if (cCtrl.airBrakeLeverPivot != null && airBrakeKnob != null)
+                airBrakeKnob.SetParent(cCtrl.airBrakeLeverPivot, true);
+
+            cCtrl.rockerSwitches = rockers;
+            cCtrl.rockerLeds = leds;
+
+            string[] swLabels = { "LIGHT\n[L]", "HAZ\n[Z]", "WIPER\n[K]", "CABIN\n[I]", "DOOR\n[O]", "RET\n[J]" };
+            for (int i = 0; i < 6; i++)
+            {
+                if (rockers[i] == null) continue;
+                Vector3 swPos = cockpitRig.InverseTransformPoint(rockers[i].position);
+                CreateWorldSignText($"SwLabel_{i}", cockpitRig, swLabels[i],
+                    new Vector3(swPos.x, swPos.y - 0.042f, swPos.z - 0.036f),
+                    new Vector2(0.056f, 0.036f), 0.10f, new Color(0.90f, 0.96f, 1f), Quaternion.Euler(14f, 18f, 0f), noWrap: false);
+            }
+            if (cCtrl.airBrakeLeverPivot != null)
+            {
+                Vector3 abPos = cockpitRig.InverseTransformPoint(cCtrl.airBrakeLeverPivot.position);
+                CreateWorldSignText("AirBrakeLabel", cockpitRig, "AIR BRAKE",
+                    new Vector3(abPos.x, abPos.y - 0.105f, abPos.z - 0.090f),
+                    new Vector2(0.16f, 0.048f), 0.12f, new Color(1f, 0.50f, 0.44f), Quaternion.Euler(14f, -14f, 0f), noWrap: false);
+            }
+
+            // Full-width wrap-around cab deck placed cleanly BEHIND gauges & BELOW switches (zero clipping!)
+            CreateBox("DashDeckWide",     cockpitRig, new Vector3(0f, -0.34f, 0.96f),  new Vector3(2.42f, 0.10f, 0.34f), matSoftDash, false);
+            CreateBox("DashLowerWide",    cockpitRig, new Vector3(0f, -0.62f, 0.66f),  new Vector3(2.40f, 0.42f, 0.56f), matLeather, false);
+            CreateBox("DashChromeAccent", cockpitRig, new Vector3(0f, -0.415f, 0.38f), new Vector3(2.26f, 0.014f, 0.022f), matChrome, false);
+
+            // 2. Live Digital Trip Computer LCD mounted FLUSH on DashClusterScreen
+            Transform clusterHost = dashClusterScreen != null ? dashClusterScreen : cockpitRig;
+            Vector3 lcdLocalPos = dashClusterScreen != null
+                ? new Vector3(0f, -0.052f, -0.012f)
+                : new Vector3(driverX, -0.26f, 0.62f);
+            cCtrl.tripComputerText = CreateWorldSignText("TripComputerLCD", clusterHost, "000 km/h  N\nAIR 8.4 BAR | FUEL 88%\nRET 0 | CC OFF",
+                lcdLocalPos, new Vector2(0.165f, 0.088f), 0.105f, new Color(0.80f, 0.98f, 1f), Quaternion.identity, noWrap: false);
+
+            // 3. Live Center Infotainment / All-Controls Monitor Text mounted FLUSH on DashNavScreen
+            Transform navHost = dashNavScreen != null ? dashNavScreen : cockpitRig;
+            Vector3 navLocalPos = dashNavScreen != null
+                ? new Vector3(0f, 0.0f, -0.010f)
+                : new Vector3(driverX - 0.49f, -0.20f, 0.49f);
+            Quaternion navLocalRot = dashNavScreen != null ? Quaternion.identity : Quaternion.Euler(0f, 18f, 0f);
+            cCtrl.navScreenText = CreateWorldSignText("NavControlsScreenText", navHost, $"{shortTitle}\nREADY",
+                navLocalPos, new Vector2(0.28f, 0.21f), 0.145f, Color.white, navLocalRot, noWrap: false);
+
+            // 4. Seven Glowing/Blinking ETS2 Instrument Cluster Telltales mounted FLUSH along top brow of DashClusterScreen
+            float ttY = dashClusterScreen != null ? 0.094f : -0.14f;
+            float ttZ = dashClusterScreen != null ? -0.012f : 0.62f;
+            float ttX0 = dashClusterScreen != null ? 0f : driverX;
+            cCtrl.telltaleLeft       = MakeCockpitTelltale(clusterHost, "TT_Left",   "<",   new Vector3(ttX0 - 0.195f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleHeadlights = MakeCockpitTelltale(clusterHost, "TT_Light",  "LGT", new Vector3(ttX0 - 0.130f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleBrake      = MakeCockpitTelltale(clusterHost, "TT_Brake",  "(P)", new Vector3(ttX0 - 0.065f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleHazard     = MakeCockpitTelltale(clusterHost, "TT_Hazard", "HAZ", new Vector3(ttX0 + 0.000f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleWipers     = MakeCockpitTelltale(clusterHost, "TT_Wiper",  "WIP", new Vector3(ttX0 + 0.065f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleCruise     = MakeCockpitTelltale(clusterHost, "TT_Cruise", "CC",  new Vector3(ttX0 + 0.130f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleRight      = MakeCockpitTelltale(clusterHost, "TT_Right",  ">",   new Vector3(ttX0 + 0.195f, ttY, ttZ), matLedBase);
+
+            // 5. Real Sculpted 32x12 Smooth Leather Brand Steering Wheel framed cleanly above HUD!
+            cCtrl.cockpitSteeringWheel = KenyaVehicleFeaturesBuilder.BuildSmoothSteeringWheel(
+                cockpitRig,
+                new Vector3(driverX, -0.315f, 0.34f),
+                tiltPitchDeg: 64f,
+                scaleFactor: 0.84f,
+                brandLabel: brandBadge,
+                matLeather: matLeather,
+                matChrome: matChrome,
+                matDarkHub: matBlack);
+            var badge = cCtrl.cockpitSteeringWheel.Find("WheelBrandBadge");
+            if (badge != null && badge.TryGetComponent<TextMeshPro>(out var badgeTmp))
+            {
+                badge.localPosition = new Vector3(0f, 0.048f, 0f);
+                badgeTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                badgeTmp.fontSize = 0.082f;
+                badgeTmp.color = Color.white;
+                badgeTmp.rectTransform.sizeDelta = new Vector2(0.16f, 0.032f);
+            }
+
+            // 6. Animated Gear Selector Lever on driver's left lower console
+            var shifter = new GameObject("GearShiftLever").transform;
+            shifter.SetParent(cockpitRig, false);
+            shifter.localPosition = new Vector3(driverX - 0.25f, -0.51f, 0.34f);
+            shifter.localRotation = Quaternion.Euler(10f, 0f, -5f);
+            CreateCylinder("ShiftBoot", shifter, new Vector3(0f, 0.03f, 0f), new Vector3(0.075f, 0.045f, 0.075f), matLeather);
+            CreateCylinder("ShiftRod",  shifter, new Vector3(0f, 0.11f, 0f), new Vector3(0.014f, 0.10f, 0.014f), matChrome);
+            var knob = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            knob.name = "ShiftKnob";
+            knob.transform.SetParent(shifter, false);
+            knob.transform.localPosition = new Vector3(0f, 0.20f, 0f);
+            knob.transform.localScale = new Vector3(0.045f, 0.052f, 0.045f);
+            Object.DestroyImmediate(knob.GetComponent<Collider>());
+            knob.GetComponent<Renderer>().sharedMaterial = matLeather;
+            cCtrl.gearShiftLeverPivot = shifter;
+
+            // 7. Wide Panoramic Cab A-Pillars, Roof Header & Driver Sun Visor
+            var pilL = CreateBox("CabAPillarL", cockpitRig, new Vector3(-1.26f, 0.36f, 0.72f), new Vector3(0.085f, 1.48f, 0.11f), matLeather, false);
+            pilL.transform.localRotation = Quaternion.Euler(-14f, 0f, -3f);
+            var pilR = CreateBox("CabAPillarR", cockpitRig, new Vector3( 1.26f, 0.36f, 0.72f), new Vector3(0.085f, 1.48f, 0.11f), matLeather, false);
+            pilR.transform.localRotation = Quaternion.Euler(-14f, 0f,  3f);
+            CreateBox("CabRoofHeader",  cockpitRig, new Vector3(0f, 1.04f, 0.42f), new Vector3(2.68f, 0.14f, 0.56f), matSoftDash, false);
+            CreateBox("DriverSunVisor", cockpitRig, new Vector3(driverX, 0.94f, 0.26f), new Vector3(0.58f, 0.09f, 0.024f), matLeather, false);
+
+            // 8. Dual Animated 3D Cockpit Wipers parked sleek & flat along lower cowl!
+            var wiperRoot = new GameObject("CockpitWindshieldWipers").transform;
+            wiperRoot.SetParent(cockpitRig, false);
+            wiperRoot.localPosition = new Vector3(0.02f, -0.18f, 0.92f);
+            wiperRoot.localRotation = Quaternion.Euler(-12f, 0f, 0f);
+            cCtrl.wiperPivotL = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotL", new Vector3(-0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
+            cCtrl.wiperPivotR = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotR", new Vector3( 0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
+
+            // 9. BOTH WORKING LIVE ETS2 LEFT & RIGHT SIDE MIRRORS (symmetrically 100% inside 16:9 viewport!)
+            var mirL = BuildLiveSideMirrorHousing(cockpitRig, "Ets2MirrorL",
+                new Vector3(driverX - 0.88f, 0.28f, 0.56f),
+                new Vector3(-1.26f, 0.28f, 0.64f),
+                new Vector3(0f, -24f, 0f), new Vector2(0.21f, 0.42f), matBlack, matChrome);
+            var mirR = BuildLiveSideMirrorHousing(cockpitRig, "Ets2MirrorR",
+                new Vector3(driverX + 0.86f, 0.28f, 0.52f),
+                new Vector3( 1.24f, 0.28f, 0.62f),
+                new Vector3(0f,  26f, 0f), new Vector2(0.21f, 0.42f), matBlack, matChrome);
+
+            var camL = new GameObject("Ets2MirrorCamAnchorL").transform;
+            camL.SetParent(veh.transform, false);
+            camL.localPosition = new Vector3(-(halfW + 0.28f), cabY + 0.22f, frontZ - 0.35f);
+            camL.localRotation = Quaternion.Euler(4f, 169f, 0f);
+
+            var camR = new GameObject("Ets2MirrorCamAnchorR").transform;
+            camR.SetParent(veh.transform, false);
+            camR.localPosition = new Vector3( (halfW + 0.28f), cabY + 0.22f, frontZ - 0.35f);
+            camR.localRotation = Quaternion.Euler(4f, 191f, 0f);
+
+            // Wire cockpit mirrors cleanly to KenyaVehicleMirrors (only active inside Cockpit view!)
+            mir.leftMirrorSurfaces = new[] { mirL };
+            mir.rightMirrorSurfaces = new[] { mirR };
+            mir.leftMirrorCameraAnchor = camL;
+            mir.rightMirrorCameraAnchor = camR;
+            mir.cockpitOnlyRig = cockpitRig.gameObject;
+            cockpitRig.gameObject.SetActive(false);
+
+            // 10. High-Visibility Panoramic Cockpit Camera Anchor looking cleanly OVER the dashboard!
+            if (veh.cockpitCameraAnchor == null)
+            {
+                var anchor = new GameObject("CockpitCameraAnchor").transform;
+                anchor.SetParent(veh.transform, false);
+                veh.cockpitCameraAnchor = anchor;
+            }
+            veh.cockpitCameraAnchor.localPosition = new Vector3(driverX, cabY + 0.24f, cabZ - 0.34f);
+            veh.cockpitCameraAnchor.localRotation = Quaternion.Euler(14.5f, 0f, 0f);
+        }
+
+        private static Renderer MakeCockpitTelltale(Transform parent, string name, string symbol, Vector3 localPos, Material baseMat)
+        {
+            var quad = CreateBox(name, parent, localPos, new Vector3(0.046f, 0.024f, 0.006f), baseMat, false);
+            CreateWorldSignText(name + "_Txt", quad.transform, symbol,
+                new Vector3(0f, 0f, -0.008f), new Vector2(0.048f, 0.026f), 0.115f, Color.white, Quaternion.identity, noWrap: true);
+            return quad.GetComponent<Renderer>();
+        }
+
+        private static Transform BuildCockpitWiperArm(Transform parent, string name, Vector3 localPos, float bladeLen, Material matRub, Material matBlk)
+        {
+            var pivot = new GameObject(name).transform;
+            pivot.SetParent(parent, false);
+            pivot.localPosition = localPos;
+            pivot.localRotation = Quaternion.Euler(0f, 0f, -82f);
+            CreateBox("Arm",   pivot, new Vector3(0f, bladeLen * 0.42f, 0f), new Vector3(0.014f, bladeLen * 0.84f, 0.012f), matBlk, false);
+            CreateBox("Blade", pivot, new Vector3(0.01f, bladeLen * 0.68f, 0.008f), new Vector3(0.020f, bladeLen * 0.56f, 0.014f), matRub, false);
+            return pivot;
         }
 
         private static void SetBuildSettingsScene(string path)

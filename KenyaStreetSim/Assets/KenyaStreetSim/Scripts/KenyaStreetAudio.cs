@@ -15,6 +15,7 @@ namespace KenyaStreetSim
         public enum EngineProfile
         {
             HeavyCoachDiesel,
+            VolvoCoachTurbo,
             IsuzuCargoDiesel,
             PoliceLandCruiserV8
         }
@@ -39,9 +40,13 @@ namespace KenyaStreetSim
         private AudioSource ambientSource;
         private AudioSource engineSource;
         private AudioSource engineLoadSource;
+        private AudioSource engineHighSource;
         private AudioSource turboSource;
+        private AudioSource retarderSource;
         private AudioLowPassFilter engineLowPass;
         private AudioLowPassFilter engineLoadLowPass;
+        private AudioLowPassFilter engineHighLowPass;
+        private AudioLowPassFilter turboLowPass;
         private AudioSource sirenSource;
         private AudioSource rainSource;
         private AudioLowPassFilter rainLowPass;
@@ -50,17 +55,27 @@ namespace KenyaStreetSim
         private AudioSource sfxSource;
         private AudioSource uiSource;
 
+        private AudioClip volvoStartRealClip;
         private AudioClip scaniaIdleStudioClip;
         private AudioClip scaniaLoadStudioClip;
+        private AudioClip volvoHighRealClip;
         private AudioClip scaniaTurboSpoolClip;
         private AudioClip scaniaTurboFlutterClip;
+        private AudioClip volvoRetarderRealClip;
         private AudioClip scaniaAirBrakeStudioClip;
         private AudioClip scaniaDoorStudioClip;
 
         private float currentLoadVolumeFactor = 0.0f;
         private float currentLoadPitch = 0.88f;
+        private float currentHighVolumeFactor = 0.0f;
+        private float currentHighPitch = 0.86f;
         private float currentTurboVolumeFactor = 0.0f;
-        private float currentTurboPitch = 0.85f;
+        private float currentTurboPitch = 0.82f;
+        private float currentRetarderVolumeFactor = 0.0f;
+        private float currentRetarderPitch = 0.90f;
+        private float turboBoost01 = 0.0f;
+        private float prevTurboBoost01 = 0.0f;
+        private float startupDuckTimer = 0.0f;
         private float lastFlutterTime = -5f;
 
         private AudioClip ambientClip;
@@ -130,9 +145,9 @@ namespace KenyaStreetSim
 
             engineSource = CreateSource("EngineLoop", loop: true, spatial: false);
             engineSource.clip = scaniaIdleStudioClip != null ? scaniaIdleStudioClip : (realCoachEngineClip != null ? realCoachEngineClip : coachEngineClip);
-            engineSource.pitch = 0.94f;
+            engineSource.pitch = 0.96f;
             engineLowPass = engineSource.gameObject.AddComponent<AudioLowPassFilter>();
-            engineLowPass.cutoffFrequency = 1150f;
+            engineLowPass.cutoffFrequency = 1850f;
             engineSource.Play();
 
             engineLoadSource = CreateSource("EngineLoadLoop", loop: true, spatial: false);
@@ -140,14 +155,30 @@ namespace KenyaStreetSim
             engineLoadSource.pitch = 0.86f;
             engineLoadSource.volume = 0f;
             engineLoadLowPass = engineLoadSource.gameObject.AddComponent<AudioLowPassFilter>();
-            engineLoadLowPass.cutoffFrequency = 1450f;
+            engineLoadLowPass.cutoffFrequency = 2600f;
             engineLoadSource.Play();
+
+            engineHighSource = CreateSource("EngineHighCruiseLoop", loop: true, spatial: false);
+            engineHighSource.clip = volvoHighRealClip != null ? volvoHighRealClip : engineLoadSource.clip;
+            engineHighSource.pitch = 0.88f;
+            engineHighSource.volume = 0f;
+            engineHighLowPass = engineHighSource.gameObject.AddComponent<AudioLowPassFilter>();
+            engineHighLowPass.cutoffFrequency = 3800f;
+            if (engineHighSource.clip != null) engineHighSource.Play();
 
             turboSource = CreateSource("TurboSpoolLoop", loop: true, spatial: false);
             turboSource.clip = scaniaTurboSpoolClip;
-            turboSource.pitch = 0.82f;
+            turboSource.pitch = 0.78f;
             turboSource.volume = 0f;
+            turboLowPass = turboSource.gameObject.AddComponent<AudioLowPassFilter>();
+            turboLowPass.cutoffFrequency = 5600f;
             if (scaniaTurboSpoolClip != null) turboSource.Play();
+
+            retarderSource = CreateSource("VolvoRetarderLoop", loop: true, spatial: false);
+            retarderSource.clip = volvoRetarderRealClip;
+            retarderSource.pitch = 0.92f;
+            retarderSource.volume = 0f;
+            if (volvoRetarderRealClip != null) retarderSource.Play();
 
             sirenSource = CreateSource("PoliceSirenLoop", loop: true, spatial: false);
             sirenSource.clip = realPoliceSirenClip != null ? realPoliceSirenClip : policeSirenClip;
@@ -211,10 +242,20 @@ namespace KenyaStreetSim
                 engineLoadSource.volume = currentLoadVolumeFactor * sfxVolume * duck;
                 engineLoadSource.pitch = currentLoadPitch;
             }
+            if (engineHighSource != null)
+            {
+                engineHighSource.volume = currentHighVolumeFactor * sfxVolume * duck;
+                engineHighSource.pitch = currentHighPitch;
+            }
             if (turboSource != null)
             {
                 turboSource.volume = currentTurboVolumeFactor * sfxVolume * duck;
                 turboSource.pitch = currentTurboPitch;
+            }
+            if (retarderSource != null)
+            {
+                retarderSource.volume = currentRetarderVolumeFactor * sfxVolume * duck;
+                retarderSource.pitch = currentRetarderPitch;
             }
             if (sirenSource != null)
             {
@@ -305,37 +346,94 @@ namespace KenyaStreetSim
             sfxSource.PlayOneShot(wiperSwishClip, 0.14f);
         }
 
-        public void UpdateEngine(float speedKmh, float throttleAbs, bool isRunning, float rpmNormalized = 0f)
+        public void PlayEngineStartup()
+        {
+            if (sfxSource == null || volvoStartRealClip == null) return;
+            startupDuckTimer = 2.6f;
+            sfxSource.pitch = currentEngineProfile == EngineProfile.VolvoCoachTurbo ? 0.96f : 1.0f;
+            sfxSource.PlayOneShot(volvoStartRealClip, 0.72f);
+        }
+
+        public void UpdateEngine(float speedKmh, float throttleAbs, bool isRunning, float rpmNormalized = 0f, int retarderStage = 0, bool isBraking = false)
         {
             if (engineSource == null) return;
-            float rpm = Mathf.Clamp01(rpmNormalized);
-            float load = Mathf.Clamp01(throttleAbs * 0.72f + rpm * 0.42f);
-
-            // 1. Silky warm Scania 650-RPM idle bed fades gently as sweet throaty DC13 load roar rises!
-            float targetIdlePitch = isRunning ? Mathf.Lerp(0.92f, 1.44f, rpm * 0.85f + throttleAbs * 0.15f) : 0.86f;
-            float targetIdleVol   = isRunning ? Mathf.Lerp(0.28f, 0.14f, load) : 0.09f;
-
-            // 2. Sweet throaty Scania V8/DC13 pull under throttle & climbing hills!
-            float targetLoadPitch = isRunning ? Mathf.Lerp(0.72f, 1.34f, rpm * 0.88f + throttleAbs * 0.12f) : 0.70f;
-            float targetLoadVol   = isRunning ? Mathf.Lerp(0.05f, 0.44f, load * (0.45f + 0.55f * throttleAbs)) : 0.0f;
-
-            // 3. Musical Garrett Turbocharger Spool Whistle soaring smoothly under throttle!
-            float boost = Mathf.Clamp01(throttleAbs * 0.80f + Mathf.Max(0f, rpm - 0.25f) * 0.65f);
-            float targetTurboPitch = Mathf.Lerp(0.76f, 1.48f, rpm * 0.65f + boost * 0.35f);
-            float targetTurboVol   = isRunning ? Mathf.Lerp(0.0f, 0.19f, boost * boost) : 0.0f;
-
             float dt = Time.unscaledDeltaTime;
+            if (startupDuckTimer > 0f) startupDuckTimer = Mathf.Max(0f, startupDuckTimer - dt);
+            float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.4f, 0.4f, startupDuckTimer) : 1f;
+
+            bool inCabin = StreetGameLoop.Instance != null
+                        && StreetGameLoop.Instance.streetCamera != null
+                        && StreetGameLoop.Instance.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+            bool isVolvo = currentEngineProfile == EngineProfile.VolvoCoachTurbo;
+            // Subtle Volvo D11/D13 inline-6 pitch character (deeper 11-13L resonance vs Scania/MAN)
+            float pitchOffset = isVolvo ? 0.95f : 1.00f;
+
+            float rpm = Mathf.Clamp01(rpmNormalized);
+            float throttle = Mathf.Clamp01(throttleAbs);
+            float load = Mathf.Clamp01(throttle * 0.76f + rpm * 0.36f);
+
+            // Realistic physical Volvo turbocharger boost lag (spools smoothly under load, soft blow-off only on brisk high-boost lift-off!)
+            float boostTarget = (isRunning && !isBraking)
+                ? Mathf.Clamp01(throttle * (0.45f + 0.55f * rpm) + Mathf.Max(0f, rpm - 0.35f) * 0.45f)
+                : 0f;
+            float boostRate = boostTarget > turboBoost01 ? 1.85f : (isBraking ? 4.2f : 2.6f);
+            turboBoost01 = Mathf.MoveTowards(turboBoost01, boostTarget, boostRate * dt);
+            if (isRunning && !isBraking && prevTurboBoost01 > 0.68f && throttle < 0.08f && speedKmh > 32f)
+            {
+                PlayTurboFlutter();
+            }
+            prevTurboBoost01 = turboBoost01;
+
+            // 1. Real Volvo Deep Inline-6 Idle Layer (strong warm purr at idle, smoothly yields to Mid & High bands)
+            float idleWeight = Mathf.InverseLerp(0.68f, 0.05f, rpm) * (1f - throttle * 0.38f);
+            float targetIdlePitch = (isRunning ? Mathf.Lerp(0.92f, 1.32f, rpm * 0.80f + throttle * 0.12f) : 0.88f) * pitchOffset;
+            float targetIdleVol   = (isRunning ? Mathf.Lerp(0.10f, 0.42f, idleWeight) : 0.12f) * startMask;
+
+            // 2. Real Volvo Mid-RPM Heavy Diesel Load Pull Layer (muscular 6-cyl surge on fuel pedal, eases smoothly on braking!)
+            float midBand = Mathf.Sin(Mathf.Clamp01(rpm * 1.15f) * Mathf.PI);
+            float brakeEase = isBraking ? 0.35f : 1.0f;
+            float targetLoadPitch = (isRunning ? Mathf.Lerp(0.76f, 1.24f, rpm * 0.85f + throttle * 0.15f) : 0.74f) * pitchOffset;
+            float targetLoadVol   = (isRunning ? Mathf.Lerp(0.03f, 0.52f, Mathf.Clamp01(load * (0.45f + 0.55f * midBand) + throttle * 0.35f)) * brakeEase : 0.0f) * startMask;
+
+            // 3. Real Volvo High-RPM Highway Cruise & Exhaust Roar Layer (smoothly crossfades in at highway RPM!)
+            float highWeight = Mathf.InverseLerp(0.32f, 0.92f, rpm) * (0.55f + 0.45f * Mathf.Clamp01(speedKmh / 65f));
+            float targetHighPitch = (isRunning ? Mathf.Lerp(0.80f, 1.26f, rpm * 0.82f + Mathf.Clamp01(speedKmh / 120f) * 0.18f) : 0.78f) * pitchOffset;
+            float targetHighVol   = (isRunning ? Mathf.Lerp(0.0f, 0.46f, highWeight) * (isBraking ? 0.50f : 1.0f) : 0.0f) * startMask;
+
+            // 4. Real Volvo Turbocharger Spool Whistle (soars organically with real boost & RPM!)
+            float targetTurboPitch = Mathf.Lerp(0.74f, 1.42f, rpm * 0.62f + turboBoost01 * 0.38f);
+            float targetTurboVol   = (isRunning ? Mathf.Lerp(0.0f, isVolvo ? 0.34f : 0.28f, Mathf.Pow(turboBoost01, 1.35f)) : 0.0f) * startMask;
+
+            // 5. Real Volvo VEB+ / Hydraulic Retarder (ONLY when Retarder Stage 1 or 2 is explicitly engaged — NEVER noisy on normal foot braking!)
+            float retStrength = 0f;
+            if (isRunning && speedKmh > 14f && retarderStage > 0)
+            {
+                retStrength = retarderStage == 2 ? 0.75f : 0.42f;
+            }
+            float targetRetPitch = Mathf.Lerp(0.80f, 1.18f, rpm) * pitchOffset;
+            float targetRetVol   = retStrength * 0.32f * startMask;
+
             currentEnginePitch = Mathf.Lerp(currentEnginePitch, targetIdlePitch, dt * 7f);
             currentEngineVolumeFactor = Mathf.Lerp(currentEngineVolumeFactor, targetIdleVol, dt * 6f);
             currentLoadPitch = Mathf.Lerp(currentLoadPitch, targetLoadPitch, dt * 7f);
             currentLoadVolumeFactor = Mathf.Lerp(currentLoadVolumeFactor, targetLoadVol, dt * 6f);
-            currentTurboPitch = Mathf.Lerp(currentTurboPitch, targetTurboPitch, dt * 4.2f);
-            currentTurboVolumeFactor = Mathf.Lerp(currentTurboVolumeFactor, targetTurboVol, dt * 3.8f);
+            currentHighPitch = Mathf.Lerp(currentHighPitch, targetHighPitch, dt * 6f);
+            currentHighVolumeFactor = Mathf.Lerp(currentHighVolumeFactor, targetHighVol, dt * 5f);
+            currentTurboPitch = Mathf.Lerp(currentTurboPitch, targetTurboPitch, dt * 4.5f);
+            currentTurboVolumeFactor = Mathf.Lerp(currentTurboVolumeFactor, targetTurboVol, dt * 4.5f);
+            currentRetarderPitch = Mathf.Lerp(currentRetarderPitch, targetRetPitch, dt * 6f);
+            currentRetarderVolumeFactor = Mathf.Lerp(currentRetarderVolumeFactor, targetRetVol, dt * 5f);
 
+            // Acoustic double-glazed coach cabin warmth inside Cockpit vs full open exhaust outside!
+            float cabinScale = inCabin ? 0.72f : 1.0f;
             if (engineLowPass != null)
-                engineLowPass.cutoffFrequency = Mathf.Lerp(680f, 1450f, rpm * 0.6f + throttleAbs * 0.4f);
+                engineLowPass.cutoffFrequency = Mathf.Lerp(1100f, 2400f, rpm * 0.6f + throttle * 0.4f) * cabinScale;
             if (engineLoadLowPass != null)
-                engineLoadLowPass.cutoffFrequency = Mathf.Lerp(820f, 2200f, load);
+                engineLoadLowPass.cutoffFrequency = Mathf.Lerp(1500f, 3800f, load) * cabinScale;
+            if (engineHighLowPass != null)
+                engineHighLowPass.cutoffFrequency = Mathf.Lerp(2000f, 5200f, rpm) * cabinScale;
+            if (turboLowPass != null)
+                turboLowPass.cutoffFrequency = inCabin ? 4200f : 6500f;
 
             ApplyVolumes();
         }
@@ -343,10 +441,10 @@ namespace KenyaStreetSim
         public void PlayTurboFlutter()
         {
             if (sfxSource == null || scaniaTurboFlutterClip == null) return;
-            if (Time.time - lastFlutterTime < 0.45f) return;
+            if (Time.time - lastFlutterTime < 0.55f) return;
             lastFlutterTime = Time.time;
-            sfxSource.pitch = Random.Range(0.95f, 1.07f);
-            sfxSource.PlayOneShot(scaniaTurboFlutterClip, 0.34f);
+            sfxSource.pitch = Random.Range(0.95f, 1.06f);
+            sfxSource.PlayOneShot(scaniaTurboFlutterClip, 0.28f);
         }
 
         public void SetPoliceSiren(bool active)
@@ -367,10 +465,10 @@ namespace KenyaStreetSim
         {
             AudioClip clip = scaniaAirBrakeStudioClip != null ? scaniaAirBrakeStudioClip : airBrakeClip;
             if (sfxSource == null || clip == null) return;
-            if (Time.time - lastAirBrakeTime < 0.95f) return;
+            if (Time.time - lastAirBrakeTime < 1.15f) return;
             lastAirBrakeTime = Time.time;
-            sfxSource.pitch = Random.Range(0.94f, 1.06f);
-            sfxSource.PlayOneShot(clip, 0.66f);
+            sfxSource.pitch = Random.Range(0.96f, 1.04f);
+            sfxSource.PlayOneShot(clip, 0.36f);
         }
 
         public void PlayIndicatorTick(bool highTone)
@@ -516,13 +614,16 @@ namespace KenyaStreetSim
 
         private void BuildClips()
         {
-            // Load 44.1 kHz Studio Scania DC13 / V8, Garrett Turbo, Air-Brake & Pneumatic Door WAVs from Resources/Audio/!
-            scaniaIdleStudioClip     = Resources.Load<AudioClip>("Audio/Scania_Engine_Idle");
-            scaniaLoadStudioClip     = Resources.Load<AudioClip>("Audio/Scania_Engine_Load");
-            scaniaTurboSpoolClip     = Resources.Load<AudioClip>("Audio/Scania_Turbo_Spool");
-            scaniaTurboFlutterClip   = Resources.Load<AudioClip>("Audio/Scania_Turbo_Flutter");
-            scaniaAirBrakeStudioClip = Resources.Load<AudioClip>("Audio/Scania_AirBrake_Hiss");
-            scaniaDoorStudioClip     = Resources.Load<AudioClip>("Audio/Scania_Door_Pneumatic");
+            // Load REAL field-recorded 44.1 kHz Volvo Turbo Coach engine, turbo, retarder, air-brake & door WAVs!
+            volvoStartRealClip       = Resources.Load<AudioClip>("Audio/Volvo_Engine_Start");
+            scaniaIdleStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Engine_Idle") ?? Resources.Load<AudioClip>("Audio/Scania_Engine_Idle");
+            scaniaLoadStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Engine_Load") ?? Resources.Load<AudioClip>("Audio/Scania_Engine_Load");
+            volvoHighRealClip        = Resources.Load<AudioClip>("Audio/Volvo_Engine_High");
+            scaniaTurboSpoolClip     = Resources.Load<AudioClip>("Audio/Volvo_Turbo_Spool") ?? Resources.Load<AudioClip>("Audio/Scania_Turbo_Spool");
+            scaniaTurboFlutterClip   = Resources.Load<AudioClip>("Audio/Volvo_Turbo_Blowoff") ?? Resources.Load<AudioClip>("Audio/Scania_Turbo_Flutter");
+            volvoRetarderRealClip    = Resources.Load<AudioClip>("Audio/Volvo_Retarder_Brake");
+            scaniaAirBrakeStudioClip = Resources.Load<AudioClip>("Audio/Volvo_AirBrake_Hiss") ?? Resources.Load<AudioClip>("Audio/Scania_AirBrake_Hiss");
+            scaniaDoorStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Door_Pneumatic") ?? Resources.Load<AudioClip>("Audio/Scania_Door_Pneumatic");
 
             const int sr = 22050;
             ambientClip = SynthesizeAmbientBed(sr, 6.0f);

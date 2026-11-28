@@ -135,7 +135,7 @@ namespace KenyaStreetSim
                     if (cam != null) cam.fieldOfView = 55f;
                     break;
                 case CameraMode.CockpitRHD:
-                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 76f, allowFreeLook: true);
+                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 68f, allowFreeLook: true);
                     break;
                 case CameraMode.PassengerCabin:
                     UpdatePassengerCabinCamera();
@@ -210,7 +210,7 @@ namespace KenyaStreetSim
                     UpdateChaseCamera();
                     break;
                 case CameraMode.CockpitRHD:
-                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 76f, allowFreeLook: true);
+                    UpdateAnchorCamera(targetVehicle.cockpitCameraAnchor, 68f, allowFreeLook: true);
                     break;
                 case CameraMode.PassengerCabin:
                     UpdatePassengerCabinCamera();

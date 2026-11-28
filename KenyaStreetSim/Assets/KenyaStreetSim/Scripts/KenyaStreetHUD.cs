@@ -63,6 +63,14 @@ namespace KenyaStreetSim
         private Image[] manualGearBtnBgs;
         private readonly int[] manualGearValues = { -1, 0, 1, 2, 3, 4, 5, 6, 7, 8 };
 
+        // Real Bus Floor Pedals (Holdable BRAKE + FUEL + Parking Brake toggle synced live with keyboard & mouse!)
+        private Image brakePedalBg;
+        private Image brakePedalFill;
+        private Image fuelPedalBg;
+        private Image fuelPedalFill;
+        private Image parkingBrakeBg;
+        private TextMeshProUGUI parkingBrakeLabel;
+
         // Game Feel & Transition Overlays
         private Image flashOverlay;
         private Image fadeCurtain;
@@ -248,6 +256,20 @@ namespace KenyaStreetSim
                 }
                 if (vehicleBadgeText != null)
                     vehicleBadgeText.text = $"{veh.displayName}  •  [V] Switch";
+
+                // Live visual travel & glow on Real Bus Floor Pedals (reflects BOTH mouse hold AND W/S/Space keys!)
+                if (brakePedalFill != null)
+                    brakePedalFill.fillAmount = Mathf.Clamp01(veh.BrakePressure01);
+                if (brakePedalBg != null)
+                    brakePedalBg.color = veh.IsBraking ? Palette.Hex("#B82018") : Palette.Hex("#3A1A1A");
+                if (fuelPedalFill != null)
+                    fuelPedalFill.fillAmount = Mathf.Clamp01(veh.FuelPedal01);
+                if (fuelPedalBg != null)
+                    fuelPedalBg.color = veh.FuelPedal01 > 0.05f ? Palette.Hex("#148A48") : Palette.Hex("#173626");
+                if (parkingBrakeBg != null)
+                    parkingBrakeBg.color = veh.ParkingBrakeOn ? Palette.Hex("#CC241C") : Palette.Hex("#202A38");
+                if (parkingBrakeLabel != null)
+                    parkingBrakeLabel.text = veh.ParkingBrakeOn ? "P-BRK: ON" : "P-BRK";
             }
 
             if (gpsGuideText != null && KenyaGpsRouteGuide.Instance != null)
@@ -893,6 +915,22 @@ namespace KenyaStreetSim
             gearValueText = CreateText("GearVal", gearPill, "N", 38f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             StretchRect(gearValueText.rectTransform, 0f, 0f, 0f, 0f);
 
+            // REAL BUS PEDALS DECK (Hold BRAKE to stop smoothly to 0 km/h, hold FUEL to drive forward, tap P-BRK to park!)
+            var pedalDeck = CreateBorderedCornerPanel("RealBusPedalsDeck", gr, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-348f, 26f), new Vector2(236f, 152f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 2f);
+            BuildHoldPedal(pedalDeck, "BrakePedalBtn", "BRAKE\n[S / SPC]", new Vector2(-58f, 14f), new Vector2(96f, 96f),
+                Palette.Hex("#3A1A1A"), Palette.Hex("#FF4433"),
+                out brakePedalBg, out brakePedalFill,
+                held => StreetGameLoop.Instance?.ActiveVehicle?.SetExternalBrakePedal(held ? 1f : 0f));
+            BuildHoldPedal(pedalDeck, "FuelPedalBtn", "FUEL\n[W / UP]", new Vector2(58f, 14f), new Vector2(96f, 96f),
+                Palette.Hex("#173626"), Palette.Hex("#24E07A"),
+                out fuelPedalBg, out fuelPedalFill,
+                held => StreetGameLoop.Instance?.ActiveVehicle?.SetExternalFuelPedal(held ? 1f : 0f));
+            var pBrkBtn = CreateButton("ParkingBrakeBtn", pedalDeck, "P-BRK", new Vector2(0f, -52f), new Vector2(212f, 28f),
+                Palette.Hex("#202A38"), Palette.UiTextPrimary, () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleParkingBrake());
+            parkingBrakeBg = pBrkBtn.GetComponent<Image>();
+            parkingBrakeLabel = pBrkBtn.GetComponentInChildren<TextMeshProUGUI>();
+            if (parkingBrakeLabel != null) parkingBrakeLabel.fontSize = 13f;
+
             // LEFT-SIDE VERTICAL BUSSID CONTROL RAIL (Door, 3-Stage Dim/Full Light, Pass Light Flash, Wiper, Hazard, Turn Signals, Cabin!)
             var leftRail = CreateBorderedCornerPanel("BussidLeftControlRail", gr, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(26f, 22f), new Vector2(154f, 434f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 1.5f);
             (string lbl, Color col, UnityEngine.Events.UnityAction act)[] leftActions =
@@ -1151,6 +1189,44 @@ namespace KenyaStreetSim
             slider.maxValue = 1f;
             slider.value = 0.8f;
             slider.onValueChanged.AddListener(onChanged);
+        }
+
+        private void BuildHoldPedal(
+            RectTransform parent, string name, string label, Vector2 anchoredPos, Vector2 size,
+            Color baseColor, Color fillColor, out Image bgImg, out Image fillImg, System.Action<bool> onHeld)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(KenyaHoldPedalButton));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            bgImg = go.GetComponent<Image>();
+            bgImg.sprite = solidSprite;
+            bgImg.color = baseColor;
+
+            // Vertical live pressure fill inside pedal
+            var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(go.transform, false);
+            StretchRect(fillGo.GetComponent<RectTransform>(), 4f, 4f, -4f, -4f);
+            fillImg = fillGo.GetComponent<Image>();
+            fillImg.sprite = solidSprite;
+            fillImg.color = Palette.WithAlpha(fillColor, 0.45f);
+            fillImg.type = Image.Type.Filled;
+            fillImg.fillMethod = Image.FillMethod.Vertical;
+            fillImg.fillOrigin = (int)Image.OriginVertical.Bottom;
+            fillImg.fillAmount = 0f;
+            fillImg.raycastTarget = false;
+
+            var txt = CreateText("Label", rt, label, 15.5f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            txt.raycastTarget = false;
+            StretchRect(txt.rectTransform, 4f, 4f, -4f, -4f);
+
+            var hold = go.GetComponent<KenyaHoldPedalButton>();
+            hold.OnHeldChanged += onHeld;
         }
 
         private Image CreateProgressBar(string name, RectTransform parent, float x, float y, float width, float height, Color fillColor)

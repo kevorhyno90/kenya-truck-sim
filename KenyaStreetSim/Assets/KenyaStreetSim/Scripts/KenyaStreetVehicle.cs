@@ -84,6 +84,11 @@ namespace KenyaStreetSim
         public float SteerInput { get; private set; }
         public bool IsBraking { get; private set; }
         public float BrakePressure01 { get; private set; }
+        public float FuelPedal01 { get; private set; }
+        public float ExternalFuelPedal01 { get; private set; }
+        public float ExternalBrakePedal01 { get; private set; }
+        public bool ParkingBrakeOn { get; private set; }
+        public float AirPressureBar { get; private set; } = 8.4f;
 
         // 8-Speed + Reverse + Neutral Transmission (AUTO or MANUAL!)
         public bool IsManualTransmission { get; private set; }
@@ -125,6 +130,10 @@ namespace KenyaStreetSim
         private float smoothedSteerInput;
         private float smoothedThrottleInput;
         private float prevBrakePressure;
+        private bool wasBrakingPedal;
+        private float peakBrakeInPress;
+        private bool brakeToStopLatched;
+        private bool wantsReverseFromStop;
         private float lastCollisionTime = -10f;
         private float blinkTimer;
         private float passFlashTimer;
@@ -166,28 +175,31 @@ namespace KenyaStreetSim
         private void ConfigureFunctionalAirRideSprings()
         {
             if (wheels == null || wheels.Length == 0 || Rb == null) return;
-            // Plush, responsive real Kenyan coach air-ride springs: visibly absorb bumps, dip gently on braking & squat on takeoff!
+            // Balanced plush real Kenyan coach air-ride springs:
+            // Computes exact static load per wheel so static sag sits cleanly at 50% travel (never bottoms out on braking!).
             float perWheelMass = Rb.mass / Mathf.Max(4f, wheels.Length);
-            float softSpring = perWheelMass * 32f;   // Natural soft coach bounce frequency ~1.15 Hz!
-            float softDamper = perWheelMass * 5.2f;
+            float perWheelWeightN = perWheelMass * 9.81f;
             for (int i = 0; i < wheels.Length; i++)
             {
                 var wc = wheels[i]?.collider;
                 if (wc == null) continue;
-                wc.suspensionDistance = 0.36f;
+                float suspDist = Mathf.Clamp(wc.suspensionDistance > 0.05f ? wc.suspensionDistance : 0.24f, 0.22f, 0.28f);
+                wc.suspensionDistance = suspDist;
+                float balancedSpring = Mathf.Max(48000f, perWheelWeightN / (suspDist * 0.45f));
+                float balancedDamper = balancedSpring * 0.115f;
                 var js = wc.suspensionSpring;
-                js.spring = softSpring;
-                js.damper = softDamper;
-                js.targetPosition = 0.48f;
+                js.spring = balancedSpring;
+                js.damper = balancedDamper;
+                js.targetPosition = 0.50f;
                 wc.suspensionSpring = js;
 
-                // Crisp grippy radial coach tires so steering feels super responsive & never washes out!
+                // Crisp grippy radial coach tires so braking & steering feel planted and never skid out!
                 var sf = wc.sidewaysFriction;
-                sf.stiffness = Mathf.Max(sf.stiffness, 1.55f);
+                sf.stiffness = Mathf.Max(sf.stiffness, 1.65f);
                 wc.sidewaysFriction = sf;
 
                 var ff = wc.forwardFriction;
-                ff.stiffness = Mathf.Max(ff.stiffness, 1.45f);
+                ff.stiffness = Mathf.Max(ff.stiffness, 1.55f);
                 wc.forwardFriction = ff;
             }
         }
@@ -421,6 +433,23 @@ namespace KenyaStreetSim
             KenyaStreetAudio.Instance?.PlayAirBrakeHiss();
         }
 
+        public void SetExternalFuelPedal(float value01) => ExternalFuelPedal01 = Mathf.Clamp01(value01);
+        public void SetExternalBrakePedal(float value01) => ExternalBrakePedal01 = Mathf.Clamp01(value01);
+
+        public void ToggleParkingBrake() => SetParkingBrake(!ParkingBrakeOn, silent: false);
+
+        public void SetParkingBrake(bool on, bool silent = false)
+        {
+            if (ParkingBrakeOn == on) return;
+            ParkingBrakeOn = on;
+            if (on) CruiseControlOn = false;
+            if (!silent)
+            {
+                KenyaStreetAudio.Instance?.PlayAirBrakeHiss();
+                StreetGameLoop.Instance?.hud?.ShowToast(on ? "PARKING AIR BRAKE: ENGAGED" : "PARKING AIR BRAKE: RELEASED");
+            }
+        }
+
         public void RefuelStep(float amount01) => fuelNormalized = Mathf.Clamp01(fuelNormalized + Mathf.Max(0f, amount01));
         public void RefuelFull() => fuelNormalized = 1f;
 
@@ -479,6 +508,14 @@ namespace KenyaStreetSim
             smoothedSteerInput = 0f;
             smoothedThrottleInput = 0f;
             BrakePressure01 = 0f;
+            FuelPedal01 = 0f;
+            ExternalFuelPedal01 = 0f;
+            ExternalBrakePedal01 = 0f;
+            brakeToStopLatched = false;
+            wantsReverseFromStop = false;
+            wasBrakingPedal = false;
+            peakBrakeInPress = 0f;
+            ParkingBrakeOn = false;
             prevBrakePressure = 0f;
             ThrottleInput = 0f;
             SteerInput = 0f;
@@ -536,6 +573,11 @@ namespace KenyaStreetSim
             {
                 ThrottleInput = 0f;
                 SteerInput = 0f;
+                FuelPedal01 = 0f;
+                ExternalFuelPedal01 = 0f;
+                ExternalBrakePedal01 = 0f;
+                brakeToStopLatched = false;
+                wantsReverseFromStop = false;
                 IsBraking = true;
                 BrakePressure01 = 0.6f;
                 EngineRpm = Mathf.Lerp(EngineRpm, 650f, Time.unscaledDeltaTime * 5f);
@@ -553,19 +595,59 @@ namespace KenyaStreetSim
                 out bool lightCycle, out bool passPressed,
                 out bool cruiseToggle, out float cruiseDelta, out bool retarderCycle);
 
+            // Combine keyboard pedals (W/Up = Fuel, S/Down/Space = Brake) with holdable on-screen real bus pedals!
+            float rawFuel = Mathf.Clamp01(Mathf.Max(accel > 0f ? accel : 0f, ExternalFuelPedal01));
+            float rawBrakeKey = accel < 0f ? -accel : 0f;
+            bool dedicatedBrake = handbrake || ExternalBrakePedal01 > 0.05f;
+
             if (cruiseToggle) ToggleCruiseControl();
             if (Mathf.Abs(cruiseDelta) > 0.1f) AdjustCruiseSpeed(cruiseDelta);
             if (retarderCycle) CycleRetarderStage();
             if (passPressed) TriggerPassFlash();
 
-            if (CruiseControlOn && (accel < -0.1f || handbrake)) CruiseControlOn = false;
-            if (CruiseControlOn && accel < 0.05f)
+            if (CruiseControlOn && (rawBrakeKey > 0.1f || dedicatedBrake || ParkingBrakeOn)) CruiseControlOn = false;
+            if (CruiseControlOn && rawFuel < 0.05f && !dedicatedBrake && rawBrakeKey < 0.05f)
             {
                 float err = CruiseTargetKmh - SpeedKmh;
-                accel = Mathf.Clamp(err * 0.12f, -0.18f, 0.90f);
+                rawFuel = Mathf.Clamp(err * 0.10f, 0f, 0.85f);
             }
 
-            // RESPONSIVE, LIGHT, NIMBLE STEERING & ACCELERATION (Zero sluggish/heavy feel!)
+            // REAL BUS BRAKE-TO-STOP LATCH:
+            // Pressing Brake while moving forward smoothly stops the bus all the way to 0.0 km/h and HOLDS STOP!
+            // It NEVER jerks straight into Reverse — release S/Down at 0 km/h and press S/Down again to reverse!
+            if (rawFuel > 0.05f && !dedicatedBrake)
+            {
+                brakeToStopLatched = false;
+                wantsReverseFromStop = false;
+                if (ParkingBrakeOn)
+                {
+                    SetParkingBrake(false, silent: false);
+                }
+            }
+            else if (dedicatedBrake)
+            {
+                brakeToStopLatched = true;
+                wantsReverseFromStop = false;
+            }
+            else if (rawBrakeKey > 0.05f)
+            {
+                if (ForwardSpeedMs > 0.25f)
+                {
+                    brakeToStopLatched = true;
+                    wantsReverseFromStop = false;
+                }
+                else if (!brakeToStopLatched && !IsManualTransmission)
+                {
+                    wantsReverseFromStop = true;
+                }
+            }
+            else
+            {
+                if (SpeedKmh < 1.2f) brakeToStopLatched = false;
+                wantsReverseFromStop = false;
+            }
+
+            // RESPONSIVE, LIGHT, NIMBLE STEERING & SMOOTH DIESEL FUEL PEDAL
             float dt = Time.deltaTime;
             float steerSpeedFactor = Mathf.Clamp01(SpeedKmh / Mathf.Max(40f, maxSpeedKmh));
             float steerTurnRate   = Mathf.Lerp(6.8f, 3.8f, steerSpeedFactor);
@@ -582,8 +664,14 @@ namespace KenyaStreetSim
             }
             float curvedSteer = Mathf.Sign(smoothedSteerInput) * Mathf.Pow(Mathf.Abs(smoothedSteerInput), 1.12f);
 
-            float pedalRate = Mathf.Abs(accel) > Mathf.Abs(smoothedThrottleInput) ? 7.2f : 9.0f;
-            smoothedThrottleInput = Mathf.MoveTowards(smoothedThrottleInput, accel, pedalRate * dt);
+            // Smooth progressive real diesel fuel pedal travel (gentle takeoff -> strong climb, smooth lift-off)
+            float effectiveFuelTarget = (dedicatedBrake || ParkingBrakeOn) ? 0f : rawFuel;
+            float fuelRate = effectiveFuelTarget > FuelPedal01 ? 3.2f : 5.5f;
+            FuelPedal01 = Mathf.MoveTowards(FuelPedal01, effectiveFuelTarget, fuelRate * dt);
+
+            float signedAccelTarget = wantsReverseFromStop ? -rawBrakeKey : effectiveFuelTarget;
+            float pedalRate = Mathf.Abs(signedAccelTarget) > Mathf.Abs(smoothedThrottleInput) ? 5.2f : 7.5f;
+            smoothedThrottleInput = Mathf.MoveTowards(smoothedThrottleInput, signedAccelTarget, pedalRate * dt);
 
             ThrottleInput = smoothedThrottleInput;
             SteerInput = curvedSteer;
@@ -616,32 +704,35 @@ namespace KenyaStreetSim
                 fuelNormalized = Mathf.Max(0.05f, fuelNormalized - kmStep * fuelBurnPerKm);
             }
 
-            // GRADUAL REALISTIC PNEUMATIC AIR-BRAKE PRESSURE (Builds smoothly, NEVER brick-wall snaps!)
-            bool brakingPedal = handbrake
-                || (IsManualTransmission && accel < -0.05f)
-                || (!IsManualTransmission && accel < -0.08f && ForwardSpeedMs > 0.6f)
-                || (!IsManualTransmission && accel > 0.08f && ForwardSpeedMs < -0.6f);
+            // SMOOTH PROGRESSIVE PNEUMATIC AIR-BRAKE PRESSURE (Velvet smooth stop all the way to 0.0 km/h!)
+            bool brakingPedal = ParkingBrakeOn
+                || dedicatedBrake
+                || brakeToStopLatched
+                || (IsManualTransmission && rawBrakeKey > 0.05f)
+                || (!IsManualTransmission && rawFuel > 0.05f && ForwardSpeedMs < -0.45f);
 
             IsBraking = brakingPedal;
             if (brakingPedal)
             {
-                float buildRate = handbrake ? 2.6f : 1.55f; // Gradual 0.65s real coach pedal pressure curve!
-                BrakePressure01 = Mathf.MoveTowards(BrakePressure01, 1f, buildRate * dt);
+                float targetPress = ParkingBrakeOn ? 1f : Mathf.Max(dedicatedBrake ? 1f : 0f, Mathf.Max(rawBrakeKey, ExternalBrakePedal01, rawFuel > 0.05f && ForwardSpeedMs < -0.45f ? rawFuel : 0f));
+                if (targetPress < 0.25f) targetPress = 1f;
+                float buildRate = (handbrake || ExternalBrakePedal01 > 0.05f || ParkingBrakeOn) ? 2.8f : 2.3f;
+                BrakePressure01 = Mathf.MoveTowards(BrakePressure01, targetPress, buildRate * dt);
+                peakBrakeInPress = Mathf.Max(peakBrakeInPress, BrakePressure01);
+                AirPressureBar = Mathf.MoveTowards(AirPressureBar, 7.6f, dt * 0.28f);
             }
             else
             {
-                // Authentic Scania 8-bar air-brake pressure release hiss when lifting off brake pedal!
-                if (prevBrakePressure > 0.25f && BrakePressure01 > 0.25f)
+                // Play ONE single clean, subtle pneumatic air-valve exhale strictly on brake-pedal release (zero spamming or clanking!)
+                if (wasBrakingPedal && peakBrakeInPress >= 0.42f && !ParkingBrakeOn)
                 {
                     KenyaStreetAudio.Instance?.PlayAirBrakeHiss();
                 }
-                BrakePressure01 = Mathf.MoveTowards(BrakePressure01, 0f, 3.8f * dt);
+                peakBrakeInPress = 0f;
+                BrakePressure01 = Mathf.MoveTowards(BrakePressure01, 0f, 4.6f * dt);
+                AirPressureBar = Mathf.MoveTowards(AirPressureBar, 8.5f, dt * 0.22f);
             }
-            // Also hiss cleanly when finishing a smooth full stop from highway speed
-            if (IsBraking && prevSpeedKmh > 12f && SpeedKmh <= 3.5f)
-            {
-                KenyaStreetAudio.Instance?.PlayAirBrakeHiss();
-            }
+            wasBrakingPedal = brakingPedal;
             prevBrakePressure = BrakePressure01;
             prevSpeedKmh = Mathf.Lerp(prevSpeedKmh, SpeedKmh, dt * 1.5f);
 
@@ -766,8 +857,8 @@ namespace KenyaStreetSim
             }
 
             EngineRpm = Mathf.Lerp(EngineRpm, targetRpm, Time.deltaTime * (shiftCutTimer > 0f ? 11f : 6.5f));
-            float audioThrottle = shiftCutTimer > 0f ? 0.08f : Mathf.Max(0f, IsManualTransmission ? ThrottleInput : Mathf.Abs(ThrottleInput));
-            KenyaStreetAudio.Instance?.UpdateEngine(SpeedKmh, audioThrottle, true, RpmNormalized);
+            float audioThrottle = shiftCutTimer > 0f ? 0.08f : Mathf.Max(FuelPedal01, Mathf.Max(0f, IsManualTransmission ? ThrottleInput : Mathf.Abs(ThrottleInput)));
+            KenyaStreetAudio.Instance?.UpdateEngine(SpeedKmh, audioThrottle, true, RpmNormalized, RetarderStage, IsBraking);
         }
 
         private void FixedUpdate()
@@ -796,65 +887,70 @@ namespace KenyaStreetSim
                 if (wheels[i] != null && wheels[i].isDrive) driveCount++;
             float perDriveShare = driveCount > 0 ? 1f / driveCount : 0.25f;
 
+            // Mass-scaled pneumatic air-brake capacity so even a 14.5t double-decker stops smoothly & predictably!
+            float wheelCount = Mathf.Max(4f, wheels.Length);
+            float perWheelMaxBrake = Mathf.Max(brakeTorque, (Rb.mass * 1.95f) * (6f / wheelCount));
+            float smoothBrakeCurve = Mathf.SmoothStep(0f, 1f, BrakePressure01);
+
             float appliedMotor = 0f;
             float appliedBrake = 0f;
+            bool smoothStopDamp = false;
 
             if (!canDrive)
             {
-                appliedBrake = handbrakeTorque;
+                appliedBrake = Mathf.Max(handbrakeTorque, perWheelMaxBrake * 1.2f);
             }
-            else if (IsHandbrakeHeld())
+            else if (ParkingBrakeOn)
             {
-                appliedBrake = handbrakeTorque * Mathf.Lerp(0.35f, 1.0f, BrakePressure01);
+                appliedBrake = Mathf.Max(handbrakeTorque, perWheelMaxBrake * 1.25f);
+                smoothStopDamp = SpeedKmh < 6f;
+            }
+            else if (IsBraking)
+            {
+                // Smooth S-curved pneumatic air braking down to a complete 0.0 km/h stop (NEVER slams into reverse!)
+                appliedBrake = perWheelMaxBrake * Mathf.Lerp(0.16f, 1.0f, smoothBrakeCurve);
+                smoothStopDamp = SpeedKmh < 5.5f;
             }
             else if (IsManualTransmission)
             {
                 // REAL 8-SPEED SCANIA MANUAL TRANSMISSION PHYSICS!
-                // W/Up = Accelerator in engaged gear; S/Down = Progressive Air-Brake!
-                float gas = Mathf.Max(0f, ThrottleInput);
-                if (ThrottleInput < -0.05f)
+                float gas = FuelPedal01;
+                if (gas > 0.02f && shiftCutTimer <= 0f)
                 {
-                    appliedBrake = brakeTorque * Mathf.Lerp(0.18f, 1.0f, BrakePressure01 * BrakePressure01);
-                }
-                else if (gas > 0.04f && shiftCutTimer <= 0f)
-                {
+                    float launchCurve = Mathf.Lerp(0.42f, 1.0f, gas);
                     if (CurrentGear == -1)
                     {
-                        if (SpeedKmh < 26f) appliedMotor = -gas * reverseTorque * perDriveShare * 2.4f;
+                        if (SpeedKmh < 26f) appliedMotor = -gas * launchCurve * reverseTorque * perDriveShare * 2.4f;
                     }
                     else if (CurrentGear >= 1 && CurrentGear <= 8)
                     {
                         float capKmh = GearMaxKmh[CurrentGear];
                         float torqueMult = GearTorqueM[CurrentGear];
-                        // Realistic lugging if in too high a gear on low speed / uphill gradient!
                         float lugFactor = SpeedKmh < GearMinKmh[CurrentGear]
-                            ? Mathf.Lerp(0.32f, 1.0f, Mathf.InverseLerp(0f, Mathf.Max(1f, GearMinKmh[CurrentGear]), SpeedKmh))
+                            ? Mathf.Lerp(0.45f, 1.0f, Mathf.InverseLerp(0f, Mathf.Max(1f, GearMinKmh[CurrentGear]), SpeedKmh))
                             : 1.0f;
                         if (SpeedKmh < capKmh)
                         {
-                            appliedMotor = gas * motorTorque * torqueMult * lugFactor * perDriveShare * 2.35f;
+                            appliedMotor = gas * launchCurve * motorTorque * torqueMult * lugFactor * perDriveShare * 2.40f;
                         }
                     }
                 }
                 else
                 {
-                    float retarderTorque = (RetarderStage == 2 && SpeedKmh > 12f) ? 2100f
-                                         : (RetarderStage == 1 && SpeedKmh > 12f) ? 1050f : 0f;
-                    // Engine braking stronger in lower gears (G1..G4) on steep escarpments!
-                    float engineBrake = (CurrentGear >= 1 && CurrentGear <= 4 && SpeedKmh > 8f) ? (5 - CurrentGear) * 180f : 90f;
-                    appliedBrake = SpeedKmh < 1.8f ? brakeTorque * 0.35f : (engineBrake + retarderTorque);
+                    float retarderTorque = (RetarderStage == 2 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.22f
+                                         : (RetarderStage == 1 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.11f : 0f;
+                    float engineBrake = (CurrentGear >= 1 && CurrentGear <= 4 && SpeedKmh > 8f) ? (5 - CurrentGear) * 190f : 110f;
+                    appliedBrake = SpeedKmh < 1.8f ? perWheelMaxBrake * 0.45f : (engineBrake + retarderTorque);
+                    smoothStopDamp = SpeedKmh < 1.2f;
                 }
             }
             else
             {
-                // AUTOMATIC 8-SPEED OPTICRUISE PHYSICS (Nimble, snappy acceleration + gradual brakes!)
-                if (ThrottleInput > 0.05f)
+                // AUTOMATIC 8-SPEED OPTICRUISE PHYSICS:
+                // Smooth progressive real diesel forward launch when pressing Fuel Pedal + smooth hill-hold when stopped!
+                if (FuelPedal01 > 0.02f)
                 {
-                    if (ForwardSpeedMs < -0.5f)
-                    {
-                        appliedBrake = brakeTorque * Mathf.Lerp(0.22f, 1.0f, BrakePressure01);
-                    }
-                    else if (SpeedKmh < maxSpeedKmh)
+                    if (SpeedKmh < maxSpeedKmh)
                     {
                         int ag = ComputeAutoGearForSpeed(SpeedKmh);
                         if (ag > lastAutoGear && SpeedKmh > 12f)
@@ -863,27 +959,40 @@ namespace KenyaStreetSim
                         }
                         lastAutoGear = ag;
                         float torqueMult = GearTorqueM[Mathf.Clamp(ag, 1, 8)];
-                        appliedMotor = ThrottleInput * motorTorque * torqueMult * perDriveShare * 2.25f;
+                        // Progressive diesel pedal feel: gentle smooth rollout at low pedal, strong smooth pull at full pedal!
+                        float dieselCurve = Mathf.Lerp(0.42f, 1.0f, FuelPedal01);
+                        appliedMotor = FuelPedal01 * dieselCurve * motorTorque * torqueMult * perDriveShare * 2.35f;
                     }
                 }
-                else if (ThrottleInput < -0.05f)
+                else if (wantsReverseFromStop && ThrottleInput < -0.02f)
                 {
-                    if (ForwardSpeedMs > 0.5f)
+                    if (SpeedKmh < 26f)
                     {
-                        // Gradual progressive air-brake pressure!
-                        appliedBrake = brakeTorque * Mathf.Lerp(0.18f, 1.0f, BrakePressure01 * BrakePressure01);
-                    }
-                    else if (SpeedKmh < 26f)
-                    {
-                        appliedMotor = ThrottleInput * reverseTorque * perDriveShare * 2.3f;
+                        float revPress = Mathf.Abs(ThrottleInput);
+                        appliedMotor = -revPress * Mathf.Lerp(0.45f, 1.0f, revPress) * reverseTorque * perDriveShare * 2.35f;
                     }
                 }
                 else
                 {
-                    float retarderTorque = (RetarderStage == 2 && SpeedKmh > 12f) ? 2100f
-                                         : (RetarderStage == 1 && SpeedKmh > 12f) ? 1050f : 0f;
-                    appliedBrake = SpeedKmh < 2.0f ? brakeTorque * 0.35f : (100f + retarderTorque);
+                    // Coasting naturally when lifting off Fuel Pedal, with gentle hill-hold once stopped!
+                    float retarderTorque = (RetarderStage == 2 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.22f
+                                         : (RetarderStage == 1 && SpeedKmh > 10f) ? perWheelMaxBrake * 0.11f : 0f;
+                    appliedBrake = SpeedKmh < 1.6f ? perWheelMaxBrake * 0.45f : (115f + retarderTorque);
+                    smoothStopDamp = SpeedKmh < 1.2f;
                 }
+            }
+
+            // Velvet final-stop cushion: eliminates low-speed wheel-collider jitter & rollback so stopping feels like a real coach!
+            if (smoothStopDamp && canDrive && appliedMotor == 0f)
+            {
+                float dampRate = IsBraking ? Mathf.Lerp(2.8f, 6.2f, smoothBrakeCurve) : 2.2f;
+                Vector3 horizVel = new Vector3(vel.x, 0f, vel.z);
+                Vector3 dampedHoriz = Vector3.MoveTowards(horizVel, Vector3.zero, dampRate * Time.fixedDeltaTime);
+#if UNITY_6000_0_OR_NEWER
+                Rb.linearVelocity = new Vector3(dampedHoriz.x, vel.y, dampedHoriz.z);
+#else
+                Rb.velocity = new Vector3(dampedHoriz.x, vel.y, dampedHoriz.z);
+#endif
             }
 
             for (int i = 0; i < wheels.Length; i++)
@@ -902,12 +1011,13 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Expressive Air-Ride Suspension Pitch (gentle nose dive on brake, lively rear squat on turbo launch!)
-            if (canDrive && SpeedKmh > 3f)
+            // Smooth Air-Ride Suspension Pitch (gentle nose dip on braking that eases cleanly to 0 before final stop, subtle squat on launch!)
+            if (canDrive && SpeedKmh > 3.5f)
             {
+                float speedEase = Mathf.InverseLerp(3.5f, 16f, SpeedKmh);
                 float pitchTorque = 0f;
-                if (IsBraking) pitchTorque = Rb.mass * 2.4f * BrakePressure01;
-                else if (appliedMotor > 50f) pitchTorque = -Rb.mass * 1.35f * Mathf.Clamp01(ThrottleInput);
+                if (IsBraking) pitchTorque = Rb.mass * 1.45f * smoothBrakeCurve * speedEase;
+                else if (appliedMotor > 50f) pitchTorque = -Rb.mass * 1.10f * FuelPedal01;
                 if (Mathf.Abs(pitchTorque) > 1f) Rb.AddRelativeTorque(Vector3.right * pitchTorque, ForceMode.Force);
             }
 

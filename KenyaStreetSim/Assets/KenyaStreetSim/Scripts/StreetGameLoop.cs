@@ -399,6 +399,7 @@ namespace KenyaStreetSim
             {
                 KenyaStreetAudio.Instance.SetPausedDuck(false);
                 KenyaStreetAudio.Instance.PlayUiClick();
+                KenyaStreetAudio.Instance.PlayEngineStartup();
             }
 
             SetState(RunState.Running);
@@ -512,6 +513,10 @@ namespace KenyaStreetSim
             if (veh.plateNumber == "KCP 380D" || (veh.displayName != null && veh.displayName.IndexOf("Police", StringComparison.OrdinalIgnoreCase) >= 0))
             {
                 KenyaStreetAudio.Instance.SetVehicleAudioProfile(KenyaStreetAudio.EngineProfile.PoliceLandCruiserV8);
+            }
+            else if (veh.displayName != null && (veh.displayName.IndexOf("Marcopolo", StringComparison.OrdinalIgnoreCase) >= 0 || veh.displayName.IndexOf("Volvo", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                KenyaStreetAudio.Instance.SetVehicleAudioProfile(KenyaStreetAudio.EngineProfile.VolvoCoachTurbo);
             }
             else if (veh.isCoach)
             {

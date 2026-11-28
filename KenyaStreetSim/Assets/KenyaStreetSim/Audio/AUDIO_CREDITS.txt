@@ -1,8 +1,14 @@
-KenyaStreetSim Real Recorded Audio Credits (Wikimedia Commons):
+KenyaStreetSim Real Field-Recorded Audio Credits (Wikimedia Commons — 100% Free CC / PD):
+- Volvo_Engine_Start.wav / Volvo_Engine_Idle.wav / Volvo_Engine_Load.wav / Volvo_Engine_High.wav / Volvo_Retarder_Brake.wav:
+  CC BY-SA 3.0 — Beeld en Geluid (Wikimedia Commons: File:Volvo_F4_Turbo,_starten,_over_de_snelweg_rijden_en_stoppen_-_SoundCloud_-_Beeld_en_Geluid.ogg)
+- Volvo_Turbo_Spool.wav / Volvo_Turbo_Blowoff.wav:
+  CC BY-SA 4.0 — Wikimedia Commons (File:Solaris_Urbino_18_10472,_engine_sounds,_Szczecin,_2022.wav) & CC BY-SA 3.0 — Beeld en Geluid (Volvo F4 Turbo / Truck departure)
+- Volvo_AirBrake_Hiss.wav / Volvo_Door_Pneumatic.wav / Volvo_Turbo_Blowoff.wav:
+  CC BY 4.0 — Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220dooropeningclosing.ogg)
 - Rain_RealWindow_PD.ogg: Public Domain (Wikimedia Commons: File:Rain_against_the_window.ogg)
 - Engine_V8Diesel_Real.ogg: CC0 Public Domain (Wikimedia Commons: File:Detroit62.ogg)
 - PoliceSiren_Real.ogg: Public Domain (Wikimedia Commons: File:American_police_siren_i.ogg)
-- Engine_CoachBus_Real.ogg: CC BY 4.0 - Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220engine.ogg)
-- BusDoor_Pneumatic_Real.ogg: CC BY 4.0 - Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220dooropeningclosing.ogg)
-- Horn_CoachBus_Real.ogg: CC BY 4.0 - Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220horn.ogg)
-- Horn_Car_Real.ogg: CC BY 4.0 - Work With Sounds (Wikimedia Commons: File:WWS_CarPrinzNSU1200C8211horn.ogg)
+- Engine_CoachBus_Real.ogg: CC BY 4.0 — Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220engine.ogg)
+- BusDoor_Pneumatic_Real.ogg: CC BY 4.0 — Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220dooropeningclosing.ogg)
+- Horn_CoachBus_Real.ogg: CC BY 4.0 — Work With Sounds (Wikimedia Commons: File:WWS_CityBusMANSG220horn.ogg)
+- Horn_Car_Real.ogg: CC BY 4.0 — Work With Sounds (Wikimedia Commons: File:WWS_CarPrinzNSU1200C8211horn.ogg)
