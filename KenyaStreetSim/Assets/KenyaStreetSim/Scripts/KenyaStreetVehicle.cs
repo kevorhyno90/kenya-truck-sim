@@ -197,6 +197,16 @@ namespace KenyaStreetSim
             EnableEmissionOnArray(reverseLightRenderers);
         }
 
+        private static bool IsStockLampMaterialSlot(string matName)
+        {
+            if (string.IsNullOrEmpty(matName)) return false;
+            string ml = matName.ToLowerInvariant();
+            return ml.Contains("headlight") || ml.Contains("foglight") || ml.Contains("taillight") ||
+                   ml.Contains("brake") || ml.Contains("hatchlight") || ml.Contains("indicator") ||
+                   ml.Contains("m_orange") || ml.Contains("bulb") || ml.Contains("led") ||
+                   ml.Contains("lamp") || ml.Contains("reverse") || ml.Contains("drl");
+        }
+
         private static void EnableEmissionOnArray(Renderer[] list)
         {
             if (list == null) return;
@@ -208,7 +218,9 @@ namespace KenyaStreetSim
                 if (mats == null) continue;
                 for (int m = 0; m < mats.Length; m++)
                 {
-                    if (mats[m] != null) mats[m].EnableKeyword("_EMISSION");
+                    if (mats[m] == null) continue;
+                    if (mats.Length == 1 || IsStockLampMaterialSlot(mats[m].name))
+                        mats[m].EnableKeyword("_EMISSION");
                 }
             }
         }
@@ -1393,10 +1405,26 @@ namespace KenyaStreetSim
             {
                 var r = renderers[i];
                 if (r == null) continue;
-                r.GetPropertyBlock(lightMpb);
-                lightMpb.SetColor(BaseColorId, baseCol);
-                lightMpb.SetColor(EmissionColorId, emissive);
-                r.SetPropertyBlock(lightMpb);
+                var mats = r.sharedMaterials;
+                if (mats != null && mats.Length > 1)
+                {
+                    // Multi-material stock lamp housing (e.g., Scania stock headlights/taillights):
+                    // ONLY drive emission on the exact stock lamp lens slot so bezels/body paint stay untouched!
+                    for (int m = 0; m < mats.Length; m++)
+                    {
+                        if (mats[m] == null || !IsStockLampMaterialSlot(mats[m].name)) continue;
+                        r.GetPropertyBlock(lightMpb, m);
+                        lightMpb.SetColor(EmissionColorId, emissive);
+                        r.SetPropertyBlock(lightMpb, m);
+                    }
+                }
+                else
+                {
+                    r.GetPropertyBlock(lightMpb);
+                    lightMpb.SetColor(BaseColorId, baseCol);
+                    lightMpb.SetColor(EmissionColorId, emissive);
+                    r.SetPropertyBlock(lightMpb);
+                }
             }
         }
 
@@ -1407,9 +1435,23 @@ namespace KenyaStreetSim
             {
                 var r = renderers[i];
                 if (r == null) continue;
-                r.GetPropertyBlock(lightMpb);
-                lightMpb.SetColor(EmissionColorId, emissive);
-                r.SetPropertyBlock(lightMpb);
+                var mats = r.sharedMaterials;
+                if (mats != null && mats.Length > 1)
+                {
+                    for (int m = 0; m < mats.Length; m++)
+                    {
+                        if (mats[m] == null || !IsStockLampMaterialSlot(mats[m].name)) continue;
+                        r.GetPropertyBlock(lightMpb, m);
+                        lightMpb.SetColor(EmissionColorId, emissive);
+                        r.SetPropertyBlock(lightMpb, m);
+                    }
+                }
+                else
+                {
+                    r.GetPropertyBlock(lightMpb);
+                    lightMpb.SetColor(EmissionColorId, emissive);
+                    r.SetPropertyBlock(lightMpb);
+                }
             }
         }
 

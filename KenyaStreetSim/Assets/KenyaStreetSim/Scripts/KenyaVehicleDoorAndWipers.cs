@@ -189,8 +189,9 @@ namespace KenyaStreetSim
             stowedBayRoot = new GameObject("StowedBayBagsAndParcels").transform;
             stowedBayRoot.SetParent(transform, false);
 
-            // Position neatly right inside the curb-side (-X) under-floor luggage bay opening so bags & parcels are clearly visible!
-            Vector3 bayCenter = new Vector3(-1.14f, 0.78f, 0.30f);
+            // Position DEEPLY INSIDE the under-floor chassis bay (>= 24cm inside outer bus skin so ZERO luggage can EVER poke outside!)
+            float baySideSign = -1f;
+            Vector3 bayCenter = new Vector3(-0.76f, 0.72f, 0.30f);
             if (luggageDoorHinges != null && luggageDoorHinges.Length > 0 && luggageDoorHinges[0] != null)
             {
                 Vector3 avg = Vector3.zero;
@@ -204,7 +205,10 @@ namespace KenyaStreetSim
                 if (cnt > 0)
                 {
                     avg /= cnt;
-                    bayCenter = new Vector3(avg.x + 0.16f, Mathf.Max(0.68f, avg.y - 0.62f), avg.z);
+                    baySideSign = avg.x >= 0f ? 1f : -1f;
+                    // Inset 0.48m inward from the outer bus wall so every 0.36m-wide suitcase stays 100% inside the chassis!
+                    float insetX = avg.x - baySideSign * 0.48f;
+                    bayCenter = new Vector3(Mathf.Clamp(insetX, -0.82f, 0.82f), Mathf.Clamp(avg.y - 0.64f, 0.58f, 0.86f), avg.z);
                 }
             }
             stowedBayRoot.localPosition = bayCenter;
@@ -218,45 +222,47 @@ namespace KenyaStreetSim
             matParcelTape.SetColor("_BaseColor", new Color(0.92f, 0.82f, 0.48f));
             matParcelTape.SetFloat("_Smoothness", 0.30f);
 
-            // 6 visible passenger suitcases (front half of under-floor bay)
+            // 6 compact passenger suitcases stowed cleanly inside the recessed under-floor compartment (only shown while door open!)
             for (int i = 0; i < 6; i++)
             {
                 var bag = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 bag.name = $"StowedSuitcase_{i}";
                 bag.transform.SetParent(stowedBayRoot, false);
-                bag.transform.localPosition = new Vector3((i % 2) * 0.26f - 0.12f, (i / 4) * 0.34f + 0.18f, 0.45f + (i % 3) * 0.52f);
-                bag.transform.localScale = new Vector3(0.42f, 0.32f, 0.46f);
+                bag.transform.localPosition = new Vector3(-baySideSign * ((i % 2) * 0.24f), (i / 4) * 0.28f + 0.14f, 0.40f + (i % 3) * 0.46f);
+                bag.transform.localScale = new Vector3(0.34f, 0.26f, 0.40f);
                 Destroy(bag.GetComponent<Collider>());
                 var bm = new Material(lit);
                 bm.SetColor("_BaseColor", bagColors[i % bagColors.Length]);
                 bm.SetFloat("_Smoothness", 0.38f);
                 bag.GetComponent<Renderer>().sharedMaterial = bm;
-                bag.SetActive(i < 2); // Start with 2 traveler bags already stowed, reveal more live as loader loads!
+                bag.SetActive(i < 2);
                 stowedBagVisuals.Add(bag);
             }
 
-            // 6 visible brown taped Kenyan courier parcels (rear half of under-floor bay!)
+            // 6 taped Kenyan courier parcels stowed neatly in the rear half of the recessed bay
             for (int p = 0; p < 6; p++)
             {
                 var box = new GameObject($"StowedKenyaParcel_{p}");
                 box.transform.SetParent(stowedBayRoot, false);
-                box.transform.localPosition = new Vector3((p % 2) * 0.28f - 0.12f, (p / 4) * 0.38f + 0.20f, -0.35f - (p % 3) * 0.52f);
+                box.transform.localPosition = new Vector3(-baySideSign * ((p % 2) * 0.24f), (p / 4) * 0.30f + 0.15f, -0.32f - (p % 3) * 0.46f);
                 var carton = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 carton.transform.SetParent(box.transform, false);
-                carton.transform.localScale = new Vector3(0.46f, 0.34f, 0.44f);
+                carton.transform.localScale = new Vector3(0.36f, 0.28f, 0.38f);
                 Destroy(carton.GetComponent<Collider>());
                 carton.GetComponent<Renderer>().sharedMaterial = matParcelCardboard;
 
                 var tape = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 tape.transform.SetParent(box.transform, false);
-                tape.transform.localPosition = new Vector3(0f, 0.172f, 0f);
-                tape.transform.localScale = new Vector3(0.47f, 0.015f, 0.10f);
+                tape.transform.localPosition = new Vector3(0f, 0.142f, 0f);
+                tape.transform.localScale = new Vector3(0.37f, 0.014f, 0.09f);
                 Destroy(tape.GetComponent<Collider>());
                 tape.GetComponent<Renderer>().sharedMaterial = matParcelTape;
 
                 box.SetActive(p < 1);
                 stowedParcelVisuals.Add(box);
             }
+            // Start hidden while luggage bay door is closed — revealed ONLY when the door swings open!
+            stowedBayRoot.gameObject.SetActive(luggageAnim01 > 0.04f);
         }
 
         public void SetWipers(bool on, bool silent = false)
@@ -340,6 +346,12 @@ namespace KenyaStreetSim
             // 2. Smooth Under-Floor Luggage Bay Doors swinging UP whenever LuggageBayOpen (via [Y] or [O]!)
             bool wantLuggageOpen = LuggageBayOpen && (vehicle == null || vehicle.SpeedKmh < 12f);
             luggageAnim01 = Mathf.MoveTowards(luggageAnim01, wantLuggageOpen ? 1f : 0f, Time.deltaTime * 1.55f);
+            if (stowedBayRoot != null)
+            {
+                bool showCargo = luggageAnim01 > 0.04f;
+                if (stowedBayRoot.gameObject.activeSelf != showCargo)
+                    stowedBayRoot.gameObject.SetActive(showCargo);
+            }
             if (luggageBayInteriorLight != null)
             {
                 luggageBayInteriorLight.enabled = luggageAnim01 > 0.15f;
@@ -351,8 +363,9 @@ namespace KenyaStreetSim
                 for (int i = 0; i < luggageDoorHinges.Length && i < luggageClosedRots.Length; i++)
                 {
                     if (luggageDoorHinges[i] == null) continue;
-                    // Hinge swings UPWARD & OUTWARD cleanly on left (-X) curb side!
-                    luggageDoorHinges[i].localRotation = luggageClosedRots[i] * Quaternion.Euler(0f, 0f, -openDeg);
+                    // Swing cleanly UPWARD & OUTWARD on whichever side the hinge sits (-X or +X)!
+                    float sideSign = transform.InverseTransformPoint(luggageDoorHinges[i].position).x >= 0f ? 1f : -1f;
+                    luggageDoorHinges[i].localRotation = luggageClosedRots[i] * Quaternion.Euler(0f, 0f, sideSign * openDeg);
                 }
             }
 

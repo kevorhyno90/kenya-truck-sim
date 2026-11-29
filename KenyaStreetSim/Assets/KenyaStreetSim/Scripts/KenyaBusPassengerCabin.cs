@@ -578,65 +578,71 @@ namespace KenyaStreetSim
             return l;
         }
 
+        private bool TryGetLocalRendererBounds(Renderer r, out Vector3 minL, out Vector3 maxL)
+        {
+            minL = new Vector3(999f, 999f, 999f);
+            maxL = new Vector3(-999f, -999f, -999f);
+            if (r == null) return false;
+            Bounds wb = r.bounds;
+            Vector3 c = wb.center;
+            Vector3 e = wb.extents;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                    {
+                        Vector3 lp = transform.InverseTransformPoint(c + new Vector3(sx * e.x, sy * e.y, sz * e.z));
+                        minL = Vector3.Min(minL, lp);
+                        maxL = Vector3.Max(maxL, lp);
+                    }
+            return true;
+        }
+
         private void SpawnRealSeatedDriver()
         {
             if (cachedDriverPrefab == null) return;
 
-            var bc = GetComponent<BoxCollider>();
-            float hullFrontZ = bc != null ? (bc.center.z + bc.size.z * 0.5f) : (vehicle.isCoach ? 6.85f : 2.65f);
+            bool isMarcopoloDD = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isManCoach = name.IndexOf("MAN", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
-            // LOCK DRIVER EXACTLY INTO THE REAL DRIVER SEAT behind the bus's actual exterior-visible 3D steering wheel!
-            // Ignore the hidden Cockpit-Only ETS2 overlay steering wheel (which sits high on the upper brow for 1st-person view).
-            Transform sw = null;
-            if (vehicle.steeringWheelVisual != null && !vehicle.steeringWheelVisual.name.Contains("SteeringWheelPivot"))
+            // LOCK DRIVER SQUARELY ONTO THE BUS'S OWN ACTUAL 3D DRIVER CHAIR MESH (ZERO FLOATING!)
+            Renderer driverChair = null;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
-                sw = vehicle.steeringWheelVisual;
-            }
-            if (sw == null)
-            {
-                foreach (var t in GetComponentsInChildren<Transform>(true))
+                if (r == null || IsInsideCockpitOnlyRig(r.transform)) continue;
+                string rn = r.name;
+                if (rn == "Driver-Seat_lp.002" || rn == "MAN_DriverSeatCushion" || (isMarcopoloDD && rn == "Object_3"))
                 {
-                    if (t == null) continue;
-                    // Skip the cockpit-only overlay rig
-                    if (IsInsideCockpitOnlyRig(t)) continue;
-                    string tn = t.name;
-                    if (tn == "Steering_Wheel" || tn == "ScaniaSteeringPivot" || tn.Contains("SteeringWheel_lp") || tn == "CoachSteerRim" || tn.Contains("SteeringWheel"))
-                    {
-                        sw = t;
-                        break;
-                    }
+                    driverChair = r;
+                    break;
                 }
             }
 
             Vector3 driverPos;
-            bool isMarcopoloDD = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
-            bool isManCoach = name.IndexOf("MAN", System.StringComparison.OrdinalIgnoreCase) >= 0;
-
-            if (isMarcopoloDD)
+            if (driverChair != null && TryGetLocalRendererBounds(driverChair, out Vector3 cMin, out Vector3 cMax))
             {
-                // Marcopolo Paradiso 1800 DD has a lower-deck cockpit! Seat Captain squarely behind the real lower-deck wheel!
-                Vector3 swLocal = sw != null ? transform.InverseTransformPoint(sw.position) : new Vector3(-0.68f, 1.18f, 6.22f);
-                driverPos = new Vector3(
-                    Mathf.Clamp(swLocal.x, -0.82f, 0.82f),
-                    Mathf.Clamp(swLocal.y - 0.44f, 0.68f, 1.05f),
-                    Mathf.Clamp(swLocal.z - 0.46f, 5.20f, hullFrontZ - 0.95f));
+                float cx = (cMin.x + cMax.x) * 0.5f;
+                if (driverChair.name == "MAN_DriverSeatCushion")
+                {
+                    // Thin cushion mesh (Y 1.29..1.42) -> hips sit flush on top of cushion!
+                    driverPos = new Vector3(cx, cMax.y - 0.02f, (cMin.z + cMax.z) * 0.5f - 0.04f);
+                }
+                else
+                {
+                    // Full chair mesh (Scania Driver-Seat_lp.002 / Marcopolo Object_3) -> cushion sits ~0.35m above chair base!
+                    driverPos = new Vector3(cx, cMin.y + 0.35f, cMin.z + 0.25f);
+                }
             }
-            else if (sw != null)
+            else if (isMarcopoloDD)
             {
-                // Measure exact exterior steering wheel rim center in bus local space -> seat hips cleanly behind & below rim!
-                Vector3 swLocal = transform.InverseTransformPoint(sw.position);
-                driverPos = new Vector3(
-                    Mathf.Clamp(swLocal.x, -0.92f, 0.92f),
-                    Mathf.Clamp(swLocal.y - 0.48f, 1.05f, 2.05f),
-                    Mathf.Min(swLocal.z - 0.46f, hullFrontZ - 1.05f));
+                driverPos = new Vector3(-0.67f, 0.70f, 5.42f);
             }
             else if (isManCoach)
             {
-                driverPos = new Vector3(0.62f, 1.54f, hullFrontZ - 1.38f);
+                driverPos = new Vector3(0.66f, 1.40f, 4.90f);
             }
             else
             {
-                driverPos = new Vector3(0.66f, 1.56f, hullFrontZ - 1.42f);
+                driverPos = new Vector3(-0.65f, 1.33f, 5.94f);
             }
 
             driverModelObj = Instantiate(cachedDriverPrefab, cabinRoot);
@@ -674,18 +680,18 @@ namespace KenyaStreetSim
         {
             if (cachedConductorPrefab == null) return;
 
-            var bc = GetComponent<BoxCollider>();
-            float hullFrontZ = bc != null ? (bc.center.z + bc.size.z * 0.5f) : 6.85f;
-            float driverX = driverModelObj != null ? driverModelObj.transform.localPosition.x : 0.68f;
-            float driverZ = driverModelObj != null ? driverModelObj.transform.localPosition.z : (hullFrontZ - 1.55f);
-            float condSideX = driverX >= 0f ? -0.78f : 0.78f;
-            float condY = driverModelObj != null ? Mathf.Max(0.95f, driverModelObj.transform.localPosition.y - 0.18f) : 1.15f;
-            Vector3 condPos = new Vector3(condSideX, condY, Mathf.Min(driverZ - 1.10f, hullFrontZ - 2.35f));
+            bool isMarcopoloDD = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isManCoach = name.IndexOf("MAN", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
+            // Stand the Makanga Conductor's feet (minY=0) FIRMLY ON THE REAL CENTER AISLE FLOOR (ZERO FLOATING!)
+            Vector3 condPos = isMarcopoloDD ? new Vector3(0.0f, 0.34f, 4.65f)
+                            : isManCoach    ? new Vector3(0.0f, 1.24f, 4.25f)
+                                            : new Vector3(0.0f, 1.62f, 5.10f);
 
             conductorModelObj = Instantiate(cachedConductorPrefab, cabinRoot);
             conductorModelObj.name = "RealKenyanMakangaConductor";
             conductorModelObj.transform.localPosition = condPos;
-            conductorModelObj.transform.localRotation = Quaternion.Euler(0f, 165f, 0f);
+            conductorModelObj.transform.localRotation = Quaternion.Euler(0f, 175f, 0f);
             conductorModelObj.transform.localScale = Vector3.one * 0.90f;
             DisableShadowsAndColliders(conductorModelObj);
         }
@@ -696,82 +702,127 @@ namespace KenyaStreetSim
             priorityFrontCount = 0;
 
             bool isMarcopoloDD = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
-            bool hasSeatMeshes = false;
-            Vector3 sMin = new Vector3(999f, 999f, 999f);
-            Vector3 sMax = new Vector3(-999f, -999f, -999f);
+            var scaniaBenches = new List<(Vector3 minL, Vector3 maxL)>();
+            var manCushions = new List<(Vector3 minL, Vector3 maxL)>();
+            Renderer scaniaGuideSeat = null;
 
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
-                if (r == null) continue;
-                string nm = r.name.ToLowerInvariant();
-                if (nm.Contains("coachseat") || nm.Contains("passengers_seat"))
+                if (r == null || IsInsideCockpitOnlyRig(r.transform)) continue;
+                string nm = r.name;
+                if (nm == "Guide-Seat-LP.001")
                 {
-                    Vector3 c = transform.InverseTransformPoint(r.bounds.center);
-                    sMin = Vector3.Min(sMin, c);
-                    sMax = Vector3.Max(sMax, c);
-                    hasSeatMeshes = true;
+                    scaniaGuideSeat = r;
+                }
+                else if (nm.StartsWith("passengers_seat_bus_LOD0"))
+                {
+                    if (TryGetLocalRendererBounds(r, out Vector3 mn, out Vector3 mx))
+                        scaniaBenches.Add((mn, mx));
+                }
+                else if (nm.StartsWith("CoachSeat_R"))
+                {
+                    if (TryGetLocalRendererBounds(r, out Vector3 mn, out Vector3 mx))
+                        manCushions.Add((mn, mx));
                 }
             }
 
-            if (vehicle.isCoach && isMarcopoloDD)
+            if (vehicle.isCoach && scaniaBenches.Count > 0)
             {
-                // PRIORITY #1: Occupy the 2 front lower-deck passenger chairs right beside the driver (visible through front windshield!)
-                list.Add(new Vector3(0.40f, 0.72f, 5.42f));
-                list.Add(new Vector3(0.86f, 0.72f, 5.42f));
-                // PRIORITY #2: Front upper-deck panoramic window seats (immediately visible through upper front glass!)
-                list.Add(new Vector3(-0.84f, 2.58f, 5.05f));
-                list.Add(new Vector3(-0.38f, 2.58f, 5.05f));
-                list.Add(new Vector3( 0.38f, 2.58f, 5.05f));
-                list.Add(new Vector3( 0.84f, 2.58f, 5.05f));
+                // 100% CHAIR-LOCKED SCANIA MF 1200: every single passenger sits SQUARELY on a real 3D Scania seat mesh!
+                // Priority #1: Front Co-Driver/Guide chair visible right through the front windshield!
+                if (scaniaGuideSeat != null && TryGetLocalRendererBounds(scaniaGuideSeat, out Vector3 gMin, out Vector3 gMax))
+                {
+                    list.Add(new Vector3((gMin.x + gMax.x) * 0.5f, gMin.y + 0.24f, gMin.z + 0.22f));
+                    priorityFrontCount = 1;
+                }
+
+                // Sort all actual Scania 3D seat benches front-to-back (+Z to -Z) so front rows fill naturally!
+                scaniaBenches.Sort((a, b) => b.maxL.z.CompareTo(a.maxL.z));
+                foreach (var b in scaniaBenches)
+                {
+                    float width = b.maxL.x - b.minL.x;
+                    float zSeat = b.minL.z + 0.26f; // Back snugly against chair backrest, knees forward (+Z)!
+                    if (width > 1.75f)
+                    {
+                        // Rear 5-seat bench (passengers_seat_bus_LOD0.060): seat 4 riders cleanly across cushion!
+                        float yRear = b.minL.y + 0.24f;
+                        for (int k = 0; k < 4; k++)
+                        {
+                            float x = Mathf.Lerp(b.minL.x + 0.26f, b.maxL.x - 0.26f, k / 3f);
+                            list.Add(new Vector3(x, yRear, zSeat));
+                        }
+                    }
+                    else
+                    {
+                        // Standard 2-seat bench (X span ~1.00m, Y 1.62..2.73): hips at minY+0.31=1.93f -> feet at 1.63f ON FLOOR!
+                        float yBench = b.minL.y + 0.31f;
+                        list.Add(new Vector3(b.minL.x + 0.25f, yBench, zSeat));
+                        list.Add(new Vector3(b.maxL.x - 0.25f, yBench, zSeat));
+                    }
+                    if (list.Count >= 44) break;
+                }
+                if (list.Count > 44) list.RemoveRange(44, list.Count - 44);
+            }
+            else if (vehicle.isCoach && manCushions.Count > 0)
+            {
+                // 100% CHAIR-LOCKED MAN LION'S COACH: every single one of the 44 riders sits directly on its exact CoachSeat_R* cushion!
+                manCushions.Sort((a, b) =>
+                {
+                    int zCmp = b.maxL.z.CompareTo(a.maxL.z);
+                    if (Mathf.Abs(b.maxL.z - a.maxL.z) > 0.15f) return zCmp;
+                    return Mathf.Abs((b.minL.x + b.maxL.x) * 0.5f).CompareTo(Mathf.Abs((a.minL.x + a.maxL.x) * 0.5f));
+                });
+                priorityFrontCount = Mathf.Min(4, manCushions.Count);
+                foreach (var c in manCushions)
+                {
+                    float cx = (c.minL.x + c.maxL.x) * 0.5f;
+                    float cy = c.maxL.y - 0.02f; // Directly on top of the CoachSeat_R* cushion (1.67f)!
+                    float cz = (c.minL.z + c.maxL.z) * 0.5f - 0.04f;
+                    list.Add(new Vector3(cx, cy, cz));
+                    if (list.Count >= 44) break;
+                }
+            }
+            else if (vehicle.isCoach && isMarcopoloDD)
+            {
+                // 100% CHAIR-LOCKED MARCOPOLO PARADISO 1800 DD (exact lower-deck Object_28/29/30 & upper-deck Object_31..40 cushion heights!)
+                // Priority #1: Lower-deck front passenger seats right beside driver (Object_28: X[0.23..1.20], Y[0.39..1.37], Z[5.20..5.99])
+                list.Add(new Vector3(0.48f, 0.68f, 5.50f));
+                list.Add(new Vector3(0.94f, 0.68f, 5.50f));
+                // Priority #2: Front upper-deck panoramic seats (Object_31..40 cushion surface is Y = 2.24f, NOT 2.58f!)
+                list.Add(new Vector3(-0.90f, 2.24f, 4.95f));
+                list.Add(new Vector3(-0.44f, 2.24f, 4.95f));
+                list.Add(new Vector3( 0.44f, 2.24f, 4.95f));
+                list.Add(new Vector3( 0.90f, 2.24f, 4.95f));
                 priorityFrontCount = list.Count;
 
-                // Remaining 8 upper-deck rows (32 seats) + 3 lower-deck VIP lounge rows (6 seats) = 44 total real seats!
+                // Remaining 8 upper-deck rows squarely on upper chairs (Y = 2.24f, Z from 3.95 back to -5.45)
                 for (int r = 1; r <= 8; r++)
                 {
-                    float z = Mathf.Lerp(4.05f, -4.65f, (r - 1f) / 7f);
-                    list.Add(new Vector3(-0.86f, 2.58f, z));
-                    list.Add(new Vector3(-0.40f, 2.58f, z));
-                    list.Add(new Vector3( 0.40f, 2.58f, z));
-                    list.Add(new Vector3( 0.86f, 2.58f, z));
+                    float z = Mathf.Lerp(3.95f, -5.45f, (r - 1f) / 7f);
+                    list.Add(new Vector3(-0.90f, 2.24f, z));
+                    list.Add(new Vector3(-0.44f, 2.24f, z));
+                    list.Add(new Vector3( 0.44f, 2.24f, z));
+                    list.Add(new Vector3( 0.90f, 2.24f, z));
                 }
-                for (int r = 0; r < 3; r++)
+                // Lower-deck lounge seats squarely on Object_29/30 (X[-1.18..-0.21], Y[0.22..1.20] -> cushion Y = 0.54f!)
+                float[] lowZs = { 0.85f, -0.20f, -1.65f };
+                for (int r = 0; r < lowZs.Length; r++)
                 {
-                    float z = Mathf.Lerp(2.40f, -0.40f, r / 2f);
-                    list.Add(new Vector3(-0.84f, 0.74f, z));
-                    list.Add(new Vector3( 0.84f, 0.74f, z));
+                    list.Add(new Vector3(-0.92f, 0.54f, lowZs[r]));
+                    list.Add(new Vector3(-0.45f, 0.54f, lowZs[r]));
                 }
             }
             else if (vehicle.isCoach)
             {
-                float driverX = driverModelObj != null ? driverModelObj.transform.localPosition.x : 0.64f;
-                float driverY = driverModelObj != null ? driverModelObj.transform.localPosition.y : 1.54f;
-                float driverZ = driverModelObj != null ? driverModelObj.transform.localPosition.z : 5.2f;
-                float oppSign = driverX >= 0f ? -1f : 1f;
-
-                // PRIORITY #1: Occupy the visible front seats right beside the driver behind the front windshield!
-                list.Add(new Vector3(oppSign * 0.44f, driverY, driverZ - 0.14f));
-                list.Add(new Vector3(oppSign * 0.88f, driverY, driverZ - 0.14f));
-                priorityFrontCount = list.Count;
-
-                float zFront = hasSeatMeshes ? Mathf.Clamp(sMax.z - 0.18f, 2.6f, Mathf.Min(4.6f, driverZ - 1.05f)) : Mathf.Min(4.15f, driverZ - 1.05f);
-                float zBack  = hasSeatMeshes ? Mathf.Clamp(sMin.z + 0.20f, -6.0f, -3.2f) : -4.8f;
-                float seatY  = hasSeatMeshes ? Mathf.Clamp(sMin.y + 0.16f, 1.50f, 1.88f) : 1.66f;
-                float xOuter = hasSeatMeshes ? Mathf.Clamp(Mathf.Max(Mathf.Abs(sMin.x), Mathf.Abs(sMax.x)), 0.80f, 0.98f) : 0.88f;
-                float xInner = xOuter - 0.44f;
-
-                int rows = 10;
-                for (int r = 0; r < rows; r++)
+                float seatY = 1.66f;
+                for (int r = 0; r < 11; r++)
                 {
-                    float frac = rows > 1 ? (float)r / (rows - 1) : 0f;
-                    float z = Mathf.Lerp(zFront, zBack, frac);
-                    list.Add(new Vector3(-xOuter, seatY, z));
-                    list.Add(new Vector3(-xInner, seatY, z));
-                    list.Add(new Vector3( xInner, seatY, z));
-                    list.Add(new Vector3( xOuter, seatY, z));
+                    float z = Mathf.Lerp(4.0f, -5.0f, r / 10f);
+                    list.Add(new Vector3(-0.88f, seatY, z));
+                    list.Add(new Vector3(-0.44f, seatY, z));
+                    list.Add(new Vector3( 0.44f, seatY, z));
+                    list.Add(new Vector3( 0.88f, seatY, z));
                 }
-                // Extra rear pair to reach 44 executive seats!
-                list.Add(new Vector3(-xInner, seatY, zBack - 0.72f));
-                list.Add(new Vector3( xInner, seatY, zBack - 0.72f));
             }
             else
             {
