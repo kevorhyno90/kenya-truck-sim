@@ -14,13 +14,15 @@ namespace KenyaStreetSim
     /// </summary>
     public class KenyaVehicleDoorAndWipers : MonoBehaviour
     {
-        [Header("Animated Left-Side Passenger Door")]
+        [Header("Animated Left-Side Passenger Door & Illuminated Stairs")]
         public Transform passengerDoorPivot;
         public Vector3 doorClosedLocalPos;
         public Vector3 doorOpenLocalPos;
         public Vector3 doorClosedLocalEuler;
         public Vector3 doorOpenLocalEuler;
         public Light doorStepLight;
+        public Renderer[] stairLightRenderers;
+        public Light luggageBayInteriorLight;
         public Transform boardingDoorPoint;
 
         [Header("Animated Left-Side Under-Floor Luggage Bay Doors")]
@@ -322,15 +324,30 @@ namespace KenyaStreetSim
             }
             if (doorStepLight != null)
             {
-                doorStepLight.enabled = doorAnim01 > 0.15f;
+                doorStepLight.enabled = doorAnim01 > 0.12f;
+                doorStepLight.intensity = Mathf.Lerp(0f, 7.2f, doorAnim01);
+            }
+            if (stairLightRenderers != null)
+            {
+                bool lit = doorAnim01 > 0.10f;
+                for (int i = 0; i < stairLightRenderers.Length; i++)
+                {
+                    if (stairLightRenderers[i] != null && stairLightRenderers[i].enabled != lit)
+                        stairLightRenderers[i].enabled = lit;
+                }
             }
 
             // 2. Smooth Under-Floor Luggage Bay Doors swinging UP whenever LuggageBayOpen (via [Y] or [O]!)
             bool wantLuggageOpen = LuggageBayOpen && (vehicle == null || vehicle.SpeedKmh < 12f);
             luggageAnim01 = Mathf.MoveTowards(luggageAnim01, wantLuggageOpen ? 1f : 0f, Time.deltaTime * 1.55f);
+            if (luggageBayInteriorLight != null)
+            {
+                luggageBayInteriorLight.enabled = luggageAnim01 > 0.15f;
+                luggageBayInteriorLight.intensity = Mathf.Lerp(0f, 3.8f, luggageAnim01);
+            }
             if (luggageDoorHinges != null && luggageClosedRots != null)
             {
-                float openDeg = SmoothStep(luggageAnim01) * 105f;
+                float openDeg = SmoothStep(luggageAnim01) * 102f;
                 for (int i = 0; i < luggageDoorHinges.Length && i < luggageClosedRots.Length; i++)
                 {
                     if (luggageDoorHinges[i] == null) continue;

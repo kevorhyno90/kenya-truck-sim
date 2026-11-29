@@ -245,24 +245,26 @@ namespace KenyaStreetSim.Editor
             const float deckW = 14.4f;
             const float deckY = 7.65f;
 
-            CreatePrimitiveBox("ViaductDeckSlab",   fly, new Vector3(0f, deckY, 0f),        new Vector3(deckLen, 1.05f, deckW),       matConcrete, false);
+            CreatePrimitiveBox("ViaductDeckSlab",   fly, new Vector3(0f, deckY, 0f),        new Vector3(deckLen, 1.05f, deckW),       matConcrete, true);
             CreatePrimitiveBox("ViaductTarmac",     fly, new Vector3(0f, deckY + 0.56f, 0f),new Vector3(deckLen, 0.10f, deckW - 1.2f),matTarmac,   false);
-            CreatePrimitiveBox("ViaductMedian",     fly, new Vector3(0f, deckY + 0.88f, 0f),new Vector3(deckLen, 0.58f, 0.45f),       matConcrete, false);
+            CreatePrimitiveBox("ViaductMedian",     fly, new Vector3(0f, deckY + 0.88f, 0f),new Vector3(deckLen, 0.58f, 0.45f),       matConcrete, true);
             CreatePrimitiveBox("ViaductCenterYel",  fly, new Vector3(0f, deckY + 0.62f, 0f),new Vector3(deckLen, 0.02f, 0.72f),       matYellow,   false);
             for (int s = -1; s <= 1; s += 2)
             {
-                CreatePrimitiveBox($"JerseyRail_{s}",  fly, new Vector3(0f, deckY + 1.02f, s * (deckW * 0.5f - 0.32f)), new Vector3(deckLen, 0.96f, 0.44f), matConcrete, false);
+                CreatePrimitiveBox($"JerseyRail_{s}",  fly, new Vector3(0f, deckY + 1.02f, s * (deckW * 0.5f - 0.32f)), new Vector3(deckLen, 0.96f, 0.44f), matConcrete, true);
                 CreatePrimitiveBox($"LaneDash_{s}",    fly, new Vector3(0f, deckY + 0.62f, s * 3.45f), new Vector3(deckLen, 0.02f, 0.16f), matWhite, false);
             }
 
-            // Massive concrete twin piers planted strictly OUTSIDE the 6-lane boulevard below (±16.5m, ±44m, ±74m, ±102m)!
+            // Massive SOLID concrete twin piers planted strictly OUTSIDE the 6-lane boulevard below (±17.5m, ±44m, ±74m, ±102m)!
             float[] pierXs = { -102f, -74f, -44f, -17.5f, 17.5f, 44f, 74f, 102f };
             for (int i = 0; i < pierXs.Length; i++)
             {
                 float px = pierXs[i];
-                CreatePrimitiveBox($"PierCap_{i}",  fly, new Vector3(px, deckY - 0.88f, 0f), new Vector3(2.2f, 0.82f, deckW - 1.4f), matConcrete, false);
-                CreatePrimitiveCyl($"PierColA_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, -4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
-                CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f,  4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+                CreatePrimitiveBox($"PierCap_{i}",  fly, new Vector3(px, deckY - 0.88f, 0f), new Vector3(2.2f, 0.82f, deckW - 1.4f), matConcrete, true);
+                var pA = CreatePrimitiveCyl($"PierColA_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, -4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+                pA.AddComponent<CapsuleCollider>();
+                var pB = CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f,  4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+                pB.AddComponent<CapsuleCollider>();
                 // Overhead highway streetlamp mast along flyover median
                 if (i % 2 == 0)
                 {
@@ -322,6 +324,23 @@ namespace KenyaStreetSim.Editor
             inst.transform.SetParent(holder, false);
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
+
+            // Add solid physical colliders to BOTH footbridge side stair towers & overhead span so vehicles NEVER pass through them!
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var pierCol = new GameObject($"FootbridgePierCol_{s}");
+                pierCol.transform.SetParent(holder, false);
+                pierCol.transform.localPosition = new Vector3(s * 13.4f, 3.2f, 0f);
+                pierCol.isStatic = true;
+                var bcP = pierCol.AddComponent<BoxCollider>();
+                bcP.size = new Vector3(2.8f, 6.4f, 7.6f);
+            }
+            var spanCol = new GameObject("FootbridgeSpanCol");
+            spanCol.transform.SetParent(holder, false);
+            spanCol.transform.localPosition = new Vector3(0f, 6.6f, 0f);
+            spanCol.isStatic = true;
+            var bcS = spanCol.AddComponent<BoxCollider>();
+            bcS.size = new Vector3(24.5f, 1.4f, 2.8f);
 
             // Spawn 5 real 3D animated Kenyan pedestrians walking safely ACROSS the elevated metallic footbridge deck (Y = +6.24m)!
             if (peoplePrefabs != null && peoplePrefabs.Count > 0)
@@ -448,11 +467,81 @@ namespace KenyaStreetSim.Editor
                 var hall = inst.transform.Find("MainLodgeHall") ?? inst.transform.Find("HotelMainHall");
                 if (hall != null && hall.localPosition.x < 0f) inst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
 
+                // Solid collider around the main hotel lodge building so neither driver nor bus can pass through walls!
+                var lodgeCol = new GameObject("HotelLodgeSolidCol");
+                lodgeCol.transform.SetParent(hGo.transform, false);
+                lodgeCol.transform.localPosition = new Vector3(8.2f, 2.6f, 0f);
+                lodgeCol.isStatic = true;
+                lodgeCol.AddComponent<BoxCollider>().size = new Vector3(6.8f, 5.2f, 19.5f);
+
+                // UPGRADED REALISTIC KENYAN HIGHWAY TRAVELER EATERY COURTYARD:
+                // Outdoor tiled dining verandah, 5 wooden tables & benches, shade umbrellas, brick Nyama Choma BBQ grill,
+                // painted white Coach Parking Bay markings, potted coastal palms & warm hanging eatery lanterns!
+                Shader urpLitH = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+                Material matPatio    = MakeMat("Hotel_PatioTile",     urpLitH, new Color(0.62f, 0.56f, 0.48f), 0.28f, 0.04f);
+                Material matTimber   = MakeMat("Hotel_TimberTable",   urpLitH, new Color(0.42f, 0.26f, 0.14f), 0.34f, 0.04f);
+                Material matBrick    = MakeMat("Hotel_GrillBrick",    urpLitH, new Color(0.56f, 0.25f, 0.18f), 0.18f, 0.02f);
+                Material matEmber    = MakeMat("Hotel_GrillEmber",    urpLitH, new Color(0.95f, 0.32f, 0.06f), 0.40f, 0.00f);
+                matEmber.EnableKeyword("_EMISSION");
+                matEmber.SetColor("_EmissionColor", new Color(1.0f, 0.34f, 0.05f) * 3.0f);
+                Material matUmbGreen = MakeMat("Hotel_UmbrellaGreen", urpLitH, new Color(0.14f, 0.44f, 0.24f), 0.20f, 0.02f);
+                Material matUmbOchre = MakeMat("Hotel_UmbrellaOchre", urpLitH, new Color(0.76f, 0.52f, 0.16f), 0.20f, 0.02f);
+                Material matUmbTerra = MakeMat("Hotel_UmbrellaTerra", urpLitH, new Color(0.66f, 0.24f, 0.16f), 0.20f, 0.02f);
+                Material matPlateW   = MakeMat("Hotel_DiningPlate",   urpLitH, new Color(0.92f, 0.91f, 0.88f), 0.65f, 0.05f);
+                Material matLantern  = MakeMat("Hotel_LanternGlow",   urpLitH, new Color(1.00f, 0.88f, 0.60f), 0.70f, 0.00f);
+                matLantern.EnableKeyword("_EMISSION");
+                matLantern.SetColor("_EmissionColor", new Color(1.0f, 0.82f, 0.45f) * 2.2f);
+                Material[] umbMats = { matUmbGreen, matUmbOchre, matUmbTerra };
+
+                var courtyard = new GameObject("KenyaTravelerDiningCourtyard").transform;
+                courtyard.SetParent(hGo.transform, false);
+                // Tiled outdoor dining terrace along +X (x = 1.6 .. 5.8, z = -10 .. +10)
+                CreatePrimitiveBox("DiningPatioFloor", courtyard, new Vector3(3.6f, 0.16f, 0f), new Vector3(4.6f, 0.28f, 20.4f), matPatio, true);
+
+                // Painted white coach parking bay stripes on the forecourt apron (-X)
+                CreatePrimitiveBox("CoachBayLineFront", courtyard, new Vector3(-3.6f, 0.06f,  8.2f), new Vector3(4.6f, 0.02f, 0.18f), matWhite, false);
+                CreatePrimitiveBox("CoachBayLineRear",  courtyard, new Vector3(-3.6f, 0.06f, -8.2f), new Vector3(4.6f, 0.02f, 0.18f), matWhite, false);
+                CreatePrimitiveBox("CoachBayLineInner", courtyard, new Vector3(-1.3f, 0.06f,  0.0f), new Vector3(0.18f, 0.02f, 16.4f), matWhite, false);
+
+                // 5 Outdoor Wooden Dining Tables + Benches + Shade Umbrellas + Plates & Tea Mugs!
+                for (int ti = 0; ti < 5; ti++)
+                {
+                    float tz = Mathf.Lerp(-7.8f, 7.8f, ti / 4f);
+                    float tx = (ti % 2 == 0) ? 3.2f : 4.1f;
+                    var tbl = new GameObject($"DiningTableSet_{ti}").transform;
+                    tbl.SetParent(courtyard, false);
+                    tbl.localPosition = new Vector3(tx, 0.30f, tz);
+
+                    CreatePrimitiveBox("TableTop",    tbl, new Vector3(0f, 0.78f, 0f), new Vector3(1.15f, 0.07f, 1.55f), matTimber, true);
+                    CreatePrimitiveBox("TableLegL",   tbl, new Vector3(0f, 0.39f, -0.55f), new Vector3(0.82f, 0.76f, 0.09f), matTimber, false);
+                    CreatePrimitiveBox("TableLegR",   tbl, new Vector3(0f, 0.39f,  0.55f), new Vector3(0.82f, 0.76f, 0.09f), matTimber, false);
+                    CreatePrimitiveBox("BenchL",      tbl, new Vector3(-0.84f, 0.44f, 0f), new Vector3(0.34f, 0.07f, 1.48f), matTimber, false);
+                    CreatePrimitiveBox("BenchR",      tbl, new Vector3( 0.84f, 0.44f, 0f), new Vector3(0.34f, 0.07f, 1.48f), matTimber, false);
+                    // Dining plates + Kenyan chai cups on table
+                    CreatePrimitiveCyl("PlateA",      tbl, new Vector3(-0.22f, 0.83f, -0.32f), new Vector3(0.24f, 0.015f, 0.24f), matPlateW);
+                    CreatePrimitiveCyl("PlateB",      tbl, new Vector3( 0.22f, 0.83f,  0.30f), new Vector3(0.24f, 0.015f, 0.24f), matPlateW);
+                    // Center shade umbrella pole + pitched shade canopy
+                    CreatePrimitiveCyl("UmbPole",     tbl, new Vector3(0f, 1.38f, 0f), new Vector3(0.06f, 1.32f, 0.06f), matSignDark);
+                    CreatePrimitiveCyl("UmbCanopy",   tbl, new Vector3(0f, 2.52f, 0f), new Vector3(2.25f, 0.14f, 2.25f), umbMats[(seed + ti) % umbMats.Length]);
+                    // Warm hanging eatery lantern under canopy
+                    CreatePrimitiveBox("LanternBulb", tbl, new Vector3(0f, 2.34f, 0f), new Vector3(0.14f, 0.16f, 0.14f), matLantern, false);
+                }
+
+                // Authentic Brick Nyama Choma BBQ Grill Hearth + Chimney + Glowing Charcoal Bed on South Patio Corner!
+                var grill = new GameObject("NyamaChomaGrillHearth").transform;
+                grill.SetParent(courtyard, false);
+                grill.localPosition = new Vector3(3.8f, 0.30f, -9.6f);
+                CreatePrimitiveBox("GrillBrickBase",  grill, new Vector3(0f, 0.52f, 0f), new Vector3(1.65f, 1.04f, 2.25f), matBrick, true);
+                CreatePrimitiveBox("GrillCharcoal",   grill, new Vector3(0f, 1.06f, 0f), new Vector3(1.30f, 0.08f, 1.85f), matEmber, false);
+                CreatePrimitiveBox("GrillHoodRoof",   grill, new Vector3(0f, 2.35f, 0f), new Vector3(1.85f, 0.18f, 2.45f), matSignDark, false);
+                CreatePrimitiveCyl("GrillChimney",    grill, new Vector3(0.45f, 3.35f, 0f), new Vector3(0.32f, 1.15f, 0.32f), matBrick);
+                CreateSignTMP("GrillBanner", grill, "NYAMA CHOMA • PILAU • CHAI", new Vector3(-0.96f, 2.35f, 0f), new Vector2(2.3f, 0.42f), 1.45f, Palette.UiAccentAmber, Quaternion.Euler(0f, 90f, 0f));
+
                 // Paved IN & OUT Coach Parking Slip-Lanes into Hotel Forecourt!
                 BuildPetrolStationSlipLanes(hGo.transform, matTarmac, matWhite, matInGreen, matSignDark, highwaySideSign: -1f, inLabel: "IN ▸\nHOTEL");
 
                 // Bright Highway Hotel Signage & Warm Night Lighting facing straight out toward the passing highway (-X)!
-                CreateSignTMP("HotelMainSign", hGo.transform, $"{hotelTitle}\nNYAMA CHOMA • CHAI • RESTROOMS • COACH STOP", new Vector3(3.52f, 4.18f, -2.0f), new Vector2(17.8f, 0.78f), 2.85f, Color.white, Quaternion.Euler(0f, 90f, 0f));
+                CreateSignTMP("HotelMainSign", hGo.transform, $"{hotelTitle}\nNYAMA CHOMA • PILAU • CHAI • RESTROOMS • 20s STOP", new Vector3(3.52f, 4.18f, -2.0f), new Vector2(17.8f, 0.78f), 2.75f, Color.white, Quaternion.Euler(0f, 90f, 0f));
                 CreateSignTMP("HotelTotemTxt", hGo.transform, $"TRAVELERS HOTEL\nEAT & REST\nOPEN 24 HRS", new Vector3(-8.52f, 4.8f, 14.8f), new Vector2(2.3f, 3.4f), 2.2f, Color.white, Quaternion.Euler(0f, 90f, 0f));
 
                 var plGo = new GameObject("HotelWarmLight");
@@ -466,10 +555,11 @@ namespace KenyaStreetSim.Editor
                 pl.enabled = false;
                 streetPointLights.Add(pl);
 
-                // Interactive Meal & Rest Stop Zone + 2 Animated Roadside Kenyan Hotel Greeters Pointing Toward the Eatery!
+                // Interactive 20-Second Meal & Rest Stop Zone + 2 Animated Roadside Kenyan Hotel Greeters Pointing Toward the Eatery!
                 var mealZone = hGo.AddComponent<KenyaMealStopZone>();
                 mealZone.hotelName = hotelTitle;
                 mealZone.parkRadius = 15.5f;
+                mealZone.mealDurationSeconds = 20.0f;
 
                 if (peoplePrefabs != null && peoplePrefabs.Count > 0)
                 {

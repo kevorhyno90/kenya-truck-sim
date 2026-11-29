@@ -21,6 +21,8 @@ namespace KenyaStreetSim
         public Transform PlayerTransform => playerRoot;
 
         private Transform playerRoot;
+        private CharacterController charController;
+        private float verticalVel;
         private Transform visualModel;
         private Transform torsoBone, headBone;
         private Transform armL, foreL, armR, foreR;
@@ -77,16 +79,18 @@ namespace KenyaStreetSim
             if (doorSys != null)
             {
                 doorSys.SetDoorOpen(true, silent: false);
-                exitPos = doorSys.GetDoorWorldPoint() - veh.transform.right * 1.15f;
+                exitPos = doorSys.GetDoorWorldPoint() - veh.transform.right * 1.45f;
             }
             else
             {
-                exitPos = veh.transform.position - veh.transform.right * 2.4f + veh.transform.forward * 2.2f;
+                exitPos = veh.transform.position - veh.transform.right * 2.85f + veh.transform.forward * 2.2f;
             }
-            exitPos.y = SampleGroundHeight(exitPos);
+            exitPos.y = SampleGroundHeight(exitPos) + 0.04f;
 
             playerRoot.gameObject.SetActive(true);
+            if (charController != null) charController.enabled = false;
             playerRoot.position = exitPos;
+            verticalVel = 0f;
             Vector3 faceBus = (veh.transform.position - exitPos);
             faceBus.y = 0f;
             if (faceBus.sqrMagnitude > 0.01f)
@@ -94,6 +98,7 @@ namespace KenyaStreetSim
                 playerRoot.rotation = Quaternion.LookRotation(faceBus.normalized, Vector3.up);
                 camYaw = playerRoot.eulerAngles.y;
             }
+            if (charController != null) charController.enabled = true;
 
             IsWalkingOutside = true;
             KenyaStreetAudio.Instance?.PlayUiClick();
@@ -203,10 +208,43 @@ namespace KenyaStreetSim
             Vector3 moveDir = (camFwd * moveZ + camRight * moveX);
             bool moving = moveDir.sqrMagnitude > 0.01f;
 
-            if (moving)
+            // Real solid CharacterController physics: driver CANNOT walk through the bus, buildings, trees, bridges, or traffic!
+            if (charController != null && charController.enabled)
+            {
+                Vector3 horizMotion = Vector3.zero;
+                float speed = sprint ? 4.3f : 2.35f;
+                if (moving)
+                {
+                    moveDir.Normalize();
+                    horizMotion = moveDir * speed;
+                    playerRoot.rotation = Quaternion.Slerp(playerRoot.rotation, Quaternion.LookRotation(moveDir, Vector3.up), Time.deltaTime * 10f);
+                }
+
+                if (charController.isGrounded && verticalVel < 0f)
+                    verticalVel = -2.2f;
+                else
+                    verticalVel = Mathf.Max(-18f, verticalVel - 18f * Time.deltaTime);
+
+                Vector3 totalMove = (horizMotion + Vector3.up * verticalVel) * Time.deltaTime;
+                charController.Move(totalMove);
+
+                // Safety floor clamp so captain never falls below terrain if stepping near seam
+                float minGroundY = KenyaNetworkData.GetElevationAt(playerRoot.position.x, playerRoot.position.z) - 0.10f;
+                if (playerRoot.position.y < minGroundY)
+                {
+                    charController.enabled = false;
+                    playerRoot.position = new Vector3(playerRoot.position.x, minGroundY + 0.05f, playerRoot.position.z);
+                    charController.enabled = true;
+                    verticalVel = 0f;
+                }
+
+                if (moving) AnimateSkeletalWalk(speed);
+                else AnimateSkeletalIdle();
+            }
+            else if (moving)
             {
                 moveDir.Normalize();
-                float speed = sprint ? 4.4f : 2.35f;
+                float speed = sprint ? 4.3f : 2.35f;
                 Vector3 nextPos = playerRoot.position + moveDir * (speed * Time.deltaTime);
                 nextPos.y = SampleGroundHeight(nextPos);
                 playerRoot.position = nextPos;
@@ -225,6 +263,15 @@ namespace KenyaStreetSim
 
             var go = new GameObject("BUSSID_WalkAroundDriver");
             playerRoot = go.transform;
+
+            charController = go.AddComponent<CharacterController>();
+            charController.radius = 0.34f;
+            charController.height = 1.72f;
+            charController.center = new Vector3(0f, 0.86f, 0f);
+            charController.stepOffset = 0.38f;
+            charController.slopeLimit = 50f;
+            charController.skinWidth = 0.04f;
+            charController.minMoveDistance = 0.001f;
 
             var prefab = Resources.Load<GameObject>("RealHumans/Kenya_Player_Driver_Rigged");
             if (prefab != null)

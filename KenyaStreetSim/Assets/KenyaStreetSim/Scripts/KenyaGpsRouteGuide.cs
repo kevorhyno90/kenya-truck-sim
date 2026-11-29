@@ -30,7 +30,8 @@ namespace KenyaStreetSim
         private LineRenderer guideLine;
         private Transform[] chevronArrows;
         private List<Vector3> routePoints = new List<Vector3>();
-        private int cachedRouteIdx = -1;
+        private int cachedRouteIdx = int.MinValue;
+        private int cachedCustomRev = -1;
         private Material lineMat;
         private Material chevronMat;
         private float animPhase;
@@ -116,9 +117,10 @@ namespace KenyaStreetSim
                 return;
             }
 
-            if (cachedRouteIdx != loop.ActiveRouteIndex)
+            if (cachedRouteIdx != loop.ActiveRouteIndex || cachedCustomRev != KenyaRouteCatalog.CustomRouteRevision)
             {
                 cachedRouteIdx = loop.ActiveRouteIndex;
+                cachedCustomRev = KenyaRouteCatalog.CustomRouteRevision;
                 routePoints = KenyaRouteCatalog.BuildOrderedRoutePoints(cachedRouteIdx, 8f);
                 TotalRouteLengthMeters = ComputeTotalRouteHubDistance(loop.ActiveRoute);
             }

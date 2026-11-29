@@ -23,10 +23,15 @@ namespace KenyaStreetSim
         [Tooltip("Optional interior-only cockpit rig (hidden in exterior Chase view, shown cleanly when pressing C)")]
         public GameObject cockpitOnlyRig;
 
+        public static RenderTexture ActiveReverseTexture { get; private set; }
+        public static bool IsReverseMonitorActive { get; private set; }
+
         private Camera leftMirrorCam;
         private Camera rightMirrorCam;
+        private Camera reverseCam;
         private RenderTexture leftRt;
         private RenderTexture rightRt;
+        private RenderTexture reverseRt;
         private Material leftMirrorMat;
         private Material rightMirrorMat;
         private KenyaStreetVehicle vehicle;
@@ -37,16 +42,59 @@ namespace KenyaStreetSim
             if (cockpitOnlyRig != null) cockpitOnlyRig.SetActive(false);
             SetupMirror("LeftMirror", leftMirrorCameraAnchor, leftMirrorSurfaces, out leftRt, out leftMirrorCam, out leftMirrorMat);
             SetupMirror("RightMirror", rightMirrorCameraAnchor, rightMirrorSurfaces, out rightRt, out rightMirrorCam, out rightMirrorMat);
+            SetupReverseBackupCamera();
         }
 
         private void OnDestroy()
         {
+            if (ActiveReverseTexture == reverseRt)
+            {
+                ActiveReverseTexture = null;
+                IsReverseMonitorActive = false;
+            }
             if (leftMirrorCam != null) leftMirrorCam.targetTexture = null;
             if (rightMirrorCam != null) rightMirrorCam.targetTexture = null;
+            if (reverseCam != null) reverseCam.targetTexture = null;
             if (leftRt != null) { leftRt.Release(); Destroy(leftRt); }
             if (rightRt != null) { rightRt.Release(); Destroy(rightRt); }
+            if (reverseRt != null) { reverseRt.Release(); Destroy(reverseRt); }
             if (leftMirrorMat != null) Destroy(leftMirrorMat);
             if (rightMirrorMat != null) Destroy(rightMirrorMat);
+        }
+
+        private void SetupReverseBackupCamera()
+        {
+            reverseRt = new RenderTexture(480, 270, 16, RenderTextureFormat.Default)
+            {
+                name = $"{name}_ReverseCam_RT",
+                antiAliasing = 2,
+                filterMode = FilterMode.Bilinear
+            };
+            reverseRt.Create();
+
+            var bc = GetComponent<BoxCollider>();
+            float rearZ = bc != null ? (bc.center.z - bc.size.z * 0.5f - 0.10f) : -7.25f;
+            float camY = bc != null ? Mathf.Clamp(bc.center.y + bc.size.y * 0.42f, 2.25f, 3.45f) : 2.90f;
+
+            var camGo = new GameObject("RearBackupCamera");
+            camGo.transform.SetParent(transform, false);
+            camGo.transform.localPosition = new Vector3(0f, camY, rearZ);
+            camGo.transform.localRotation = Quaternion.Euler(20f, 180f, 0f);
+
+            reverseCam = camGo.AddComponent<Camera>();
+            reverseCam.targetTexture = reverseRt;
+            reverseCam.fieldOfView = 76f;
+            reverseCam.nearClipPlane = 0.20f;
+            reverseCam.farClipPlane = 180f;
+            reverseCam.depth = -6f;
+            reverseCam.allowHDR = false;
+            reverseCam.allowMSAA = false;
+            reverseCam.enabled = false;
+
+            var urpData = camGo.AddComponent<UniversalAdditionalCameraData>();
+            urpData.renderPostProcessing = false;
+            urpData.renderShadows = false;
+            urpData.antialiasing = AntialiasingMode.None;
         }
 
         private void SetupMirror(
@@ -131,6 +179,17 @@ namespace KenyaStreetSim
             if (rightMirrorCam != null && rightMirrorCam.enabled != inCockpit)
             {
                 rightMirrorCam.enabled = inCockpit;
+            }
+
+            bool reversingNow = isActiveVehicle && vehicle != null && vehicle.IsReversingActive && loop.State == StreetGameLoop.RunState.Running;
+            if (reverseCam != null && reverseCam.enabled != reversingNow)
+            {
+                reverseCam.enabled = reversingNow;
+            }
+            if (isActiveVehicle)
+            {
+                IsReverseMonitorActive = reversingNow && reverseRt != null;
+                ActiveReverseTexture = IsReverseMonitorActive ? reverseRt : null;
             }
 
             if (inCockpit && vehicle != null)

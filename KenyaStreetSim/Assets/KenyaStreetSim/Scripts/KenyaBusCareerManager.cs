@@ -317,6 +317,18 @@ namespace KenyaStreetSim
             }
         }
 
+        /// <summary>Credits full Career Journey completion bonus directly to the driver's SACCO bank & updates rank/reputation!</summary>
+        public void AddDirectCareerBonus(int bonusKes, string reason)
+        {
+            if (bonusKes <= 0) return;
+            BankKes += bonusKes;
+            LifetimeEarnedKes += bonusKes;
+            ReputationStars = Mathf.Clamp(ReputationStars + 0.35f, 1f, 5f);
+            CheckChapterProgression();
+            SaveCareer();
+            if (IsOfficeOpen) RefreshOfficeUI();
+        }
+
         /// <summary>Called by KenyaFuelStationZone while refueling to charge realistic Kenyan diesel costs.</summary>
         public bool TryChargeFuelStep(float fuelDeltaNormalized)
         {

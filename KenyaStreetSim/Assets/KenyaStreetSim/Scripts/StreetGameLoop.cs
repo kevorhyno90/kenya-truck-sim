@@ -64,6 +64,9 @@ namespace KenyaStreetSim
         public int RouteTotalStops => ActiveRoute.stopHubIndices != null && ActiveRoute.stopHubIndices.Length > 0
             ? ActiveRoute.stopHubIndices.Length
             : (stages != null ? stages.Length : 16);
+        public int ActiveRouteStageCount => RouteTotalStops;
+
+        private int lastNotifiedApproachStageIdx = -1;
 
         public int CurrentStageIndex { get; private set; }
         public int CompletedStageCount { get; private set; }
@@ -133,6 +136,14 @@ namespace KenyaStreetSim
             {
                 gameObject.AddComponent<KenyaRouteRoadClosures>();
             }
+            if (KenyaBusMusicPlayer.Instance == null && GetComponent<KenyaBusMusicPlayer>() == null)
+            {
+                gameObject.AddComponent<KenyaBusMusicPlayer>();
+            }
+            if (KenyaDynamicAccidentManager.Instance == null && GetComponent<KenyaDynamicAccidentManager>() == null)
+            {
+                gameObject.AddComponent<KenyaDynamicAccidentManager>();
+            }
             if (fleet != null)
             {
                 for (int i = 0; i < fleet.Length; i++)
@@ -163,6 +174,7 @@ namespace KenyaStreetSim
             {
                 ElapsedRunSeconds += Time.deltaTime;
                 HandleRunningHotkeys();
+                CheckApproachingPassengerDropOffNotice();
             }
             else if (State == RunState.Paused)
             {
@@ -185,6 +197,32 @@ namespace KenyaStreetSim
             }
         }
 
+        private void CheckApproachingPassengerDropOffNotice()
+        {
+            if (ActiveVehicle == null || ActiveStage == null || ActiveStage.IsCompleted) return;
+            if (CurrentStageIndex == lastNotifiedApproachStageIdx) return;
+
+            float dist = Vector3.Distance(ActiveVehicle.transform.position, ActiveStage.transform.position);
+            if (dist > 520f || dist < 35f) return;
+
+            lastNotifiedApproachStageIdx = CurrentStageIndex;
+            var cabin = ActiveVehicle.GetComponent<KenyaBusPassengerCabin>();
+            if (cabin == null) return;
+
+            bool isFinalStop = CurrentRouteStopStep >= RouteTotalStops - 1;
+            int alighting = cabin.CountPassengersAlightingAtStep(CurrentRouteStopStep, RouteTotalStops);
+            if (isFinalStop)
+            {
+                KenyaStreetAudio.Instance?.PlayPickupBlip();
+                hud?.ShowToast($"APPROACHING FINAL TERMINAL: {ActiveStage.stageName.ToUpperInvariant()} — ALL {cabin.CurrentOnboardCount} PASSENGERS PREPARING TO ALIGHT!");
+            }
+            else if (alighting > 0)
+            {
+                KenyaStreetAudio.Instance?.PlayPickupBlip();
+                hud?.ShowToast($"NEXT STOP {ActiveStage.stageName.ToUpperInvariant()} ({Mathf.RoundToInt(dist)}m) — {alighting} PASSENGERS READY TO GET OFF! ({cabin.EmptySeatCount + alighting} SEATS AVAILABLE)");
+            }
+        }
+
         private void HandleRunningHotkeys()
         {
             if (routeMap != null && routeMap.IsFullMapOpen) return;
@@ -194,11 +232,7 @@ namespace KenyaStreetSim
                 PauseRun();
                 return;
             }
-
-            if (WasSwitchVehiclePressed())
-            {
-                SwitchVehicle();
-            }
+            // Mid-drive [V] vehicle switching intentionally removed — pick your coach in Title/Garage; other buses run as live AI traffic!
         }
 
         public void SetActiveStageByIndex(int hubIndex)
@@ -271,6 +305,33 @@ namespace KenyaStreetSim
 
             SetActiveStageByIndex(hubIndex);
             hud?.ShowToast($"Arrived at {hub.name} ({hub.corridorTag})");
+        }
+
+        /// <summary>Builds & selects a custom Kenyan bus route from ANY chosen start town to ANY end destination town!</summary>
+        public void SelectCustomTownRoute(int startHubIdx, int endHubIdx, bool moveToStartIfRunning = false)
+        {
+            var custom = KenyaRouteCatalog.BuildCustomRoute(startHubIdx, endHubIdx);
+            ActiveRouteIndex = KenyaRouteCatalog.CustomRouteId;
+            CurrentRouteStopStep = 0;
+            lastNotifiedApproachStageIdx = -1;
+
+            if (State == RunState.Running)
+            {
+                CompletedStageCount = 0;
+                ResetStagesForNewRun();
+                int firstHub = (custom.stopHubIndices != null && custom.stopHubIndices.Length > 0) ? custom.stopHubIndices[0] : startHubIdx;
+                if (moveToStartIfRunning) TeleportToTownHub(firstHub);
+                else SetActiveStageByIndex(firstHub);
+                ActiveVehicle?.GetComponent<KenyaBusPassengerCabin>()?.InitializeManifestForRoute(0, RouteTotalStops);
+            }
+            else
+            {
+                ResetStagesForNewRun();
+            }
+
+            OnRouteSelected?.Invoke(ActiveRouteIndex);
+            KenyaStreetAudio.Instance?.PlayUiClick();
+            hud?.ShowToast($"CUSTOM ROUTE: {custom.shortName}  ({custom.stopHubIndices.Length} STOPS)");
         }
 
         public void SelectRoute(int routeIndex, bool moveToStartIfRunning = false)
@@ -372,6 +433,8 @@ namespace KenyaStreetSim
             // Set realistic Kenyan automatic departure time (e.g., 16:30 / 4:30 PM evening for Mombasa-bound runs!)
             KenyaTimeOfDay.Instance?.SetClockHour(route.departureHour24, silent: true);
             KenyaRouteRoadClosures.Instance?.ApplyForCurrentRoute(force: true);
+            KenyaDynamicAccidentManager.Instance?.ResetForNewRoute();
+            lastNotifiedApproachStageIdx = -1;
 
             if (ActiveVehicle != null)
             {
@@ -585,7 +648,9 @@ namespace KenyaStreetSim
             else
             {
                 TotalKesEarned += route.bonusKes;
-                EndReason = $"{route.shortName} Complete! (+KES {route.bonusKes:N0} Route Bonus)";
+                string lastTown = stage != null ? stage.stageName.ToUpperInvariant() : "FINAL TERMINAL";
+                KenyaBusCareerManager.Instance?.AddDirectCareerBonus(route.bonusKes, $"{route.shortName} Completed!");
+                EndReason = $"JOURNEY COMPLETE AT {lastTown}! (+KES {route.bonusKes:N0} CAREER BONUS)";
                 TriggerWin();
             }
         }

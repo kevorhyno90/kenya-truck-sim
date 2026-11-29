@@ -27,7 +27,8 @@ namespace KenyaStreetSim
         private readonly List<Renderer> staticRoadClosedRenderers = new List<Renderer>(64);
         private Material holoBarrierMat;
         private Texture2D chevronTex;
-        private int lastAppliedRoute = -1;
+        private int lastAppliedRoute = int.MinValue;
+        private int lastCustomRev = -1;
 
         private void Awake()
         {
@@ -62,7 +63,7 @@ namespace KenyaStreetSim
             }
 
             var loop = StreetGameLoop.Instance;
-            if (loop != null && loop.ActiveRouteIndex != lastAppliedRoute)
+            if (loop != null && (loop.ActiveRouteIndex != lastAppliedRoute || KenyaRouteCatalog.CustomRouteRevision != lastCustomRev))
             {
                 ApplyForCurrentRoute(force: false);
             }
@@ -73,8 +74,9 @@ namespace KenyaStreetSim
             var loop = StreetGameLoop.Instance;
             int routeIdx = loop != null ? loop.ActiveRouteIndex : 0;
             bool freeRoam = loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya;
-            if (!force && routeIdx == lastAppliedRoute) return;
+            if (!force && routeIdx == lastAppliedRoute && KenyaRouteCatalog.CustomRouteRevision == lastCustomRev) return;
             lastAppliedRoute = routeIdx;
+            lastCustomRev = KenyaRouteCatalog.CustomRouteRevision;
 
             for (int i = 0; i < branchBarriers.Count; i++)
             {

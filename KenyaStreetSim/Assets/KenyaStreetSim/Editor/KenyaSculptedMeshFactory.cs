@@ -531,8 +531,8 @@ namespace KenyaStreetSim.Editor
 
         private static Mesh BuildFullKenyaTerrain()
         {
-            const int resX = 240;
-            const int resZ = 168;
+            const int resX = 320;
+            const int resZ = 224;
             float ms = KenyaNetworkData.MapScale;
             float minX = -2280f * ms;
             float maxX =  1560f * ms;
@@ -543,7 +543,7 @@ namespace KenyaStreetSim.Editor
             for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
             {
                 var def = KenyaNetworkData.Highways[h];
-                var pts = KenyaNetworkData.SampleHighway(def, 34f);
+                var pts = KenyaNetworkData.SampleHighway(def, 16f);
                 for (int i = 0; i < pts.Count - 1; i++)
                 {
                     Vector2 a = new Vector2(pts[i].x, pts[i].z);
@@ -618,15 +618,18 @@ namespace KenyaStreetSim.Editor
                     }
                     else
                     {
-                        float hillMask = SmoothRange(48f, 185f, minDist);
+                        // Smoothly depress road-corridor subgrade below tarmac so coarse terrain triangles NEVER poke
+                        // through tarmac on slopes/curves (eliminates sunken bus wheels & unfinished road edges nationwide!)
+                        float roadBedSink = Mathf.Lerp(-0.52f, -0.14f, SmoothRange(18f, 66f, minDist));
+                        float hillMask = SmoothRange(88f, 235f, minDist);
                         bool isFlatPlain = (bx > 760f && bz < 120f) || (bx < -1720f && bz < 680f) || (bx > -760f && bx < -320f && bz < 260f);
                         float regionScale = isFlatPlain ? 0.30f : ((bx < -180f && bz > 120f) ? 1.45f : 1.05f);
 
                         float n1 = Mathf.Clamp01(Mathf.PerlinNoise(bx * 0.0026f + 13.7f, bz * 0.0026f + 29.1f));
                         float n2 = Mathf.Clamp01(Mathf.PerlinNoise(bx * 0.0082f + 71.3f, bz * 0.0082f + 41.9f));
                         float ridge = (Mathf.Pow(n1, 1.35f) * 62f + n2 * 16f) * regionScale;
-                        y = (baseY - 0.14f) + ridge * hillMask;
-                        if (float.IsNaN(y) || float.IsInfinity(y)) y = baseY - 0.14f;
+                        y = (baseY + roadBedSink) + ridge * hillMask;
+                        if (float.IsNaN(y) || float.IsInfinity(y)) y = baseY - 0.35f;
                     }
 
                     int idx = iz * (resX + 1) + ix;

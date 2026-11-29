@@ -20,6 +20,7 @@ namespace KenyaStreetSim
     {
         public int MaxSeatCapacity { get; private set; } = 44;
         public int CurrentOnboardCount { get; private set; }
+        public int EmptySeatCount => Mathf.Max(0, MaxSeatCapacity - CurrentOnboardCount);
         public int CabinLightMode { get; private set; } // 0 = Auto (Dusk/Night), 1 = Warm Executive, 2 = Cool Blue, 3 = Nganya Party
         public int WindowTintLevel { get; private set; } // 0 = Crystal Clear, 1 = Executive Smoke, 2 = VIP Dark
 
@@ -33,7 +34,8 @@ namespace KenyaStreetSim
         }
 
         private KenyaStreetVehicle vehicle;
-        private readonly List<SeatedPassenger> seats = new List<SeatedPassenger>(52);
+        private readonly List<SeatedPassenger> seats = new List<SeatedPassenger>(56);
+        private readonly List<int> passengerDestSteps = new List<int>(56);
         private Transform cabinRoot;
         private GameObject driverModelObj;
         private GameObject conductorModelObj;
@@ -44,6 +46,7 @@ namespace KenyaStreetSim
         private bool built;
 
         private static GameObject[] cachedPaxPrefabs;
+        private static GameObject[] cachedWalkingPaxPrefabs;
         private static GameObject cachedDriverPrefab;
         private static GameObject cachedConductorPrefab;
 
@@ -102,8 +105,10 @@ namespace KenyaStreetSim
         {
             if (state == StreetGameLoop.RunState.Running && vehicle != null && vehicle.jobRole == KenyaStreetVehicle.VehicleJobRole.BusPassenger)
             {
-                int initialLoad = vehicle.isCoach ? 16 : 6;
+                int initialLoad = vehicle.isCoach ? 22 : 8;
                 SetOnboardCount(initialLoad);
+                int totalSteps = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.ActiveRouteStageCount : 5;
+                InitializeManifestForRoute(0, totalSteps);
             }
         }
 
@@ -111,25 +116,127 @@ namespace KenyaStreetSim
         {
             if (StreetGameLoop.Instance == null || StreetGameLoop.Instance.ActiveVehicle != vehicle) return;
             if (stage == null || vehicle.jobRole != KenyaStreetVehicle.VehicleJobRole.BusPassenger) return;
-            // BusStageZone already performed realistic Alighting + Boarding strictly capped <= 44!
+            // BusStageZone already performed realistic Alighting + Boarding strictly capped <= MaxSeatCapacity!
             SetOnboardCount(Mathf.Clamp(CurrentOnboardCount, 0, MaxSeatCapacity));
         }
 
-        /// <summary>Spawns a real 3D standing Kenyan passenger (for Highway Hotel 30s dining or Alighting animations!).</summary>
+        /// <summary>Assigns authentic Kenyan drop-off stations across the active route for all currently seated passengers.</summary>
+        public void InitializeManifestForRoute(int currentStep, int totalSteps)
+        {
+            passengerDestSteps.Clear();
+            int lastStep = Mathf.Max(currentStep + 1, totalSteps - 1);
+            for (int i = 0; i < CurrentOnboardCount; i++)
+            {
+                // Distribute stops realistically: ~35% go all the way to the final town, rest alight at intermediate towns!
+                int dest = (i % 3 == 0 || lastStep <= currentStep + 1)
+                    ? lastStep
+                    : Random.Range(currentStep + 1, lastStep + 1);
+                passengerDestSteps.Add(dest);
+            }
+        }
+
+        /// <summary>Returns exact number of onboard passengers whose ticket destination is this station (or earlier).</summary>
+        public int CountPassengersAlightingAtStep(int stepIndex, int totalSteps)
+        {
+            if (stepIndex >= totalSteps - 1) return CurrentOnboardCount; // Final terminal: everyone gets off!
+            SyncManifestLength(stepIndex, totalSteps);
+            int cnt = 0;
+            for (int i = 0; i < passengerDestSteps.Count; i++)
+            {
+                if (passengerDestSteps[i] <= stepIndex) cnt++;
+            }
+            return Mathf.Clamp(cnt, 0, CurrentOnboardCount);
+        }
+
+        /// <summary>Removes passenger tickets that alighted at this step so remaining riders keep their later destinations.</summary>
+        public void ConsumeAlightingTicketsForStep(int stepIndex, int totalSteps)
+        {
+            if (stepIndex >= totalSteps - 1)
+            {
+                passengerDestSteps.Clear();
+                return;
+            }
+            for (int i = passengerDestSteps.Count - 1; i >= 0; i--)
+            {
+                if (passengerDestSteps[i] <= stepIndex) passengerDestSteps.RemoveAt(i);
+            }
+        }
+
+        /// <summary>Assigns realistic future drop-off stops for passengers who just boarded into empty seats.</summary>
+        public void AddBoardedPassengerTickets(int boardedCount, int currentStep, int totalSteps)
+        {
+            int lastStep = Mathf.Max(currentStep + 1, totalSteps - 1);
+            for (int i = 0; i < boardedCount; i++)
+            {
+                int dest = (lastStep <= currentStep + 1 || (i % 2 == 0))
+                    ? lastStep
+                    : Random.Range(currentStep + 1, lastStep + 1);
+                passengerDestSteps.Add(dest);
+            }
+            while (passengerDestSteps.Count > CurrentOnboardCount)
+                passengerDestSteps.RemoveAt(passengerDestSteps.Count - 1);
+        }
+
+        private void SyncManifestLength(int currentStep, int totalSteps)
+        {
+            int lastStep = Mathf.Max(currentStep + 1, totalSteps - 1);
+            while (passengerDestSteps.Count < CurrentOnboardCount)
+            {
+                int dest = (lastStep <= currentStep + 1) ? lastStep : Random.Range(currentStep + 1, lastStep + 1);
+                passengerDestSteps.Add(dest);
+            }
+            while (passengerDestSteps.Count > CurrentOnboardCount)
+                passengerDestSteps.RemoveAt(passengerDestSteps.Count - 1);
+        }
+
+        /// <summary>Spawns a real 3D UPRIGHT RIGGED Kenyan walking passenger (for Alighting, Boarding & 20s Highway Hotel dining!).</summary>
         public Transform SpawnStandingRealPassenger(Vector3 worldPos, int seed)
         {
             LoadRealHumanPrefabs();
-            if (cachedPaxPrefabs == null || cachedPaxPrefabs.Length == 0) return null;
-            var prefab = cachedPaxPrefabs[Mathf.Abs(seed) % cachedPaxPrefabs.Length];
+            var pool = (cachedWalkingPaxPrefabs != null && cachedWalkingPaxPrefabs.Length > 0)
+                ? cachedWalkingPaxPrefabs
+                : cachedPaxPrefabs;
+            if (pool == null || pool.Length == 0) return null;
+            var prefab = pool[Mathf.Abs(seed) % pool.Length];
             if (prefab == null) return null;
-            var go = Instantiate(prefab, worldPos, Quaternion.identity);
-            go.name = $"KenyaTraveler_{seed}";
-            go.transform.localScale = Vector3.one * 0.94f;
-            DisableShadowsAndColliders(go);
-            return go.transform;
+
+            var rootGo = new GameObject($"KenyaTraveler_{seed}");
+            rootGo.transform.position = worldPos;
+            rootGo.transform.rotation = Quaternion.identity;
+
+            var modelGo = Instantiate(prefab, rootGo.transform);
+            modelGo.name = "RiggedHumanModel";
+            modelGo.transform.localPosition = Vector3.zero;
+            modelGo.transform.localRotation = Quaternion.identity;
+            modelGo.transform.localScale = Vector3.one * (0.94f + (Mathf.Abs(seed) % 3) * 0.03f);
+            DisableShadowsAndColliders(modelGo);
+
+            // Wire upright skeletal bones cleanly into KenyaPedestrianAI so arms hang naturally & legs stride while walking!
+            var ped = rootGo.AddComponent<KenyaPedestrianAI>();
+            ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+            ped.useSkeletalRig = true;
+            ped.bodyPivot = modelGo.transform;
+            foreach (var t in modelGo.GetComponentsInChildren<Transform>(true))
+            {
+                switch (t.name)
+                {
+                    case "Torso": ped.torsoBone = t; break;
+                    case "Head": ped.headBone = t; break;
+                    case "UpperArm.L": ped.leftArm = t; break;
+                    case "LowerArm.L": ped.leftForeArm = t; break;
+                    case "UpperArm.R": ped.rightArm = t; break;
+                    case "LowerArm.R": ped.rightForeArm = t; break;
+                    case "UpperLeg.L": ped.leftLeg = t; break;
+                    case "LowerLeg.L": ped.leftLowerLeg = t; break;
+                    case "UpperLeg.R": ped.rightLeg = t; break;
+                    case "LowerLeg.R": ped.rightLowerLeg = t; break;
+                }
+            }
+            ped.SetLoaderState(active: true, walking: false, carrying: false, raiseHandAllClear: false);
+            return rootGo.transform;
         }
 
-        /// <summary>Spawns a real 3D passenger walking out of the open bus door onto the Bus Station platform!</summary>
+        /// <summary>Spawns a real 3D UPRIGHT walking passenger stepping off the open bus stairs onto the Bus Station platform!</summary>
         public void SpawnTemporaryWalkingCommuter(Vector3 startWorld, Vector3 destWorld, bool destroyAtDest = true)
         {
             var tr = SpawnStandingRealPassenger(startWorld, Random.Range(1, 999));
@@ -139,21 +246,23 @@ namespace KenyaStreetSim
 
         private System.Collections.IEnumerator WalkAndFinishRoutine(Transform tr, Vector3 dest, bool destroyAtDest)
         {
+            var ped = tr != null ? tr.GetComponent<KenyaPedestrianAI>() : null;
+            if (ped != null) ped.SetLoaderState(active: true, walking: true, carrying: false, raiseHandAllClear: false);
             float t = 0f;
-            float phase = Random.Range(0f, 6.28f);
-            while (tr != null && t < 5.5f)
+            while (tr != null && t < 6.0f)
             {
                 t += Time.deltaTime;
                 Vector3 cur = tr.position;
                 Vector3 delta = dest - cur;
                 delta.y = 0f;
                 if (delta.sqrMagnitude < 0.16f) break;
-                Vector3 next = Vector3.MoveTowards(cur, dest, Time.deltaTime * 2.15f);
-                next.y = dest.y + Mathf.Abs(Mathf.Sin(Time.time * 7.5f + phase)) * 0.06f;
+                Vector3 next = Vector3.MoveTowards(cur, dest, Time.deltaTime * 1.95f);
+                next.y = KenyaNetworkData.GetElevationAt(next.x, next.z) + 0.08f;
                 tr.position = next;
-                tr.rotation = Quaternion.Slerp(tr.rotation, Quaternion.LookRotation(delta.normalized, Vector3.up), Time.deltaTime * 8f);
+                tr.rotation = Quaternion.Slerp(tr.rotation, Quaternion.LookRotation(delta.normalized, Vector3.up), Time.deltaTime * 9f);
                 yield return null;
             }
+            if (ped != null) ped.SetLoaderState(active: true, walking: false, carrying: false, raiseHandAllClear: false);
             if (tr != null && destroyAtDest) Destroy(tr.gameObject);
         }
 
@@ -420,17 +529,24 @@ namespace KenyaStreetSim
             }
 
             // 3. REAL 3D ANATOMICAL SEATED KENYAN PASSENGERS (ZERO CUBE/SPHERE PRIMITIVES!)
-            var seatCoords = ComputeSeatPositions();
+            // Keep first 2 priority front seats (beside the driver visible through the front windshield!) at indices 0..1,
+            // then sort remaining seats window-first front-to-back so seated passengers look full and crystal clear outside!
+            var seatCoords = ComputeSeatPositions(out int priorityFrontCount);
             MaxSeatCapacity = seatCoords.Count;
 
-            // Fill window seats first so passengers are clearly visible from outside & roadside!
-            seatCoords.Sort((a, b) =>
+            if (seatCoords.Count > priorityFrontCount)
             {
-                bool aWin = Mathf.Abs(a.x) > 0.62f;
-                bool bWin = Mathf.Abs(b.x) > 0.62f;
-                if (aWin != bWin) return aWin ? -1 : 1;
-                return b.z.CompareTo(a.z);
-            });
+                var rest = seatCoords.GetRange(priorityFrontCount, seatCoords.Count - priorityFrontCount);
+                rest.Sort((a, b) =>
+                {
+                    bool aWin = Mathf.Abs(a.x) > 0.62f;
+                    bool bWin = Mathf.Abs(b.x) > 0.62f;
+                    if (aWin != bWin) return aWin ? -1 : 1;
+                    return b.z.CompareTo(a.z);
+                });
+                seatCoords.RemoveRange(priorityFrontCount, seatCoords.Count - priorityFrontCount);
+                seatCoords.AddRange(rest);
+            }
 
             int seed = Mathf.Abs(name.GetHashCode()) + 17;
             for (int i = 0; i < seatCoords.Count; i++)
@@ -574,10 +690,12 @@ namespace KenyaStreetSim
             DisableShadowsAndColliders(conductorModelObj);
         }
 
-        private List<Vector3> ComputeSeatPositions()
+        private List<Vector3> ComputeSeatPositions(out int priorityFrontCount)
         {
-            var list = new List<Vector3>(52);
+            var list = new List<Vector3>(56);
+            priorityFrontCount = 0;
 
+            bool isMarcopoloDD = name.IndexOf("Marcopolo", System.StringComparison.OrdinalIgnoreCase) >= 0;
             bool hasSeatMeshes = false;
             Vector3 sMin = new Vector3(999f, 999f, 999f);
             Vector3 sMax = new Vector3(-999f, -999f, -999f);
@@ -595,16 +713,53 @@ namespace KenyaStreetSim
                 }
             }
 
-            if (vehicle.isCoach)
+            if (vehicle.isCoach && isMarcopoloDD)
             {
+                // PRIORITY #1: Occupy the 2 front lower-deck passenger chairs right beside the driver (visible through front windshield!)
+                list.Add(new Vector3(0.40f, 0.72f, 5.42f));
+                list.Add(new Vector3(0.86f, 0.72f, 5.42f));
+                // PRIORITY #2: Front upper-deck panoramic window seats (immediately visible through upper front glass!)
+                list.Add(new Vector3(-0.84f, 2.58f, 5.05f));
+                list.Add(new Vector3(-0.38f, 2.58f, 5.05f));
+                list.Add(new Vector3( 0.38f, 2.58f, 5.05f));
+                list.Add(new Vector3( 0.84f, 2.58f, 5.05f));
+                priorityFrontCount = list.Count;
+
+                // Remaining 8 upper-deck rows (32 seats) + 3 lower-deck VIP lounge rows (6 seats) = 44 total real seats!
+                for (int r = 1; r <= 8; r++)
+                {
+                    float z = Mathf.Lerp(4.05f, -4.65f, (r - 1f) / 7f);
+                    list.Add(new Vector3(-0.86f, 2.58f, z));
+                    list.Add(new Vector3(-0.40f, 2.58f, z));
+                    list.Add(new Vector3( 0.40f, 2.58f, z));
+                    list.Add(new Vector3( 0.86f, 2.58f, z));
+                }
+                for (int r = 0; r < 3; r++)
+                {
+                    float z = Mathf.Lerp(2.40f, -0.40f, r / 2f);
+                    list.Add(new Vector3(-0.84f, 0.74f, z));
+                    list.Add(new Vector3( 0.84f, 0.74f, z));
+                }
+            }
+            else if (vehicle.isCoach)
+            {
+                float driverX = driverModelObj != null ? driverModelObj.transform.localPosition.x : 0.64f;
+                float driverY = driverModelObj != null ? driverModelObj.transform.localPosition.y : 1.54f;
                 float driverZ = driverModelObj != null ? driverModelObj.transform.localPosition.z : 5.2f;
-                float zFront = hasSeatMeshes ? Mathf.Clamp(sMax.z - 0.20f, 2.5f, Mathf.Min(4.6f, driverZ - 1.25f)) : Mathf.Min(4.1f, driverZ - 1.25f);
+                float oppSign = driverX >= 0f ? -1f : 1f;
+
+                // PRIORITY #1: Occupy the visible front seats right beside the driver behind the front windshield!
+                list.Add(new Vector3(oppSign * 0.44f, driverY, driverZ - 0.14f));
+                list.Add(new Vector3(oppSign * 0.88f, driverY, driverZ - 0.14f));
+                priorityFrontCount = list.Count;
+
+                float zFront = hasSeatMeshes ? Mathf.Clamp(sMax.z - 0.18f, 2.6f, Mathf.Min(4.6f, driverZ - 1.05f)) : Mathf.Min(4.15f, driverZ - 1.05f);
                 float zBack  = hasSeatMeshes ? Mathf.Clamp(sMin.z + 0.20f, -6.0f, -3.2f) : -4.8f;
-                float seatY  = hasSeatMeshes ? Mathf.Clamp(sMin.y + 0.14f, 1.48f, 1.88f) : 1.66f;
-                float xOuter = hasSeatMeshes ? Mathf.Clamp(Mathf.Max(Mathf.Abs(sMin.x), Mathf.Abs(sMax.x)), 0.78f, 0.98f) : 0.86f;
+                float seatY  = hasSeatMeshes ? Mathf.Clamp(sMin.y + 0.16f, 1.50f, 1.88f) : 1.66f;
+                float xOuter = hasSeatMeshes ? Mathf.Clamp(Mathf.Max(Mathf.Abs(sMin.x), Mathf.Abs(sMax.x)), 0.80f, 0.98f) : 0.88f;
                 float xInner = xOuter - 0.44f;
 
-                int rows = 11;
+                int rows = 10;
                 for (int r = 0; r < rows; r++)
                 {
                     float frac = rows > 1 ? (float)r / (rows - 1) : 0f;
@@ -614,6 +769,9 @@ namespace KenyaStreetSim
                     list.Add(new Vector3( xInner, seatY, z));
                     list.Add(new Vector3( xOuter, seatY, z));
                 }
+                // Extra rear pair to reach 44 executive seats!
+                list.Add(new Vector3(-xInner, seatY, zBack - 0.72f));
+                list.Add(new Vector3( xInner, seatY, zBack - 0.72f));
             }
             else
             {
@@ -625,6 +783,7 @@ namespace KenyaStreetSim
 
                 list.Add(new Vector3(-0.50f, seatY, 1.62f));
                 list.Add(new Vector3(-0.08f, seatY, 1.62f));
+                priorityFrontCount = 2;
 
                 for (int r = 0; r < rowZs.Length; r++)
                 {
@@ -662,8 +821,8 @@ namespace KenyaStreetSim
             Quaternion baseRot = Quaternion.Euler(0f, yawVar, 0f);
             inst.transform.localRotation = baseRot;
 
-            float scaleH = 0.88f + ((Mathf.Abs(seed * 19) % 100) / 100f) * 0.14f;
-            inst.transform.localScale = new Vector3(0.92f, scaleH, 0.92f);
+            float scaleH = 0.94f + ((Mathf.Abs(seed * 19) % 100) / 100f) * 0.12f;
+            inst.transform.localScale = new Vector3(0.96f, scaleH, 0.96f);
             DisableShadowsAndColliders(inst);
 
             return new SeatedPassenger
@@ -700,6 +859,16 @@ namespace KenyaStreetSim
                     if (p != null) list.Add(p);
                 }
                 cachedPaxPrefabs = list.ToArray();
+            }
+            if (cachedWalkingPaxPrefabs == null || cachedWalkingPaxPrefabs.Length == 0 || cachedWalkingPaxPrefabs[0] == null)
+            {
+                var wList = new List<GameObject>(8);
+                for (int i = 0; i < 8; i++)
+                {
+                    var p = Resources.Load<GameObject>($"RealHumans/Kenya_Pax_Walking_{i}");
+                    if (p != null) wList.Add(p);
+                }
+                cachedWalkingPaxPrefabs = wList.ToArray();
             }
             if (cachedDriverPrefab == null)
             {

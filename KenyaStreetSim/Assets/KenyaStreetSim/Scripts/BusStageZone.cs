@@ -291,22 +291,45 @@ namespace KenyaStreetSim
 
             WaitingForDoorOpen = false;
 
-            // Initialize realistic Alight + Board counts strictly capped at 44!
+            // Initialize realistic Alight + Board counts from per-passenger destination manifest, strictly filling ONLY empty seats <= MaxSeatCapacity!
             if (!boardingStarted)
             {
                 boardingStarted = true;
-                int curOnboard = cabin != null ? cabin.CurrentOnboardCount : 16;
+                var loopRef = StreetGameLoop.Instance;
+                int curStep = loopRef != null ? loopRef.CurrentRouteStopStep : 0;
+                int totalSteps = loopRef != null ? loopRef.RouteTotalStops : 5;
+                bool isFirstStop = loopRef != null && loopRef.CompletedStageCount == 0;
+                bool isFinalTerminal = curStep >= totalSteps - 1;
+
+                int curOnboard = cabin != null ? cabin.CurrentOnboardCount : 20;
                 int maxCap = cabin != null ? cabin.MaxSeatCapacity : 44;
-                bool isFirstStop = StreetGameLoop.Instance.CompletedStageCount == 0;
 
-                // At intermediate/destination towns (or if coach is near full), 5–14 passengers get DOWN first!
-                plannedAlightCount = (!isFirstStop && curOnboard > 6)
-                    ? Mathf.Clamp(Mathf.RoundToInt(curOnboard * 0.30f), 4, Mathf.Min(14, curOnboard - 4))
-                    : (curOnboard >= maxCap - 4 ? 10 : 0);
+                if (isFinalTerminal)
+                {
+                    // Final destination terminal of the chosen journey: ALL passengers alight upright to conclude the trip!
+                    plannedAlightCount = curOnboard;
+                    plannedBoardCount = 0;
+                }
+                else if (isFirstStop)
+                {
+                    // Starting station: fill empty seats cleanly up to full bus!
+                    plannedAlightCount = 0;
+                    plannedBoardCount = Mathf.Max(0, maxCap - curOnboard);
+                }
+                else
+                {
+                    // Intermediate town: exact passengers whose destination is this town get off upright; ONLY empty seats get filled!
+                    int manifestAlight = cabin != null ? cabin.CountPassengersAlightingAtStep(curStep, totalSteps) : 6;
+                    plannedAlightCount = Mathf.Clamp(manifestAlight, 0, curOnboard);
+                    if (plannedAlightCount == 0 && curOnboard > 8)
+                        plannedAlightCount = Mathf.Min(6, curOnboard - 4);
+                    int seatsAfterAlight = curOnboard - plannedAlightCount;
+                    int openSeats = Mathf.Max(0, maxCap - seatsAfterAlight);
+                    // Fill empty seats (either all at this station or up to full capacity by the next station!)
+                    int stationDemand = Mathf.Max(passengerCount, openSeats);
+                    plannedBoardCount = Mathf.Clamp(stationDemand, 0, openSeats);
+                }
 
-                int seatsAfterAlight = curOnboard - plannedAlightCount;
-                int openSeats = Mathf.Max(0, maxCap - seatsAfterAlight);
-                plannedBoardCount = Mathf.Min(openSeats, Mathf.Max(passengerCount, 8));
                 alreadyAlighted = 0;
                 alightSpawnTimer = 0.25f;
                 helperAnimT = 0f;
@@ -315,28 +338,30 @@ namespace KenyaStreetSim
                 handRaiseAnnounced = false;
                 LoaderRaisedHand = false;
 
-                string statusMsg = plannedAlightCount > 0
-                    ? $"{stageName.ToUpperInvariant()}: {plannedAlightCount} PAX ALIGHTING, THEN {plannedBoardCount} BOARDING + BAGS & PARCELS LOADING!"
-                    : $"{stageName.ToUpperInvariant()}: PASSENGERS BOARDING + LOADER LOADING SUITCASES & PARCELS!";
-                StreetGameLoop.Instance.hud?.ShowToast(statusMsg);
+                string statusMsg = isFinalTerminal
+                    ? $"FINAL TERMINAL {stageName.ToUpperInvariant()}: ALL {plannedAlightCount} PASSENGERS ALIGHTING TO COMPLETE JOURNEY!"
+                    : (plannedAlightCount > 0
+                        ? $"{stageName.ToUpperInvariant()}: {plannedAlightCount} PAX ALIGHTING • FILLING {plannedBoardCount} EMPTY SEATS!"
+                        : $"{stageName.ToUpperInvariant()}: FILLING {plannedBoardCount} EMPTY SEATS + LOADING BAGS & PARCELS!");
+                loopRef?.hud?.ShowToast(statusMsg);
             }
 
-            // PHASE 1 (0% -> 30%): Passengers visibly get DOWN from the open bus door onto the platform!
+            // PHASE 1 (0% -> 38%): Passengers visibly step DOWN upright from the open bus stairs onto the platform!
             float totalDur = Mathf.Max(6.4f, requiredHoldSeconds + 1.8f);
             BoardingProgress = Mathf.Clamp01(BoardingProgress + Time.deltaTime / totalDur);
 
-            if (plannedAlightCount > 0 && alreadyAlighted < plannedAlightCount && BoardingProgress < 0.42f)
+            if (plannedAlightCount > 0 && alreadyAlighted < plannedAlightCount && BoardingProgress < 0.50f)
             {
                 alightSpawnTimer -= Time.deltaTime;
                 if (alightSpawnTimer <= 0f)
                 {
-                    alightSpawnTimer = 0.28f;
+                    alightSpawnTimer = Mathf.Clamp(1.8f / Mathf.Max(4, plannedAlightCount), 0.14f, 0.30f);
                     alreadyAlighted++;
                     if (cabin != null && doorSys != null)
                     {
                         cabin.DecrementOnboardOne();
                         vehicle.PulseBoardingSpring(0.55f);
-                        // Spawn a real 3D walking commuter stepping out of the open door onto the Bus Station platform!
+                        // Spawn a real 3D UPRIGHT walking commuter stepping out of the open door onto the Bus Station platform!
                         Vector3 doorPt = doorSys.GetDoorWorldPoint();
                         Vector3 platformDest = transform.TransformPoint(new Vector3(-2.6f, 0.42f, Random.Range(-7.5f, 7.5f)));
                         cabin.SpawnTemporaryWalkingCommuter(doorPt, platformDest, destroyAtDest: true);
@@ -344,8 +369,8 @@ namespace KenyaStreetSim
                 }
             }
 
-            // PHASE 2 (12% -> 100%): Waiting station commuters visibly walk straight into the open bus door!
-            if (BoardingProgress >= (plannedAlightCount > 0 ? 0.26f : 0.08f) && !alightingTriggered)
+            // PHASE 2 (12% -> 100%): Waiting station commuters visibly walk straight into the open bus door (ONLY if there are empty seats to fill!)
+            if (plannedBoardCount > 0 && BoardingProgress >= (plannedAlightCount > 0 ? 0.26f : 0.08f) && !alightingTriggered)
             {
                 alightingTriggered = true;
                 TriggerWaitingCommutersToBoard(doorSys);
@@ -356,13 +381,29 @@ namespace KenyaStreetSim
 
             if (BoardingProgress >= 1f)
             {
-                // Reconcile final exact passenger count strictly <= 44!
+                // Reconcile final exact passenger count & update per-passenger drop-off manifest strictly <= MaxSeatCapacity!
                 if (cabin != null)
                 {
-                    int remainingAlight = Mathf.Max(0, plannedAlightCount - alreadyAlighted);
-                    int targetOnboard = Mathf.Clamp(cabin.CurrentOnboardCount - remainingAlight + Mathf.Max(0, plannedBoardCount - 3), 0, cabin.MaxSeatCapacity);
-                    int expected = Mathf.Clamp(cabin.CurrentOnboardCount + Mathf.Max(1, plannedBoardCount / 2), 0, cabin.MaxSeatCapacity);
-                    cabin.SetOnboardCount(Mathf.Min(cabin.MaxSeatCapacity, Mathf.Max(targetOnboard, expected)));
+                    var loopRef = StreetGameLoop.Instance;
+                    int curStep = loopRef != null ? loopRef.CurrentRouteStopStep : 0;
+                    int totalSteps = loopRef != null ? loopRef.RouteTotalStops : 5;
+                    bool isFinalTerminal = curStep >= totalSteps - 1;
+
+                    if (isFinalTerminal)
+                    {
+                        cabin.SetOnboardCount(0);
+                        cabin.ConsumeAlightingTicketsForStep(curStep, totalSteps);
+                    }
+                    else
+                    {
+                        int remainingAlight = Mathf.Max(0, plannedAlightCount - alreadyAlighted);
+                        int postAlight = Mathf.Max(0, cabin.CurrentOnboardCount - remainingAlight);
+                        cabin.ConsumeAlightingTicketsForStep(curStep, totalSteps);
+                        int finalCount = Mathf.Clamp(postAlight + plannedBoardCount, 0, cabin.MaxSeatCapacity);
+                        int actuallyAdded = Mathf.Max(0, finalCount - postAlight);
+                        cabin.SetOnboardCount(finalCount);
+                        cabin.AddBoardedPassengerTickets(actuallyAdded, curStep, totalSteps);
+                    }
                 }
                 ReadyForDoorClose = true;
                 doorPromptCooldown = 0f;
@@ -524,10 +565,11 @@ namespace KenyaStreetSim
         private void UpdateVisualTint()
         {
             if (floorPadRenderer == null || padMpb == null) return;
+            // Realistic dark concrete / weathered tarmac bay surface (ZERO cartoonish bright yellow slab!)
             Color padColor = IsCompleted
-                ? Palette.UiAccentGreen
-                : (IsCurrentActive ? Palette.StageZoneAccent : new Color(0.32f, 0.36f, 0.42f, 1f));
-            Color emission = IsCurrentActive && !IsCompleted ? padColor * 1.15f : Color.black;
+                ? new Color(0.24f, 0.34f, 0.26f, 1f)
+                : (IsCurrentActive ? new Color(0.30f, 0.31f, 0.33f, 1f) : new Color(0.26f, 0.28f, 0.30f, 1f));
+            Color emission = IsCurrentActive && !IsCompleted ? new Color(0.06f, 0.05f, 0.01f) : Color.black;
 
             floorPadRenderer.GetPropertyBlock(padMpb);
             padMpb.SetColor(BaseColorId, padColor);

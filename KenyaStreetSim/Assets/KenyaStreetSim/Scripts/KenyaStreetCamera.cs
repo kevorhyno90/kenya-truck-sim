@@ -46,6 +46,7 @@ namespace KenyaStreetSim
         private float shakeMagnitude;
         private float shakeTimer;
         private bool userManuallyOrbitingDuringDoor;
+        private float reverseCamBlend;
 
         private void Awake()
         {
@@ -335,20 +336,29 @@ namespace KenyaStreetSim
                 smoothedChaseYaw = Mathf.SmoothDampAngle(smoothedChaseYaw, targetYaw, ref chaseYawVel, smoothTime);
             }
 
+            // Automatic BUSSID/ETS2 Rear-View Reverse Chase Blend:
+            // When reversing without manual mouse orbit, smoothly swing camera to look cleanly over the rear bumper & behind the bus!
+            bool autoReverseAngle = targetVehicle.IsReversingActive && Mathf.Abs(orbitYawOffset) < 12f;
+            reverseCamBlend = Mathf.MoveTowards(reverseCamBlend, autoReverseAngle ? 1f : 0f, Time.deltaTime * 2.6f);
+
             float baseYaw = smoothedChaseYaw + orbitYawOffset;
             Quaternion orbitRot = Quaternion.Euler(orbitPitchOffset, baseYaw, 0f);
             // Pivot right around center of bus so 360° orbiting frames every side, front, roof, and wheels symmetrically!
             Vector3 busCenter = t.position + Vector3.up * chaseLookHeight;
-            Vector3 desiredPos = busCenter - (orbitRot * Vector3.forward) * chaseDistance + Vector3.up * 1.15f;
+            Vector3 normalPos = busCenter - (orbitRot * Vector3.forward) * chaseDistance + Vector3.up * 1.15f;
+            Vector3 reversePos = t.position + t.forward * 7.8f + t.right * 2.4f + Vector3.up * 5.35f;
+            Vector3 desiredPos = Vector3.Lerp(normalPos, reversePos, reverseCamBlend);
             float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
             desiredPos.y = Mathf.Max(groundH + 1.25f, desiredPos.y);
 
             float posAlpha = 1f - Mathf.Exp(-Mathf.Max(10.5f, positionSmooth) * Time.deltaTime);
             transform.position = Vector3.Lerp(transform.position, desiredPos, posAlpha);
 
-            // When centered behind bus look slightly ahead down the road; when orbiting look right at the bus body!
+            // When centered behind bus look slightly ahead down the road; when reversing look clearly behind the rear bumper!
             float orbitFrac = Mathf.Clamp01(Mathf.Abs(orbitYawOffset) / 35f);
-            Vector3 lookTarget = busCenter + t.forward * Mathf.Lerp(4.2f, 0.3f, orbitFrac);
+            Vector3 normalLook = busCenter + t.forward * Mathf.Lerp(4.2f, 0.3f, orbitFrac);
+            Vector3 reverseLook = t.position - t.forward * 11.5f + Vector3.up * 1.15f;
+            Vector3 lookTarget = Vector3.Lerp(normalLook, reverseLook, reverseCamBlend);
             Quaternion desiredLook = Quaternion.LookRotation(lookTarget - transform.position, Vector3.up);
             float rotAlpha = 1f - Mathf.Exp(-Mathf.Max(11.5f, rotationSmooth) * Time.deltaTime);
             transform.rotation = Quaternion.Slerp(transform.rotation, desiredLook, rotAlpha);

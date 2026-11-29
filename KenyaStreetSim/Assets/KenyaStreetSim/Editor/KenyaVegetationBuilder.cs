@@ -117,21 +117,44 @@ namespace KenyaStreetSim.Editor
                 return KenyaNetworkData.GetElevationAt(x, z);
             }
 
-            // Collect ALL Bus Stations, Highway Hotels, Schools & Petrol Stations so ZERO trees/boulders ever grow on concrete aprons!
-            var infraClearZones = new List<(Vector2 xz, float r)>(96);
+            // Collect ALL Bus Stations, Highway Hotels, Schools, Petrol Stations, City Side-Avenues & Flyovers
+            // so ZERO trees/boulders ever grow on roads, Mombasa approaches, or concrete aprons!
+            var infraClearZones = new List<(Vector2 xz, float r)>(192);
             foreach (var h in Object.FindObjectsByType<KenyaMealStopZone>(FindObjectsInactive.Include))
-                infraClearZones.Add((new Vector2(h.transform.position.x, h.transform.position.z), 34f));
+                infraClearZones.Add((new Vector2(h.transform.position.x, h.transform.position.z), 38f));
             foreach (var s in Object.FindObjectsByType<KenyaSchoolCrossingZone>(FindObjectsInactive.Include))
-                infraClearZones.Add((new Vector2(s.transform.position.x, s.transform.position.z), 30f));
+                infraClearZones.Add((new Vector2(s.transform.position.x, s.transform.position.z), 32f));
             foreach (var b in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
-                infraClearZones.Add((new Vector2(b.transform.position.x, b.transform.position.z), 28f));
+                infraClearZones.Add((new Vector2(b.transform.position.x, b.transform.position.z), 32f));
             foreach (var f in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
-                infraClearZones.Add((new Vector2(f.transform.position.x, f.transform.position.z), 26f));
-
-            bool CanPlaceFlora(Vector2 xz, float roadClearance, float hubClearance = 44f)
+                infraClearZones.Add((new Vector2(f.transform.position.x, f.transform.position.z), 30f));
+            if (worldParent != null)
             {
-                if (KenyaNetworkData.DistanceToAnyTarmacEdge(xz) < roadClearance) return false;
-                if (!KenyaNetworkData.IsClearOfAllRoundabouts(xz, 24f)) return false;
+                foreach (var tr in worldParent.GetComponentsInChildren<Transform>(true))
+                {
+                    if (tr == null) continue;
+                    string n = tr.name;
+                    if (n.StartsWith("CitySideAvenue_"))
+                    {
+                        // Protect the full 112m side-avenue length along its local +Z axis!
+                        for (float d = 10f; d <= 105f; d += 24f)
+                        {
+                            Vector3 wp = tr.TransformPoint(new Vector3(0f, 0f, d));
+                            infraClearZones.Add((new Vector2(wp.x, wp.z), 22f));
+                        }
+                    }
+                    else if (n.StartsWith("SuperhighwayFlyover_") || n.StartsWith("MetallicFootbridge_") || n == "Mombasa_Iconic_Tusks_Arch")
+                    {
+                        infraClearZones.Add((new Vector2(tr.position.x, tr.position.z), 34f));
+                    }
+                }
+            }
+
+            bool CanPlaceFlora(Vector2 xz, float roadClearance, float hubClearance = 46f)
+            {
+                float safeRoad = Mathf.Max(roadClearance, 10.5f);
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(xz) < safeRoad) return false;
+                if (!KenyaNetworkData.IsClearOfAllRoundabouts(xz, 28f)) return false;
                 for (int ic = 0; ic < infraClearZones.Count; ic++)
                     if (Vector2.Distance(xz, infraClearZones[ic].xz) < infraClearZones[ic].r) return false;
                 for (int i = 0; i < KenyaNetworkData.Hubs.Length; i++)

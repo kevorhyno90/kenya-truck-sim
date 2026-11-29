@@ -48,7 +48,8 @@ namespace KenyaStreetSim
         private readonly List<Button> routeSelectButtons = new List<Button>();
         private List<Image>[] fullHighwaySegImages;
         private List<Image>[] miniHighwaySegImages;
-        private int lastHighlightedRoute = -1;
+        private int lastHighlightedRoute = int.MinValue;
+        private int lastCustomRev = -1;
 
         private void Awake()
         {
@@ -101,8 +102,9 @@ namespace KenyaStreetSim
 
             UpdatePlayerAndTargetMarkers(loop);
 
-            if (lastHighlightedRoute != loop.ActiveRouteIndex)
+            if (lastHighlightedRoute != loop.ActiveRouteIndex || lastCustomRev != KenyaRouteCatalog.CustomRouteRevision)
             {
+                lastCustomRev = KenyaRouteCatalog.CustomRouteRevision;
                 RefreshRouteOverlay(loop.ActiveRouteIndex);
             }
         }

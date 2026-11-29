@@ -378,41 +378,72 @@ namespace KenyaStreetSim.Editor
             }
 
             // =========================================================================
-            // 3. ANIMATED LEFT-SIDE CURB PASSENGER DOOR ([O] KEY & AUTO-OPEN AT BUS STAGES!)
+            // 3. REAL FLUSH BODY-INTEGRATED PNEUMATIC PASSENGER DOOR + 3-STEP ILLUMINATED STAIRWELL!
             // =========================================================================
             var doorHolder = new GameObject("AnimatedPassengerDoorSystem").transform;
             doorHolder.SetParent(bodyRoot, false);
 
-            float doorW = isCoach ? 1.06f : (isPoliceLC79 ? 0.92f : 0.88f);
-            float doorH = isCoach ? 2.18f : (isPoliceLC79 ? 1.04f : 1.48f);
-            float doorY = isCoach ? 1.42f : (isPoliceLC79 ? 1.32f : 1.44f);
-            float doorZ = isCoach ? (halfL * 0.66f) : (isPoliceLC79 ? 0.52f : (halfL * 0.54f));
-            float doorX = -halfW - 0.028f;
+            float doorW = isCoach ? 1.04f : (isPoliceLC79 ? 0.92f : 0.88f);
+            float doorH = isCoach ? 2.16f : (isPoliceLC79 ? 1.04f : 1.48f);
+            float doorY = isCoach ? 1.38f : (isPoliceLC79 ? 1.32f : 1.44f);
+            float doorZ = isCoach ? (halfL * 0.68f) : (isPoliceLC79 ? 0.52f : (halfL * 0.54f));
+            // Sit flush on the coach skin (ZERO floating block!)
+            float doorX = -halfW - 0.010f;
 
+            Material matStairRubber = MakeAssetMat("Door_StairRubber", urpLit, new Color(0.10f, 0.11f, 0.13f, 1f), 0.24f, 0.05f, Color.black);
+            Material matStairNosing = MakeAssetMat("Door_StairAlum",   urpLit, new Color(0.80f, 0.84f, 0.88f, 1f), 0.78f, 0.82f, Color.black);
+            Material matStairLed    = MakeAssetMat("Door_StairLedStrip", urpLit, new Color(1.0f, 0.90f, 0.58f, 1f), 0.75f, 0.0f, new Color(1.0f, 0.82f, 0.36f) * 3.8f);
+            Material matDoorSeal    = MakeAssetMat("Door_FlushSeal",   urpLit, new Color(0.06f, 0.065f, 0.075f, 1f), 0.22f, 0.08f, Color.black);
+
+            var stairLedRenderers = new System.Collections.Generic.List<Renderer>();
             if (isCoach)
             {
-                Box("DoorEntryWellBack", doorHolder, new Vector3(doorX + 0.045f, doorY, doorZ), new Vector3(0.04f, doorH - 0.06f, doorW - 0.06f), matRubber);
-                Box("DoorGlowStep1", doorHolder, new Vector3(doorX + 0.025f, 0.52f, doorZ), new Vector3(0.10f, 0.06f, doorW * 0.86f), matWarmStep);
-                Box("DoorGlowStep2", doorHolder, new Vector3(doorX + 0.025f, 0.82f, doorZ), new Vector3(0.10f, 0.06f, doorW * 0.86f), matWarmStep);
-                Box("DoorHandrailL", doorHolder, new Vector3(doorX + 0.015f, doorY - 0.10f, doorZ + doorW * 0.40f), new Vector3(0.035f, 1.35f, 0.035f), matChrome);
+                // Deep Recessed Entry Stairwell Backing + Side Bulkheads + Overhead Header
+                var wellRoot = new GameObject("CoachEntryStairwell").transform;
+                wellRoot.SetParent(doorHolder, false);
+                Box("DoorEntryWellBack",  wellRoot, new Vector3(doorX + 0.34f, doorY, doorZ), new Vector3(0.05f, doorH - 0.06f, doorW - 0.04f), matStairRubber);
+                Box("DoorWellSideFront",  wellRoot, new Vector3(doorX + 0.18f, doorY, doorZ + doorW * 0.48f), new Vector3(0.36f, doorH - 0.06f, 0.04f), matStairRubber);
+                Box("DoorWellSideRear",   wellRoot, new Vector3(doorX + 0.18f, doorY, doorZ - doorW * 0.48f), new Vector3(0.36f, doorH - 0.06f, 0.04f), matStairRubber);
+                Box("DoorWellHeader",     wellRoot, new Vector3(doorX + 0.18f, doorY + doorH * 0.48f, doorZ), new Vector3(0.36f, 0.06f, doorW), matDoorSeal);
+
+                // 3 Real Sculpted Anti-Slip Entry Stairs with Brushed Aluminum Nosings & Warm Glowing LED Step Lights!
+                float[] stepYs = { 0.44f, 0.74f, 1.04f };
+                float[] stepXs = { doorX + 0.08f, doorX + 0.17f, doorX + 0.26f };
+                for (int si = 0; si < 3; si++)
+                {
+                    Box($"EntryStairTread_{si}",  wellRoot, new Vector3(stepXs[si], stepYs[si], doorZ), new Vector3(0.24f, 0.05f, doorW * 0.90f), matStairRubber);
+                    Box($"EntryStairRiser_{si}",  wellRoot, new Vector3(stepXs[si] - 0.10f, stepYs[si] - 0.14f, doorZ), new Vector3(0.04f, 0.28f, doorW * 0.90f), matStairRubber);
+                    Box($"EntryStairNosing_{si}", wellRoot, new Vector3(stepXs[si] - 0.115f, stepYs[si] + 0.022f, doorZ), new Vector3(0.032f, 0.022f, doorW * 0.88f), matStairNosing);
+                    var ledStrip = Box($"EntryStairLed_{si}", wellRoot, new Vector3(stepXs[si] - 0.125f, stepYs[si] - 0.012f, doorZ), new Vector3(0.018f, 0.024f, doorW * 0.82f), matStairLed);
+                    stairLedRenderers.Add(ledStrip.GetComponent<Renderer>());
+                }
+                // Warm Overhead Stairwell Dome LED Bar + Twin Brushed Chrome Boarding Grab Handrails!
+                var domeLed = Box("EntryOverheadLed", wellRoot, new Vector3(doorX + 0.15f, doorY + doorH * 0.44f, doorZ), new Vector3(0.08f, 0.024f, doorW * 0.56f), matStairLed);
+                stairLedRenderers.Add(domeLed.GetComponent<Renderer>());
+                Box("DoorHandrailFront", wellRoot, new Vector3(doorX + 0.09f, doorY - 0.08f, doorZ + doorW * 0.42f), new Vector3(0.032f, 1.48f, 0.032f), matChrome);
+                Box("DoorHandrailRear",  wellRoot, new Vector3(doorX + 0.09f, doorY - 0.08f, doorZ - doorW * 0.42f), new Vector3(0.032f, 1.48f, 0.032f), matChrome);
             }
 
             var doorPivot = new GameObject("PassengerDoorLeafPivot").transform;
             doorPivot.SetParent(doorHolder, false);
             if (isCoach)
             {
+                // Sleek Flush Coach Pneumatic Plug-Slide Door matching the exact bus bodywork & dark tinted door glass!
                 doorPivot.localPosition = new Vector3(doorX, doorY, doorZ);
-                Box("DoorFrameOuter", doorPivot, Vector3.zero, new Vector3(0.055f, doorH, doorW), matBlack);
-                Box("DoorLowerPanel", doorPivot, new Vector3(-0.008f, -doorH * 0.24f, 0f), new Vector3(0.058f, doorH * 0.46f, doorW * 0.90f), matBodyAccent);
-                Box("DoorUpperGlass", doorPivot, new Vector3(-0.008f,  doorH * 0.21f, 0f), new Vector3(0.035f, doorH * 0.48f, doorW * 0.86f), matClearGlass);
-                Box("DoorCenterSeam", doorPivot, new Vector3(-0.020f, 0f, 0f), new Vector3(0.022f, doorH * 0.96f, 0.035f), matRubber);
-                Box("DoorChromeHandle", doorPivot, new Vector3(-0.038f, -0.10f, 0.14f), new Vector3(0.03f, 0.24f, 0.035f), matChrome);
+                Box("DoorFrameOuter",  doorPivot, Vector3.zero, new Vector3(0.036f, doorH, doorW), matDoorSeal);
+                Box("DoorLowerPanel",  doorPivot, new Vector3(-0.006f, -doorH * 0.25f, 0f), new Vector3(0.038f, doorH * 0.46f, doorW * 0.94f), matBodyAccent);
+                Box("DoorUpperGlass",  doorPivot, new Vector3(-0.004f,  doorH * 0.21f, 0f), new Vector3(0.026f, doorH * 0.49f, doorW * 0.90f), matClearGlass);
+                Box("DoorBeltTrim",    doorPivot, new Vector3(-0.012f, -0.02f, 0f), new Vector3(0.016f, 0.045f, doorW * 0.94f), matChrome);
+                Box("DoorCenterSeam",  doorPivot, new Vector3(-0.014f, 0f, 0f), new Vector3(0.012f, doorH * 0.96f, 0.022f), matDoorSeal);
+                Box("DoorChromeHandle",doorPivot, new Vector3(-0.024f, -0.14f, 0.14f), new Vector3(0.020f, 0.20f, 0.026f), matChrome);
 
                 feat.passengerDoorPivot = doorPivot;
                 feat.doorClosedLocalPos = doorPivot.localPosition;
-                feat.doorOpenLocalPos = doorPivot.localPosition + new Vector3(-0.24f, 0f, -doorW * 0.86f);
+                // Pneumatic plug-door glides smoothly OUTWARD & FORWARD/REARWARD clear of the glowing stairwell!
+                feat.doorOpenLocalPos = doorPivot.localPosition + new Vector3(-0.20f, 0f, -doorW * 0.94f);
                 feat.doorClosedLocalEuler = Vector3.zero;
                 feat.doorOpenLocalEuler = Vector3.zero;
+                feat.stairLightRenderers = stairLedRenderers.ToArray();
             }
             else
             {
@@ -431,12 +462,12 @@ namespace KenyaStreetSim.Editor
 
             var stepLightGo = new GameObject("PassengerDoorStepLight");
             stepLightGo.transform.SetParent(doorHolder, false);
-            stepLightGo.transform.localPosition = new Vector3(doorX - 0.35f, doorY + 0.55f, doorZ);
+            stepLightGo.transform.localPosition = new Vector3(doorX - 0.18f, doorY + 0.55f, doorZ);
             var stepLight = stepLightGo.AddComponent<Light>();
             stepLight.type = LightType.Point;
-            stepLight.color = new Color(1.0f, 0.84f, 0.52f);
+            stepLight.color = new Color(1.0f, 0.86f, 0.54f);
             stepLight.range = 6.5f;
-            stepLight.intensity = 5.5f;
+            stepLight.intensity = 6.8f;
             stepLight.enabled = false;
             feat.doorStepLight = stepLight;
 

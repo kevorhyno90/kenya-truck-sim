@@ -60,6 +60,7 @@ namespace KenyaStreetSim
         private float hornGiveWayTimer;
         private float hornPullOverOffset;
         private float hornBoostTimer;
+        private float accidentBypassOffset;
         private static float lastHornGiveWayToastTime = -10f;
         private float halfWheelbase;
         private float vehicleHalfWidth = 1.25f;
@@ -689,6 +690,23 @@ namespace KenyaStreetSim
                 if (aiHardStop) hardHalt = true;
             }
 
+            // 5b. UNIVERSAL SOLID OBSTACLE RESPECT (Real 3D BoxCast ahead: AI respects ANY solid object, driver, wreck, or barrier!)
+            if (CheckSolidObjectAhead(out float obsSpeedCap, out bool obsHardStop))
+            {
+                targetSpeed = Mathf.Min(targetSpeed, obsSpeedCap);
+                if (obsHardStop) hardHalt = true;
+            }
+
+            // 5c. DYNAMIC HIGHWAY ACCIDENT BYPASS GUIDANCE (smoothly detour around Police & Fire Rescue scene!)
+            float desiredBypass = 0f;
+            if (KenyaDynamicAccidentManager.Instance != null &&
+                KenyaDynamicAccidentManager.Instance.TryGetBypassGuidance(transform.position, transform.forward, out float bypassShift, out float bypassMaxSpeed))
+            {
+                desiredBypass = bypassShift;
+                targetSpeed = Mathf.Min(targetSpeed, bypassMaxSpeed);
+            }
+            accidentBypassOffset = Mathf.MoveTowards(accidentBypassOffset, desiredBypass, dt * 4.2f);
+
             // Smooth heavy-vehicle acceleration & braking (never jerky!)
             float accelRate = targetSpeed < currentSpeed ? 16.5f : 5.2f;
             currentSpeed = hardHalt ? 0f : Mathf.MoveTowards(currentSpeed, targetSpeed, accelRate * dt);
@@ -702,9 +720,10 @@ namespace KenyaStreetSim
 
             EvaluateWheelbasePose(nextDist, out Vector3 pos, out Quaternion rot);
             float totalPullOffset = Mathf.Max(sirenPullOverOffset, hornPullOverOffset);
-            if (Mathf.Abs(totalPullOffset) > 0.02f)
+            float combinedLateral = -totalPullOffset + accidentBypassOffset;
+            if (Mathf.Abs(combinedLateral) > 0.02f)
             {
-                pos -= (rot * Vector3.right) * totalPullOffset;
+                pos += (rot * Vector3.right) * combinedLateral;
                 pos.y = KenyaNetworkData.GetElevationAt(pos.x, pos.z);
             }
 
@@ -1149,6 +1168,57 @@ namespace KenyaStreetSim
             float lat = Mathf.Abs(Vector3.Dot(diff, cRight));
             float playerHalfLen = player.isCoach ? 7.0f : 4.4f;
             return fwd < (vehicleHalfLength + playerHalfLen + 0.85f) && lat < 2.70f;
+        }
+
+        private bool CheckSolidObjectAhead(out float speedCap, out bool hardStop)
+        {
+            speedCap = cruiseSpeed;
+            hardStop = false;
+
+            float castDist = Mathf.Clamp(currentSpeed * 1.45f + 7.5f, 8.5f, 24.0f);
+            Vector3 fwd = transform.forward;
+            Vector3 origin = transform.position + Vector3.up * 1.15f + fwd * (vehicleHalfLength + 0.35f);
+            Vector3 halfExt = new Vector3(Mathf.Max(0.75f, vehicleHalfWidth * 0.82f), 0.72f, 0.30f);
+
+            var hits = Physics.BoxCastAll(origin, halfExt, fwd, transform.rotation, castDist, ~0, QueryTriggerInteraction.Ignore);
+            float nearestGap = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var c = hits[i].collider;
+                if (c == null || c == cachedCollider) continue;
+                if (c.transform.IsChildOf(transform)) continue;
+
+                // Ignore road tarmac, terrain hills, bypass pads & curbs beneath our wheels
+                string nm = c.gameObject.name;
+                if (nm.Contains("Terrain") || nm.Contains("Subfloor") || nm.Contains("Highway_") ||
+                    nm.Contains("Tarmac") || nm.Contains("Shoulder") || nm.Contains("Roundabout") ||
+                    nm.Contains("Sidewalk") || nm.Contains("Curb") || nm.Contains("TempBypassPad") ||
+                    nm.Contains("Slip") || nm.Contains("Apron") || nm.Contains("Bay") || nm.Contains("Pad"))
+                    continue;
+
+                // Ignore overhead bridge decks & signs high above our roof
+                if (hits[i].point.y > transform.position.y + 3.4f || hits[i].point.y < transform.position.y + 0.22f)
+                    continue;
+
+                if (hits[i].distance < nearestGap)
+                    nearestGap = hits[i].distance;
+            }
+
+            if (nearestGap < castDist)
+            {
+                if (nearestGap <= 3.2f)
+                {
+                    speedCap = 0f;
+                    hardStop = true;
+                }
+                else
+                {
+                    float frac = Mathf.InverseLerp(3.2f, castDist, nearestGap);
+                    speedCap = Mathf.Min(speedCap, cruiseSpeed * frac * 0.80f);
+                }
+                return true;
+            }
+            return false;
         }
 
         private static float FlatDistSqr(Vector3 a, Vector3 b)

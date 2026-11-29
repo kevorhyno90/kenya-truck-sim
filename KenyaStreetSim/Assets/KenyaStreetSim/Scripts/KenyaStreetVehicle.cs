@@ -73,10 +73,15 @@ namespace KenyaStreetSim
         public Light[] headlightSpots;
         public Renderer[] leftIndicatorRenderers;
         public Renderer[] rightIndicatorRenderers;
+        public Light[] leftIndicatorLights;
+        public Light[] rightIndicatorLights;
+        public Renderer[] reverseLightRenderers;
+        public Light reverseLightPoint;
 
         public Rigidbody Rb { get; private set; }
         public float SpeedKmh { get; private set; }
         public float ForwardSpeedMs { get; private set; }
+        public bool IsReversingActive => (IsManualTransmission && CurrentGear == -1) || wantsReverseFromStop || ForwardSpeedMs < -0.35f;
         public float EngineRpm { get; private set; } = 650f;
         public float RpmNormalized => EngineRunning ? Mathf.InverseLerp(620f, 2450f, EngineRpm) : Mathf.InverseLerp(0f, 2450f, EngineRpm);
         public string GearLabel { get; private set; } = "N";
@@ -152,6 +157,7 @@ namespace KenyaStreetSim
         private MaterialPropertyBlock lightMpb;
         private Light[] brakeGlowLights;
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
         private void Awake()
         {
@@ -176,7 +182,46 @@ namespace KenyaStreetSim
 
             ConfigureFunctionalAirRideSprings();
             DiscoverAndEnsureBrakeLights();
+            EnsureEmissionKeywordsEnabled();
             SetHeadlightMode(0, silent: true);
+            UpdateIndicatorsVisual();
+            UpdateBrakeLights();
+        }
+
+        private void EnsureEmissionKeywordsEnabled()
+        {
+            EnableEmissionOnArray(headlightRenderers);
+            EnableEmissionOnArray(brakeLightRenderers);
+            EnableEmissionOnArray(leftIndicatorRenderers);
+            EnableEmissionOnArray(rightIndicatorRenderers);
+            EnableEmissionOnArray(reverseLightRenderers);
+        }
+
+        private static void EnableEmissionOnArray(Renderer[] list)
+        {
+            if (list == null) return;
+            for (int i = 0; i < list.Length; i++)
+            {
+                var r = list[i];
+                if (r == null) continue;
+                var mats = r.sharedMaterials;
+                if (mats == null) continue;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] != null) mats[m].EnableKeyword("_EMISSION");
+                }
+            }
+        }
+
+        private static bool IsInsideCockpitRig(Transform t)
+        {
+            var cur = t;
+            while (cur != null)
+            {
+                if (cur.name == "Ets2PanoramicCockpitRig" || cur.name == "ModCockpitDashboardRig") return true;
+                cur = cur.parent;
+            }
+            return false;
         }
 
         private void ConfigureFunctionalAirRideSprings()
@@ -215,12 +260,19 @@ namespace KenyaStreetSim
         private void DiscoverAndEnsureBrakeLights()
         {
             var found = new List<Renderer>();
-            if (brakeLightRenderers != null) found.AddRange(brakeLightRenderers);
+            if (brakeLightRenderers != null)
+            {
+                for (int i = 0; i < brakeLightRenderers.Length; i++)
+                {
+                    if (brakeLightRenderers[i] != null && !IsInsideCockpitRig(brakeLightRenderers[i].transform))
+                        found.Add(brakeLightRenderers[i]);
+                }
+            }
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
-                if (r == null || found.Contains(r)) continue;
+                if (r == null || found.Contains(r) || IsInsideCockpitRig(r.transform)) continue;
                 string nm = r.gameObject.name.ToLowerInvariant();
-                if (nm.Contains("tail") || nm.Contains("brake"))
+                if (nm.Contains("tail") || nm.Contains("brakelight") || nm.Contains("brakeglow") || nm.Contains("topbrake"))
                 {
                     found.Add(r);
                 }
@@ -230,6 +282,8 @@ namespace KenyaStreetSim
             // Real twin crimson rear brake point lights behind rear bumper so tarmac glows vivid red when braking!
             var bc = GetComponent<BoxCollider>();
             float rearZ = bc != null ? (bc.center.z - bc.size.z * 0.5f - 0.18f) : -6.95f;
+            float frontZ = bc != null ? (bc.center.z + bc.size.z * 0.5f + 0.16f) : 6.95f;
+            float halfW = bc != null ? Mathf.Clamp(bc.size.x * 0.5f + 0.14f, 1.15f, 1.50f) : 1.38f;
             brakeGlowLights = new Light[2];
             for (int s = 0; s < 2; s++)
             {
@@ -245,6 +299,52 @@ namespace KenyaStreetSim
                 l.enabled = false;
                 brakeGlowLights[s] = l;
             }
+
+            // Ensure exterior pulsing amber indicator lights exist on ALL 4 corners (front/rear left & right) so turn signals are unmistakably visible outside!
+            if (leftIndicatorLights == null || leftIndicatorLights.Length == 0)
+            {
+                leftIndicatorLights = new[]
+                {
+                    CreateCornerIndicatorLight("ExtIndLight_FL", new Vector3(-halfW, 1.18f, frontZ)),
+                    CreateCornerIndicatorLight("ExtIndLight_RL", new Vector3(-halfW, 1.18f, rearZ))
+                };
+            }
+            if (rightIndicatorLights == null || rightIndicatorLights.Length == 0)
+            {
+                rightIndicatorLights = new[]
+                {
+                    CreateCornerIndicatorLight("ExtIndLight_FR", new Vector3( halfW, 1.18f, frontZ)),
+                    CreateCornerIndicatorLight("ExtIndLight_RR", new Vector3( halfW, 1.18f, rearZ))
+                };
+            }
+            if (reverseLightPoint == null)
+            {
+                var revGo = new GameObject("ExtReverseLightPoint");
+                revGo.transform.SetParent(transform, false);
+                revGo.transform.localPosition = new Vector3(0f, 1.05f, rearZ - 0.12f);
+                reverseLightPoint = revGo.AddComponent<Light>();
+                reverseLightPoint.type = LightType.Point;
+                reverseLightPoint.color = new Color(0.95f, 0.98f, 1.0f);
+                reverseLightPoint.range = 10.5f;
+                reverseLightPoint.intensity = 0f;
+                reverseLightPoint.shadows = LightShadows.None;
+                reverseLightPoint.enabled = false;
+            }
+        }
+
+        private Light CreateCornerIndicatorLight(string goName, Vector3 localPos)
+        {
+            var go = new GameObject(goName);
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = localPos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = new Color(1.0f, 0.58f, 0.04f);
+            l.range = 7.5f;
+            l.intensity = 0f;
+            l.shadows = LightShadows.None;
+            l.enabled = false;
+            return l;
         }
 
         public void PulseBoardingSpring(float strength = 1f)
@@ -363,7 +463,14 @@ namespace KenyaStreetSim
             int clamped = Mathf.Clamp(gear, -1, 8);
             if (clamped == CurrentGear) return;
             // Prevent accidental Reverse while moving forward!
-            if (clamped == -1 && ForwardSpeedMs > 1.4f)
+            float liveFwdSpeed = Rb != null
+#if UNITY_6000_0_OR_NEWER
+                ? Vector3.Dot(Rb.linearVelocity, transform.forward)
+#else
+                ? Vector3.Dot(Rb.velocity, transform.forward)
+#endif
+                : ForwardSpeedMs;
+            if (clamped == -1 && liveFwdSpeed > 1.4f)
             {
                 StreetGameLoop.Instance?.hud?.ShowToast("STOP THE BUS BEFORE SHIFTING INTO REVERSE (R)!");
                 return;
@@ -786,7 +893,7 @@ namespace KenyaStreetSim
             ThrottleInput = smoothedThrottleInput;
             SteerInput = curvedSteer;
 
-            if (hornPressed) KenyaStreetAudio.Instance?.PlayHorn(isCoach);
+            if (hornPressed) KenyaStreetAudio.Instance?.PlayStockHorn(isCoach);
             if (leftSig) ToggleLeftSignal();
             if (rightSig) ToggleRightSignal();
             if (hazardSig) ToggleHazards();
@@ -863,11 +970,17 @@ namespace KenyaStreetSim
             // Real Bus Sequential Shifting: [M] = GEAR UP, [N] = GEAR DOWN (replaces 1/2/3/4 keys!)
             if (kb.mKey.wasPressedThisFrame) ShiftGearUp();
             else if (kb.nKey.wasPressedThisFrame) ShiftGearDown();
+            if (kb.f5Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
+            if (kb.f6Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
+            if (kb.f7Key.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.CycleGenre();
 #else
             if (Input.GetKeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (Input.GetKeyDown(KeyCode.G)) ToggleTransmissionMode();
             if (Input.GetKeyDown(KeyCode.M)) ShiftGearUp();
             else if (Input.GetKeyDown(KeyCode.N)) ShiftGearDown();
+            if (Input.GetKeyDown(KeyCode.F5)) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
+            if (Input.GetKeyDown(KeyCode.F6)) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
+            if (Input.GetKeyDown(KeyCode.F7)) KenyaBusMusicPlayer.Instance?.CycleGenre();
 #endif
         }
 
@@ -905,9 +1018,33 @@ namespace KenyaStreetSim
 
         private void UpdateIndicatorsVisual()
         {
-            Color onCol = Palette.UiAccentAmber * 4.2f;
-            ApplyEmission(leftIndicatorRenderers, (BlinkPhaseOn && (LeftSignalOn || HazardsOn)) ? onCol : Color.black);
-            ApplyEmission(rightIndicatorRenderers, (BlinkPhaseOn && (RightSignalOn || HazardsOn)) ? onCol : Color.black);
+            bool leftLit  = BlinkPhaseOn && (LeftSignalOn  || HazardsOn);
+            bool rightLit = BlinkPhaseOn && (RightSignalOn || HazardsOn);
+            Color onEmissive  = new Color(9.5f, 4.9f, 0.14f);
+            Color onBase      = new Color(1.0f, 0.68f, 0.08f, 1f);
+            Color offBase     = new Color(0.45f, 0.24f, 0.04f, 1f);
+
+            ApplyLampColorAndEmission(leftIndicatorRenderers,  leftLit  ? onBase : offBase, leftLit  ? onEmissive : Color.black);
+            ApplyLampColorAndEmission(rightIndicatorRenderers, rightLit ? onBase : offBase, rightLit ? onEmissive : Color.black);
+
+            if (leftIndicatorLights != null)
+            {
+                for (int i = 0; i < leftIndicatorLights.Length; i++)
+                {
+                    if (leftIndicatorLights[i] == null) continue;
+                    leftIndicatorLights[i].enabled = leftLit;
+                    leftIndicatorLights[i].intensity = leftLit ? 6.2f : 0f;
+                }
+            }
+            if (rightIndicatorLights != null)
+            {
+                for (int i = 0; i < rightIndicatorLights.Length; i++)
+                {
+                    if (rightIndicatorLights[i] == null) continue;
+                    rightIndicatorLights[i].enabled = rightLit;
+                    rightIndicatorLights[i].intensity = rightLit ? 6.2f : 0f;
+                }
+            }
         }
 
         private void UpdateRpmAndAudio()
@@ -1016,7 +1153,8 @@ namespace KenyaStreetSim
                     float launchCurve = Mathf.Lerp(0.42f, 1.0f, gas);
                     if (CurrentGear == -1)
                     {
-                        if (SpeedKmh < 26f) appliedMotor = -gas * launchCurve * reverseTorque * perDriveShare * 2.4f;
+                        float revPow = Mathf.Max(reverseTorque * 1.85f, motorTorque * 1.15f);
+                        if (SpeedKmh < 34f) appliedMotor = -gas * Mathf.Lerp(0.60f, 1.0f, gas) * revPow * perDriveShare * 2.55f;
                     }
                     else if (CurrentGear >= 1 && CurrentGear <= 8)
                     {
@@ -1062,10 +1200,11 @@ namespace KenyaStreetSim
                 }
                 else if (EngineRunning && wantsReverseFromStop && ThrottleInput < -0.02f)
                 {
-                    if (SpeedKmh < 26f)
+                    if (SpeedKmh < 34f)
                     {
                         float revPress = Mathf.Abs(ThrottleInput);
-                        appliedMotor = -revPress * Mathf.Lerp(0.45f, 1.0f, revPress) * reverseTorque * perDriveShare * 2.35f;
+                        float revPow = Mathf.Max(reverseTorque * 1.85f, motorTorque * 1.15f);
+                        appliedMotor = -revPress * Mathf.Lerp(0.62f, 1.0f, revPress) * revPow * perDriveShare * 2.55f;
                     }
                 }
                 else
@@ -1076,6 +1215,22 @@ namespace KenyaStreetSim
                     appliedBrake = SpeedKmh < 0.85f ? perWheelMaxBrake * 0.35f : retarderTorque;
                     smoothStopDamp = SpeedKmh < 0.65f;
                 }
+            }
+
+            // REAL COACH ABS PNEUMATIC BRAKING:
+            // Smoothly decelerates the coach chassis while modulating WheelCollider brake torque so wheels NEVER lock/freeze visually!
+            bool absRollingBrake = canDrive && IsBraking && !ParkingBrakeOn && SpeedKmh > 2.6f;
+            if (absRollingBrake)
+            {
+                Vector3 horizV = new Vector3(vel.x, 0f, vel.z);
+                float absDecelMs2 = Mathf.Lerp(2.4f, 6.8f, smoothBrakeCurve);
+                Vector3 nextHoriz = Vector3.MoveTowards(horizV, Vector3.zero, absDecelMs2 * Time.fixedDeltaTime);
+#if UNITY_6000_0_OR_NEWER
+                Rb.linearVelocity = new Vector3(nextHoriz.x, vel.y, nextHoriz.z);
+#else
+                Rb.velocity = new Vector3(nextHoriz.x, vel.y, nextHoriz.z);
+#endif
+                vel = new Vector3(nextHoriz.x, vel.y, nextHoriz.z);
             }
 
             // Gentle realistic aerodynamic + rolling resistance drag during natural coasting (never grabs abruptly!)
@@ -1114,7 +1269,20 @@ namespace KenyaStreetSim
 
                 w.collider.steerAngle = w.isSteer ? currentSteerAngle : 0f;
                 w.collider.motorTorque = w.isDrive ? appliedMotor : 0f;
-                w.collider.brakeTorque = appliedBrake;
+
+                // ABS anti-lock wheel modulation: keeps every tire smoothly rolling down to 0 km/h instead of locking solid!
+                float wheelBrake = appliedBrake;
+                if (absRollingBrake)
+                {
+                    float rad = Mathf.Max(0.28f, w.collider.radius);
+                    float expectedRpm = Mathf.Abs(ForwardSpeedMs) / (2f * Mathf.PI * rad) * 60f;
+                    float curRpm = Mathf.Abs(w.collider.rpm);
+                    if (curRpm < expectedRpm * 0.72f)
+                        wheelBrake = 0f; // ABS valve relieves pressure immediately so wheel keeps spinning smoothly!
+                    else
+                        wheelBrake = Mathf.Min(appliedBrake * 0.14f, 620f);
+                }
+                w.collider.brakeTorque = wheelBrake;
 
                 if (w.visualMesh != null)
                 {
@@ -1189,8 +1357,8 @@ namespace KenyaStreetSim
         {
             bool brightBrake = IsBraking || BrakePressure01 > 0.08f;
             Color emissive = brightBrake
-                ? new Color(4.8f, 0.14f, 0.08f)
-                : (HeadlightsOn ? new Color(1.25f, 0.08f, 0.05f) : new Color(0.28f, 0.03f, 0.02f));
+                ? new Color(5.2f, 0.14f, 0.08f)
+                : (HeadlightsOn ? new Color(1.35f, 0.08f, 0.05f) : new Color(0.28f, 0.03f, 0.02f));
             ApplyEmission(brakeLightRenderers, emissive);
 
             if (brakeGlowLights != null)
@@ -1201,6 +1369,30 @@ namespace KenyaStreetSim
                     brakeGlowLights[i].enabled = brightBrake || HeadlightsOn;
                     brakeGlowLights[i].intensity = brightBrake ? 4.4f : (HeadlightsOn ? 1.1f : 0f);
                 }
+            }
+
+            bool revOn = IsReversingActive;
+            ApplyLampColorAndEmission(reverseLightRenderers,
+                revOn ? new Color(0.98f, 0.99f, 1.0f, 1f) : new Color(0.45f, 0.48f, 0.52f, 1f),
+                revOn ? new Color(6.5f, 6.8f, 7.2f) : Color.black);
+            if (reverseLightPoint != null)
+            {
+                reverseLightPoint.enabled = revOn;
+                reverseLightPoint.intensity = revOn ? 5.2f : 0f;
+            }
+        }
+
+        private void ApplyLampColorAndEmission(Renderer[] renderers, Color baseCol, Color emissive)
+        {
+            if (renderers == null || lightMpb == null) return;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(lightMpb);
+                lightMpb.SetColor(BaseColorId, baseCol);
+                lightMpb.SetColor(EmissionColorId, emissive);
+                r.SetPropertyBlock(lightMpb);
             }
         }
 

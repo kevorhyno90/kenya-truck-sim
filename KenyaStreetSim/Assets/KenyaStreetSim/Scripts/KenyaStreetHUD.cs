@@ -25,11 +25,15 @@ namespace KenyaStreetSim
         private GameObject pauseScreen;
         private GameObject endScreen;
 
-        // Title controls: 4 Selectable Game Modes + 6 Playable Kenyan Mod Vehicles + 8 Kenyan Bus/Parcel Routes
+        // Title controls: Game Modes + Playable Kenyan Coaches + Preset Routes + Custom Start->End Town Builder
         private TextMeshProUGUI titlePromptText;
         private TextMeshProUGUI modeDescText;
         private TextMeshProUGUI routeTitleText;
         private TextMeshProUGUI routeSubText;
+        private TextMeshProUGUI customStartTownText;
+        private TextMeshProUGUI customEndTownText;
+        private int customStartHubIdx = 0;  // Default Start: Nairobi CBD
+        private int customEndHubIdx = 38;   // Default End: Mombasa
         private Button[] modeSelectButtons;
         private Button[] vehicleSelectButtons;
 
@@ -74,6 +78,15 @@ namespace KenyaStreetSim
         private Image fuelPedalFill;
         private Image parkingBrakeBg;
         private TextMeshProUGUI parkingBrakeLabel;
+
+        // Dashboard Horn & Cabin Music Controls + Live Rear-View Reverse Backup Camera Monitor!
+        private TextMeshProUGUI dashHornStyleLabel;
+        private TextMeshProUGUI dashMusicGenreLabel;
+        private Image dashMusicGenreBg;
+        private TextMeshProUGUI dashMusicPlayLabel;
+        private TextMeshProUGUI dashMusicTrackText;
+        private GameObject reverseMonitorPanel;
+        private RawImage reverseMonitorFeed;
 
         // Game Feel & Transition Overlays
         private Image flashOverlay;
@@ -272,7 +285,37 @@ namespace KenyaStreetSim
                     }
                 }
                 if (vehicleBadgeText != null)
-                    vehicleBadgeText.text = $"{veh.displayName}  •  [V] Switch";
+                    vehicleBadgeText.text = $"{veh.displayName}  •  {veh.plateNumber}";
+
+                // Live Dashboard Horn Style & Cabin Music Player Readout
+                if (dashHornStyleLabel != null && KenyaStreetAudio.Instance != null)
+                {
+                    dashHornStyleLabel.text = $"STYLE: {KenyaStreetAudio.Instance.ActiveHornShortLabel} [F6]";
+                }
+                var music = KenyaBusMusicPlayer.Instance;
+                if (music != null)
+                {
+                    if (dashMusicGenreLabel != null)
+                        dashMusicGenreLabel.text = $"MUSIC: {music.CurrentGenreLabel} [F7]";
+                    if (dashMusicGenreBg != null)
+                        dashMusicGenreBg.color = music.CurrentGenre == KenyaBusMusicPlayer.MusicGenre.Off
+                            ? Palette.Hex("#243140")
+                            : Palette.Hex("#0F6E48");
+                    if (dashMusicPlayLabel != null)
+                        dashMusicPlayLabel.text = (music.CurrentGenre == KenyaBusMusicPlayer.MusicGenre.Off || music.IsPaused) ? "PLAY" : "PAUSE";
+                    if (dashMusicTrackText != null)
+                        dashMusicTrackText.text = music.CurrentTrackTitle;
+                }
+
+                // Live BUSSID/ETS2 Rear-View Reverse Backup Camera Monitor!
+                if (reverseMonitorPanel != null)
+                {
+                    bool showRev = KenyaVehicleMirrors.IsReverseMonitorActive && KenyaVehicleMirrors.ActiveReverseTexture != null;
+                    if (reverseMonitorPanel.activeSelf != showRev)
+                        reverseMonitorPanel.SetActive(showRev);
+                    if (showRev && reverseMonitorFeed != null && reverseMonitorFeed.texture != KenyaVehicleMirrors.ActiveReverseTexture)
+                        reverseMonitorFeed.texture = KenyaVehicleMirrors.ActiveReverseTexture;
+                }
 
                 // Live visual travel & glow on Real Bus Floor Pedals (reflects BOTH mouse hold AND W/S/Space keys!)
                 if (brakePedalFill != null)
@@ -717,7 +760,7 @@ namespace KenyaStreetSim
             StretchRect(subTmp.rectTransform, 20f, 12f, -20f, -96f);
 
             // Row 1: Selectable Long-Distance Bus Game Modes (Career Schedule + Open Free Roam!)
-            var modeCard = CreateBorderedAnchoredPanel("GameModeSelector", tr, new Vector2(0.5f, 0.395f), new Vector2(1180f, 96f), Palette.Hex("#161D28"), Palette.UiPanelBorder, 2f);
+            var modeCard = CreateBorderedAnchoredPanel("GameModeSelector", tr, new Vector2(0.5f, 0.435f), new Vector2(1180f, 88f), Palette.Hex("#161D28"), Palette.UiPanelBorder, 2f);
             var modeHeader = CreateText("ModeHeader", modeCard, "SELECT GAME MODE", 14.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
             SetBox(modeHeader.rectTransform, 18f, -6f, 300f, 18f, new Vector2(0f, 1f));
 
@@ -736,23 +779,23 @@ namespace KenyaStreetSim
             {
                 var captured = modeChoices[m].mode;
                 float xPos = (m == 0) ? -275f : 275f;
-                modeSelectButtons[m] = CreateButton($"ModeBtn_{m}", modeCard, modeChoices[m].label, new Vector2(xPos, -10f), new Vector2(520f, 46f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+                modeSelectButtons[m] = CreateButton($"ModeBtn_{m}", modeCard, modeChoices[m].label, new Vector2(xPos, -9f), new Vector2(520f, 44f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
                 {
                     StreetGameLoop.Instance?.SelectGameMode(captured, autoSelectRecommendedVehicle: false);
                     RefreshVehicleSelectorVisuals();
                 });
                 var lbl = modeSelectButtons[m].GetComponentInChildren<TextMeshProUGUI>();
-                if (lbl != null) lbl.fontSize = 18f;
+                if (lbl != null) lbl.fontSize = 17.5f;
             }
 
-            // Row 2: Flagship Long-Distance Playable Coaches ONLY (Scania MF 1200 & MAN Lion's Coach!)
-            var fleetRow = CreateBorderedAnchoredPanel("FleetSelector", tr, new Vector2(0.5f, 0.285f), new Vector2(1180f, 84f), Palette.Hex("#161D28"), Palette.UiPanelBorder, 2f);
-            var fleetHeader = CreateText("FleetHeader", fleetRow, "SELECT LONG-DISTANCE COACH  (SCANIA MF 1200  •  MAN LION'S COACH)", 14f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
-            SetBox(fleetHeader.rectTransform, 18f, -5f, 760f, 18f, new Vector2(0f, 1f));
+            // Row 2: Flagship Long-Distance Playable Coaches (Pick Your Bus Here — Other Buses Run as Live AI Traffic!)
+            var fleetRow = CreateBorderedAnchoredPanel("FleetSelector", tr, new Vector2(0.5f, 0.340f), new Vector2(1180f, 78f), Palette.Hex("#161D28"), Palette.UiPanelBorder, 2f);
+            var fleetHeader = CreateText("FleetHeader", fleetRow, "CHOOSE YOUR COACH  (OTHER BUSES RUN NATURALLY AS REAL KENYAN TRAFFIC)", 14f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            SetBox(fleetHeader.rectTransform, 18f, -5f, 920f, 18f, new Vector2(0f, 1f));
 
             var loopRef = FindAnyObjectByType<StreetGameLoop>();
             int fleetCount = (loopRef != null && loopRef.fleet != null && loopRef.fleet.Length > 0) ? loopRef.fleet.Length : 2;
-            string[] shortDefaults = { "SCANIA MF 1200 COACH", "MAN LION'S COACH" };
+            string[] shortDefaults = { "SCANIA MF 1200 COACH", "MAN LION'S COACH", "MARCOPOLO PARADISO 1800 DD" };
             vehicleSelectButtons = new Button[fleetCount];
             float gap = 16f;
             float usableW = 1136f;
@@ -769,7 +812,7 @@ namespace KenyaStreetSim
                 string labelText = rawName.ToUpperInvariant();
 
                 float xPos = startX + v * (btnW + gap);
-                vehicleSelectButtons[v] = CreateButton($"SelectVehBtn_{v}", fleetRow, labelText, new Vector2(xPos, -9f), new Vector2(btnW, 44f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+                vehicleSelectButtons[v] = CreateButton($"SelectVehBtn_{v}", fleetRow, labelText, new Vector2(xPos, -9f), new Vector2(btnW, 42f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
                 {
                     StreetGameLoop.Instance?.SelectVehicleIndex(capturedVeh);
                     RefreshVehicleSelectorVisuals();
@@ -783,62 +826,127 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Row 3: Selectable Kenyan Bus & FRR Parcel Route Strip (also clickable anytime in [M] Map!)
-            var routeCard = CreateBorderedAnchoredPanel("RouteSelectorCard", tr, new Vector2(0.5f, 0.185f), new Vector2(1180f, 68f), Palette.Hex("#161D28"), Palette.Hex("#14E8FF"), 2f);
-            CreateButton("PrevRouteBtn", routeCard, "◄ PREV ROUTE", new Vector2(-478f, 0f), new Vector2(180f, 44f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+            // Row 3a: Preset Kenyan Bus Routes
+            var routeCard = CreateBorderedAnchoredPanel("RouteSelectorCard", tr, new Vector2(0.5f, 0.252f), new Vector2(1180f, 64f), Palette.Hex("#161D28"), Palette.Hex("#14E8FF"), 2f);
+            CreateButton("PrevRouteBtn", routeCard, "◄ PREV ROUTE", new Vector2(-478f, 0f), new Vector2(180f, 42f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
             {
                 if (StreetGameLoop.Instance != null)
                 {
-                    StreetGameLoop.Instance.SelectRoute(StreetGameLoop.Instance.ActiveRouteIndex - 1);
+                    int cur = StreetGameLoop.Instance.ActiveRouteIndex < 0 ? 0 : StreetGameLoop.Instance.ActiveRouteIndex;
+                    StreetGameLoop.Instance.SelectRoute(cur - 1);
                     RefreshVehicleSelectorVisuals();
                 }
-            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 15.5f;
+            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 15f;
 
-            CreateButton("NextRouteBtn", routeCard, "NEXT ROUTE ►", new Vector2(478f, 0f), new Vector2(180f, 44f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+            CreateButton("NextRouteBtn", routeCard, "NEXT ROUTE ►", new Vector2(478f, 0f), new Vector2(180f, 42f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
             {
                 if (StreetGameLoop.Instance != null)
                 {
-                    StreetGameLoop.Instance.SelectRoute(StreetGameLoop.Instance.ActiveRouteIndex + 1);
+                    int cur = StreetGameLoop.Instance.ActiveRouteIndex < 0 ? -1 : StreetGameLoop.Instance.ActiveRouteIndex;
+                    StreetGameLoop.Instance.SelectRoute(cur + 1);
                     RefreshVehicleSelectorVisuals();
                 }
-            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 15.5f;
+            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 15f;
 
-            routeTitleText = CreateText("RouteTitleText", routeCard, "KENYA BUS ROUTE: NAIROBI – MOMBASA  (9 STOPS)", 15.5f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Center);
+            routeTitleText = CreateText("RouteTitleText", routeCard, "KENYA BUS ROUTE: NAIROBI – MOMBASA  (9 STOPS)", 15f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Center);
             routeTitleText.textWrappingMode = TextWrappingModes.NoWrap;
             routeTitleText.enableAutoSizing = true;
             routeTitleText.fontSizeMin = 10f;
-            routeTitleText.fontSizeMax = 15.5f;
-            SetBox(routeTitleText.rectTransform, 0f, -9f, 750f, 26f, new Vector2(0.5f, 1f));
+            routeTitleText.fontSizeMax = 15f;
+            SetBox(routeTitleText.rectTransform, 0f, -8f, 750f, 24f, new Vector2(0.5f, 1f));
 
-            routeSubText = CreateText("RouteSubText", routeCard, "Nairobi Bus Station → Mlolongo → Emali → Makindu → Mtito Andei [Hotel] → Voi → Mariakani → Mombasa", 13f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Center);
+            routeSubText = CreateText("RouteSubText", routeCard, "Nairobi Bus Station → Mlolongo → Emali → Makindu → Mtito Andei [Hotel] → Voi → Mariakani → Mombasa", 12.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Center);
             routeSubText.textWrappingMode = TextWrappingModes.NoWrap;
             routeSubText.enableAutoSizing = true;
             routeSubText.fontSizeMin = 9.5f;
-            routeSubText.fontSizeMax = 13f;
-            SetBox(routeSubText.rectTransform, 0f, 9f, 750f, 20f, new Vector2(0.5f, 0f));
+            routeSubText.fontSizeMax = 12.5f;
+            SetBox(routeSubText.rectTransform, 0f, 8f, 750f, 18f, new Vector2(0.5f, 0f));
+
+            // Row 3b: CUSTOM START TOWN -> END DESTINATION BUILDER (Pick ANY of all 46 Kenyan Towns!)
+            var customCard = CreateBorderedAnchoredPanel("CustomRouteBuilderCard", tr, new Vector2(0.5f, 0.174f), new Vector2(1180f, 62f), Palette.Hex("#13202E"), Palette.UiAccentAmber, 2f);
+            var startLbl = CreateText("CustomStartLbl", customCard, "START TOWN:", 13f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            SetBox(startLbl.rectTransform, 18f, 0f, 112f, 24f, new Vector2(0f, 0.5f));
+
+            CreateButton("StartTownPrevBtn", customCard, "◄", new Vector2(-436f, 0f), new Vector2(40f, 38f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+            {
+                int n = KenyaNetworkData.Hubs.Length;
+                customStartHubIdx = (customStartHubIdx - 1 + n) % n;
+                if (customStartHubIdx == customEndHubIdx) customStartHubIdx = (customStartHubIdx - 1 + n) % n;
+                RefreshCustomTownLabels();
+                KenyaStreetAudio.Instance?.PlayUiClick();
+            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 16f;
+
+            customStartTownText = CreateText("CustomStartVal", customCard, "NAIROBI CBD", 15f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            customStartTownText.textWrappingMode = TextWrappingModes.NoWrap;
+            customStartTownText.enableAutoSizing = true; customStartTownText.fontSizeMin = 10f; customStartTownText.fontSizeMax = 15f;
+            SetBox(customStartTownText.rectTransform, -310f, 0f, 200f, 34f, new Vector2(0.5f, 0.5f));
+
+            CreateButton("StartTownNextBtn", customCard, "►", new Vector2(-184f, 0f), new Vector2(40f, 38f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+            {
+                int n = KenyaNetworkData.Hubs.Length;
+                customStartHubIdx = (customStartHubIdx + 1) % n;
+                if (customStartHubIdx == customEndHubIdx) customStartHubIdx = (customStartHubIdx + 1) % n;
+                RefreshCustomTownLabels();
+                KenyaStreetAudio.Instance?.PlayUiClick();
+            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 16f;
+
+            var endLbl = CreateText("CustomEndLbl", customCard, "→ DESTINATION:", 13f, FontStyles.Bold, Palette.Hex("#38E0FF"), TextAlignmentOptions.Center);
+            SetBox(endLbl.rectTransform, -88f, 0f, 134f, 24f, new Vector2(0.5f, 0.5f));
+
+            CreateButton("EndTownPrevBtn", customCard, "◄", new Vector2(4f, 0f), new Vector2(40f, 38f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+            {
+                int n = KenyaNetworkData.Hubs.Length;
+                customEndHubIdx = (customEndHubIdx - 1 + n) % n;
+                if (customEndHubIdx == customStartHubIdx) customEndHubIdx = (customEndHubIdx - 1 + n) % n;
+                RefreshCustomTownLabels();
+                KenyaStreetAudio.Instance?.PlayUiClick();
+            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 16f;
+
+            customEndTownText = CreateText("CustomEndVal", customCard, "MOMBASA", 15f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            customEndTownText.textWrappingMode = TextWrappingModes.NoWrap;
+            customEndTownText.enableAutoSizing = true; customEndTownText.fontSizeMin = 10f; customEndTownText.fontSizeMax = 15f;
+            SetBox(customEndTownText.rectTransform, 130f, 0f, 200f, 34f, new Vector2(0.5f, 0.5f));
+
+            CreateButton("EndTownNextBtn", customCard, "►", new Vector2(256f, 0f), new Vector2(40f, 38f), Palette.UiButtonNormal, Palette.UiTextPrimary, () =>
+            {
+                int n = KenyaNetworkData.Hubs.Length;
+                customEndHubIdx = (customEndHubIdx + 1) % n;
+                if (customEndHubIdx == customStartHubIdx) customEndHubIdx = (customEndHubIdx + 1) % n;
+                RefreshCustomTownLabels();
+                KenyaStreetAudio.Instance?.PlayUiClick();
+            }).GetComponentInChildren<TextMeshProUGUI>().fontSize = 16f;
+
+            var applyCustomBtn = CreateButton("ApplyCustomRouteBtn", customCard, "SET CUSTOM ROUTE", new Vector2(436f, 0f), new Vector2(266f, 40f), Palette.UiAccentAmber, Palette.UiFadeCurtain, () =>
+            {
+                StreetGameLoop.Instance?.SelectCustomTownRoute(customStartHubIdx, customEndHubIdx, moveToStartIfRunning: false);
+                RefreshVehicleSelectorVisuals();
+            });
+            var applyTmp = applyCustomBtn.GetComponentInChildren<TextMeshProUGUI>();
+            if (applyTmp != null) applyTmp.fontSize = 15f;
+            RefreshCustomTownLabels();
 
             // Title Action Row: START DRIVING + 3D BUSSID GARAGE & MODS + BUS BUSINESS STORY!
-            var startBtn = CreateButton("StartDriveBtn", tr, "START DRIVING", Vector2.zero, new Vector2(280f, 58f), Palette.UiAccentRed, Palette.UiTextPrimary, () =>
+            var startBtn = CreateButton("StartDriveBtn", tr, "START DRIVING", Vector2.zero, new Vector2(280f, 54f), Palette.UiAccentRed, Palette.UiTextPrimary, () =>
             {
                 StreetGameLoop.Instance?.StartRun();
             });
             var srt = startBtn.GetComponent<RectTransform>();
-            srt.anchorMin = new Vector2(0.5f, 0.095f);
-            srt.anchorMax = new Vector2(0.5f, 0.095f);
+            srt.anchorMin = new Vector2(0.5f, 0.088f);
+            srt.anchorMax = new Vector2(0.5f, 0.088f);
             srt.pivot = new Vector2(0.5f, 0.5f);
             srt.anchoredPosition = new Vector2(-325f, 0f);
 
-            var garageBtn = CreateButton("OpenGarageBtn", tr, "3D GARAGE & MODS", Vector2.zero, new Vector2(310f, 58f), Palette.Hex("#0E6BA8"), Palette.UiTextPrimary, () =>
+            var garageBtn = CreateButton("OpenGarageBtn", tr, "3D GARAGE & MODS", Vector2.zero, new Vector2(310f, 54f), Palette.Hex("#0E6BA8"), Palette.UiTextPrimary, () =>
             {
                 KenyaBussidGarageUI.Instance?.OpenGarage(fromTitle: true);
             });
             var grt = garageBtn.GetComponent<RectTransform>();
-            grt.anchorMin = new Vector2(0.5f, 0.095f);
-            grt.anchorMax = new Vector2(0.5f, 0.095f);
+            grt.anchorMin = new Vector2(0.5f, 0.088f);
+            grt.anchorMax = new Vector2(0.5f, 0.088f);
             grt.pivot = new Vector2(0.5f, 0.5f);
             grt.anchoredPosition = new Vector2(0f, 0f);
 
-            var storyBtn = CreateButton("StartStoryBtn", tr, "BUS BUSINESS STORY", Vector2.zero, new Vector2(300f, 58f), Palette.Hex("#0E7A42"), Palette.UiTextPrimary, () =>
+            var storyBtn = CreateButton("StartStoryBtn", tr, "BUS BUSINESS STORY", Vector2.zero, new Vector2(300f, 54f), Palette.Hex("#0E7A42"), Palette.UiTextPrimary, () =>
             {
                 if (KenyaBusCareerManager.Instance != null)
                 {
@@ -850,18 +958,30 @@ namespace KenyaStreetSim
                 }
             });
             var btrt = storyBtn.GetComponent<RectTransform>();
-            btrt.anchorMin = new Vector2(0.5f, 0.095f);
-            btrt.anchorMax = new Vector2(0.5f, 0.095f);
+            btrt.anchorMin = new Vector2(0.5f, 0.088f);
+            btrt.anchorMax = new Vector2(0.5f, 0.088f);
             btrt.pivot = new Vector2(0.5f, 0.5f);
             btrt.anchoredPosition = new Vector2(335f, 0f);
 
-            titlePromptText = CreateText("PromptLine", tr, "PRESS  ENTER  OR  SPACE  TO  HIT  THE  KENYAN  HIGHWAY", 18.5f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            titlePromptText = CreateText("PromptLine", tr, "PRESS  ENTER  OR  SPACE  TO  HIT  THE  KENYAN  HIGHWAY", 18f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
             titlePromptText.characterSpacing = 3.5f;
             var prt = titlePromptText.rectTransform;
-            prt.anchorMin = new Vector2(0.5f, 0.032f);
-            prt.anchorMax = new Vector2(0.5f, 0.032f);
-            prt.sizeDelta = new Vector2(960f, 32f);
+            prt.anchorMin = new Vector2(0.5f, 0.028f);
+            prt.anchorMax = new Vector2(0.5f, 0.028f);
+            prt.sizeDelta = new Vector2(960f, 30f);
             prt.anchoredPosition = Vector2.zero;
+        }
+
+        private void RefreshCustomTownLabels()
+        {
+            if (KenyaNetworkData.Hubs == null || KenyaNetworkData.Hubs.Length == 0) return;
+            int n = KenyaNetworkData.Hubs.Length;
+            customStartHubIdx = Mathf.Clamp(customStartHubIdx, 0, n - 1);
+            customEndHubIdx = Mathf.Clamp(customEndHubIdx, 0, n - 1);
+            if (customStartTownText != null)
+                customStartTownText.text = KenyaNetworkData.Hubs[customStartHubIdx].name.ToUpperInvariant();
+            if (customEndTownText != null)
+                customEndTownText.text = KenyaNetworkData.Hubs[customEndHubIdx].name.ToUpperInvariant();
         }
 
         private void BuildGameplayHud(RectTransform root)
@@ -904,7 +1024,7 @@ namespace KenyaStreetSim
             passengerValueText = CreateText("PassengerCount", topRight, "0 BOARDED", 20f, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.Right);
             SetBox(passengerValueText.rectTransform, -18f, -66f, 340f, 26f, new Vector2(1f, 1f));
 
-            vehicleBadgeText = CreateText("VehicleBadge", topRight, "ENA Coach KDK 057M  •  [V] Switch", 17f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Right);
+            vehicleBadgeText = CreateText("VehicleBadge", topRight, "Scania MF 1200  •  KDK 057M", 17f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Right);
             SetBox(vehicleBadgeText.rectTransform, -18f, -96f, 340f, 24f, new Vector2(1f, 1f));
 
             // Bottom-Right: ETS2-Style Speedometer, RPM Bar, Indicators & Gear
@@ -990,7 +1110,7 @@ namespace KenyaStreetSim
             (string lbl, Color col, UnityEngine.Events.UnityAction act)[] rightActions =
             {
                 ("GEAR: AUTO",  Palette.Hex("#88281C"), () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleTransmissionMode()),
-                ("HORN [H]",    Palette.Hex("#8A500B"), () => KenyaStreetAudio.Instance?.PlaySelectedHornOnce()),
+                ("STOCK HORN",  Palette.Hex("#284C72"), () => KenyaStreetAudio.Instance?.PlayStockHorn(true)),
                 ("CAMERA [C]",  Palette.Hex("#1E3A5F"), () => StreetGameLoop.Instance?.streetCamera?.CycleMode()),
                 ("WALK [P]",    Palette.Hex("#0F5A3E"), () => KenyaDriverWalkAround.Instance?.ToggleWalkAround()),
                 ("MAP [TAB]",   Palette.Hex("#0E4E64"), () => StreetGameLoop.Instance?.routeMap?.ToggleFullMap()),
@@ -1008,8 +1128,40 @@ namespace KenyaStreetSim
                 if (ri == 0) transBtnLabel = rtmp;
             }
 
-            // ON-SCREEN MANUAL 8-SPEED SCANIA SHIFTER BAR (Visible when MANUAL mode is active — click any gear OR press 1-8, R, N!)
-            var manStrip = CreateBorderedCornerPanel("Manual8SpeedShifterBar", gr, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 26f), new Vector2(590f, 64f), Palette.WithAlpha(panelFill, 0.94f), Palette.UiAccentAmber, 2f);
+            // DASHBOARD HORN & CABIN MUSIC DECK (Stock Horn, Sweet Pararira Horn, Horn Style, Bongo/Reggae/Kenyan Music Player!)
+            var dashDeck = CreateBorderedCornerPanel("CoachDashAudioDeck", gr, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-128f, 26f), new Vector2(616f, 82f), Palette.WithAlpha(panelFill, 0.94f), Palette.UiPanelBorder, 2f);
+
+            // Row 1: Stock Horn [H] + Pararira Song Horn [F5] + Horn Profile Cycle [F6]
+            var bStockH = CreateButton("DashStockHornBtn", dashDeck, "STOCK HORN [H]", new Vector2(-202f, 18f), new Vector2(188f, 32f), Palette.Hex("#24486C"), Palette.UiTextPrimary, () => KenyaStreetAudio.Instance?.PlayStockHorn(true));
+            bStockH.GetComponentInChildren<TextMeshProUGUI>().fontSize = 12.5f;
+
+            var bParaH = CreateButton("DashParariraHornBtn", dashDeck, "PARARIRA [F5]", new Vector2(0f, 18f), new Vector2(194f, 32f), Palette.Hex("#A8600A"), Palette.UiTextPrimary, () => KenyaStreetAudio.Instance?.PlayCustomParariraHorn());
+            bParaH.GetComponentInChildren<TextMeshProUGUI>().fontSize = 13f;
+
+            var bHornSty = CreateButton("DashHornStyleBtn", dashDeck, "STYLE: PARARIRA [F6]", new Vector2(202f, 18f), new Vector2(188f, 32f), Palette.Hex("#1E384B"), Palette.UiTextPrimary, () => KenyaStreetAudio.Instance?.CycleCustomHornProfile());
+            dashHornStyleLabel = bHornSty.GetComponentInChildren<TextMeshProUGUI>();
+            if (dashHornStyleLabel != null) { dashHornStyleLabel.fontSize = 11.5f; dashHornStyleLabel.textWrappingMode = TextWrappingModes.NoWrap; }
+
+            // Row 2: Cabin Music Genre (BONGO / REGGAE / KENYAN / ALL MIX / OFF [F7]) + Play/Pause + Next + Track Readout!
+            var bMusicGen = CreateButton("DashMusicGenreBtn", dashDeck, "MUSIC: OFF [F7]", new Vector2(-202f, -18f), new Vector2(188f, 32f), Palette.Hex("#243140"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.CycleGenre());
+            dashMusicGenreBg = bMusicGen.GetComponent<Image>();
+            dashMusicGenreLabel = bMusicGen.GetComponentInChildren<TextMeshProUGUI>();
+            if (dashMusicGenreLabel != null) { dashMusicGenreLabel.fontSize = 12f; dashMusicGenreLabel.textWrappingMode = TextWrappingModes.NoWrap; }
+
+            var bMusicPlay = CreateButton("DashMusicPlayBtn", dashDeck, "PLAY", new Vector2(-64f, -18f), new Vector2(72f, 32f), Palette.Hex("#1A5440"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.TogglePlayPause());
+            dashMusicPlayLabel = bMusicPlay.GetComponentInChildren<TextMeshProUGUI>();
+            if (dashMusicPlayLabel != null) dashMusicPlayLabel.fontSize = 12f;
+
+            var bMusicNext = CreateButton("DashMusicNextBtn", dashDeck, "NEXT ►", new Vector2(16f, -18f), new Vector2(74f, 32f), Palette.Hex("#20384E"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.NextTrack());
+            bMusicNext.GetComponentInChildren<TextMeshProUGUI>().fontSize = 12f;
+
+            dashMusicTrackText = CreateText("DashMusicTrackTxt", dashDeck, "CABIN STEREO OFF", 11.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            dashMusicTrackText.textWrappingMode = TextWrappingModes.NoWrap;
+            dashMusicTrackText.overflowMode = TextOverflowModes.Truncate;
+            SetBox(dashMusicTrackText.rectTransform, 178f, -18f, 232f, 28f, new Vector2(0.5f, 0.5f));
+
+            // ON-SCREEN MANUAL 8-SPEED SCANIA SHIFTER BAR (Cleanly above CoachDashAudioDeck when MANUAL mode is active!)
+            var manStrip = CreateBorderedCornerPanel("Manual8SpeedShifterBar", gr, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-128f, 114f), new Vector2(590f, 56f), Palette.WithAlpha(panelFill, 0.94f), Palette.UiAccentAmber, 2f);
             manualGearStripPanel = manStrip.gameObject;
             manualGearBtnBgs = new Image[manualGearValues.Length];
             string[] gearLabels = { "R", "N", "1", "2", "3", "4", "5", "6", "7", "8" };
@@ -1017,15 +1169,34 @@ namespace KenyaStreetSim
             {
                 int capturedG = manualGearValues[gi];
                 float bx = -256f + gi * 56.8f;
-                var gb = CreateButton($"ManualGearBtn_{gearLabels[gi]}", manStrip, gearLabels[gi], new Vector2(bx, 0f), new Vector2(50f, 46f), Palette.Hex("#1E2C3E"), Palette.UiTextPrimary, () =>
+                var gb = CreateButton($"ManualGearBtn_{gearLabels[gi]}", manStrip, gearLabels[gi], new Vector2(bx, 0f), new Vector2(50f, 40f), Palette.Hex("#1E2C3E"), Palette.UiTextPrimary, () =>
                 {
                     StreetGameLoop.Instance?.ActiveVehicle?.SetManualGear(capturedG);
                 });
                 manualGearBtnBgs[gi] = gb.GetComponent<Image>();
                 var gtmp = gb.GetComponentInChildren<TextMeshProUGUI>();
-                if (gtmp != null) gtmp.fontSize = 19f;
+                if (gtmp != null) gtmp.fontSize = 18f;
             }
             manualGearStripPanel.SetActive(false);
+
+            // LIVE BUSSID/ETS2 REAR-VIEW REVERSE BACKUP CAMERA MONITOR (Auto-appears at top-center while reversing!)
+            var revPanel = CreateBorderedCornerPanel("ReverseBackupMonitorPanel", gr, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(44f, -120f), new Vector2(368f, 224f), Palette.Hex("#101720"), Palette.UiAccentAmber, 2.5f);
+            reverseMonitorPanel = revPanel.gameObject;
+            var revHdr = CreateText("RevCamHeader", revPanel, "◄ REVERSE BACKUP CAMERA (LIVE REAR VIEW) ►", 12.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
+            SetBox(revHdr.rectTransform, 0f, -6f, 356f, 20f, new Vector2(0.5f, 1f));
+
+            var rawGo = new GameObject("RevCamFeed", typeof(RectTransform), typeof(RawImage));
+            rawGo.transform.SetParent(revPanel, false);
+            StretchRect(rawGo.GetComponent<RectTransform>(), 8f, 8f, -8f, -28f);
+            reverseMonitorFeed = rawGo.GetComponent<RawImage>();
+            reverseMonitorFeed.color = Color.white;
+            reverseMonitorFeed.raycastTarget = false;
+
+            // Color-coded Reverse Parking Distance Guidelines (Green = Safe, Amber = Caution, Red = Bumper Close!)
+            CreateGuideLine(rawGo.GetComponent<RectTransform>(), "GuideGreen", new Vector2(0f, -26f), new Vector2(210f, 3f), new Color(0.15f, 0.95f, 0.40f, 0.78f));
+            CreateGuideLine(rawGo.GetComponent<RectTransform>(), "GuideAmber", new Vector2(0f, -54f), new Vector2(250f, 3f), new Color(1.00f, 0.72f, 0.12f, 0.82f));
+            CreateGuideLine(rawGo.GetComponent<RectTransform>(), "GuideRed",   new Vector2(0f, -78f), new Vector2(288f, 4f), new Color(1.00f, 0.22f, 0.16f, 0.88f));
+            reverseMonitorPanel.SetActive(false);
 
             // Top-Center: Live Turn-by-Turn Guided GPS Banner (cleanly nestled between top-left & top-right cards!)
             var gpsBar = CreateBorderedCornerPanel("GpsGuidanceBar", gr, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(44f, -24f), new Vector2(820f, 48f), panelFill, Palette.Hex("#14E8FF"), 2f);
@@ -1046,8 +1217,8 @@ namespace KenyaStreetSim
             careerStatusText.overflowMode = TextOverflowModes.Truncate;
             StretchRect(careerStatusText.rectTransform, 12f, 2f, -12f, -2f);
 
-            // Center-Bottom: Bus Stage Boarding Progress Panel
-            var boardRt = CreateBorderedAnchoredPanel("BoardingPanel", gr, new Vector2(0.5f, 0.16f), new Vector2(560f, 88f), panelFill, Palette.UiAccentAmber, 2.5f);
+            // Center-Bottom: Bus Stage Boarding Progress Panel (elevated cleanly above Dashboard Audio Deck & Shifter!)
+            var boardRt = CreateBorderedAnchoredPanel("BoardingPanel", gr, new Vector2(0.5f, 0.22f), new Vector2(560f, 84f), panelFill, Palette.UiAccentAmber, 2.5f);
             boardingPanel = boardRt.gameObject;
 
             boardingLabelText = CreateText("BoardingLbl", boardRt, "BOARDING PASSENGERS — CBD STAGE", 20f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
@@ -1219,6 +1390,22 @@ namespace KenyaStreetSim
             slider.maxValue = 1f;
             slider.value = 0.8f;
             slider.onValueChanged.AddListener(onChanged);
+        }
+
+        private void CreateGuideLine(RectTransform parent, string name, Vector2 pos, Vector2 size, Color col)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var img = go.GetComponent<Image>();
+            img.sprite = solidSprite;
+            img.color = col;
+            img.raycastTarget = false;
         }
 
         private void BuildHoldPedal(

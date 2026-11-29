@@ -64,6 +64,10 @@ namespace KenyaStreetSim
         private AudioClip volvoRetarderRealClip;
         private AudioClip scaniaAirBrakeStudioClip;
         private AudioClip scaniaDoorStudioClip;
+        private AudioClip volvoHornStockAirClip;
+        private AudioClip volvoHornParariraSweetClip;
+        private AudioClip volvoHornPararira17Clip;
+        private AudioClip volvoHornParariraStecuClip;
         private AudioClip volvoHornDualAirClip;
         private AudioClip volvoHornExpressChimeClip;
         private AudioClip volvoHornAlpine3ToneClip;
@@ -103,13 +107,20 @@ namespace KenyaStreetSim
         private AudioClip indicatorTickClip;
         private AudioClip[] teloletClips;
 
-        public int ActiveHornIndex { get; private set; } = 0; // 0 = Real Volvo Dual Air Horn, 1..3 = Real Pneumatic Coach Horns!
+        public int ActiveHornIndex { get; private set; } = 0; // 0 = Sweet Pararira, 1 = Pararira 17, 2 = Pararira Stecu, 3 = Dual Air Trumpet
         public string ActiveHornLabel => ActiveHornIndex switch
         {
-            1 => "EXPRESS 5-CHIME AIR HORN",
-            2 => "COACH ALPINE 3-TONE HORN",
-            3 => "KENYA FANFARE 3-TONE HORN",
-            _ => "VOLVO DUAL-TRUMPET AIR HORN"
+            1 => "PARARIRA 17 MELODY",
+            2 => "PARARIRA STECU MELODY",
+            3 => "DUAL-TRUMPET AIR HORN",
+            _ => "SWEET PARARIRA HORN"
+        };
+        public string ActiveHornShortLabel => ActiveHornIndex switch
+        {
+            1 => "PARARIRA 17",
+            2 => "STECU",
+            3 => "DUAL AIR",
+            _ => "PARARIRA"
         };
 
         private EngineProfile currentEngineProfile = EngineProfile.HeavyCoachDiesel;
@@ -531,12 +542,25 @@ namespace KenyaStreetSim
             uiSource.PlayOneShot(uiClickClip, 0.65f);
         }
 
+        public void CycleCustomHornProfile() => CycleHornProfile();
+
         public void CycleHornProfile()
         {
             ActiveHornIndex = (ActiveHornIndex + 1) % 4;
-            PlayerPrefs.SetInt("KenyaVolvo_HornIdx_v2", ActiveHornIndex);
+            PlayerPrefs.SetInt("KenyaVolvo_HornIdx_v3", ActiveHornIndex);
             PlayUiClick();
-            StreetGameLoop.Instance?.hud?.ShowToast($"HORN SELECTED: {ActiveHornLabel}");
+            StreetGameLoop.Instance?.hud?.ShowToast($"CUSTOM HORN SELECTED: {ActiveHornLabel}  (PRESS [F5] OR DASH BUTTON)");
+        }
+
+        public void PlayStockHorn(bool isCoach = true)
+        {
+            AudioClip clip = volvoHornStockAirClip ?? volvoHornDualAirClip ?? enaHornClip;
+            PlayHornClipDirect(clip, maxSeconds: 1.85f);
+        }
+
+        public void PlayCustomParariraHorn()
+        {
+            PlayRealCoachHorn(ActiveHornIndex);
         }
 
         public void PlaySelectedHornOnce()
@@ -546,19 +570,23 @@ namespace KenyaStreetSim
 
         public void PlayTeloletRiff(int riffIndex)
         {
-            // Map 0..2 cleanly onto our real field-recorded multi-tone pneumatic coach horns (indexes 1..3)!
-            PlayRealCoachHorn(Mathf.Clamp(riffIndex + 1, 1, 3));
+            PlayRealCoachHorn(Mathf.Clamp(riffIndex, 0, 3));
         }
 
         public void PlayRealCoachHorn(int hornIdx)
         {
             AudioClip clip = hornIdx switch
             {
-                1 => volvoHornExpressChimeClip ?? volvoHornDualAirClip ?? enaHornClip,
-                2 => volvoHornAlpine3ToneClip ?? volvoHornDualAirClip ?? enaHornClip,
-                3 => volvoHornBasuriRealClip ?? volvoHornDualAirClip ?? enaHornClip,
-                _ => volvoHornDualAirClip ?? enaHornClip
+                0 => volvoHornParariraSweetClip ?? volvoHornBasuriRealClip ?? volvoHornDualAirClip ?? enaHornClip,
+                1 => volvoHornPararira17Clip    ?? volvoHornParariraSweetClip ?? volvoHornDualAirClip ?? enaHornClip,
+                2 => volvoHornParariraStecuClip ?? volvoHornParariraSweetClip ?? volvoHornDualAirClip ?? enaHornClip,
+                _ => volvoHornDualAirClip       ?? volvoHornStockAirClip ?? enaHornClip
             };
+            PlayHornClipDirect(clip, maxSeconds: 8.5f);
+        }
+
+        private void PlayHornClipDirect(AudioClip clip, float maxSeconds)
+        {
             if (clip == null || hornSource == null) return;
 
             CancelInvoke(nameof(StopHornBurst));
@@ -569,9 +597,9 @@ namespace KenyaStreetSim
             hornSource.time = 0f;
             hornSource.pitch = 1.0f;
             hornSource.Play();
-            float playLen = Mathf.Min(clip.length + 0.05f, 2.70f);
+            float playLen = Mathf.Min(clip.length + 0.06f, maxSeconds);
             Invoke(nameof(StopHornBurst), playLen);
-            Invoke(nameof(ResetHornCooldown), Mathf.Min(clip.length * 0.75f, 1.4f));
+            Invoke(nameof(ResetHornCooldown), Mathf.Min(clip.length * 0.45f, 0.9f));
 
             BroadcastHornToTrafficAndPedestrians();
         }
@@ -672,10 +700,14 @@ namespace KenyaStreetSim
             volvoRetarderRealClip    = Resources.Load<AudioClip>("Audio/Volvo_Retarder_Brake");
             scaniaAirBrakeStudioClip = Resources.Load<AudioClip>("Audio/Volvo_AirBrake_Hiss") ?? Resources.Load<AudioClip>("Audio/Scania_AirBrake_Hiss");
             scaniaDoorStudioClip     = Resources.Load<AudioClip>("Audio/Volvo_Door_Pneumatic") ?? Resources.Load<AudioClip>("Audio/Scania_Door_Pneumatic");
-            volvoHornDualAirClip     = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
-            volvoHornExpressChimeClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_ExpressChime");
-            volvoHornAlpine3ToneClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_Alpine3Tone");
-            volvoHornBasuriRealClip  = Resources.Load<AudioClip>("Audio/Volvo_Horn_BasuriReal");
+            volvoHornStockAirClip      = Resources.Load<AudioClip>("Audio/Volvo_Horn_StockAir");
+            volvoHornParariraSweetClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_ParariraSweet");
+            volvoHornPararira17Clip    = Resources.Load<AudioClip>("Audio/Volvo_Horn_Pararira17");
+            volvoHornParariraStecuClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_ParariraStecu");
+            volvoHornDualAirClip       = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
+            volvoHornExpressChimeClip  = Resources.Load<AudioClip>("Audio/Volvo_Horn_ExpressChime");
+            volvoHornAlpine3ToneClip   = Resources.Load<AudioClip>("Audio/Volvo_Horn_Alpine3Tone");
+            volvoHornBasuriRealClip    = Resources.Load<AudioClip>("Audio/Volvo_Horn_BasuriReal");
 
             const int sr = 22050;
             ambientClip = SynthesizeAmbientBed(sr, 6.0f);
@@ -696,7 +728,7 @@ namespace KenyaStreetSim
             bumpClip = SynthesizeBump(sr, 0.18f);
             airBrakeClip = SynthesizeAirBrake(sr, 0.42f);
             indicatorTickClip = SynthesizeIndicatorTick(sr, 0.018f);
-            ActiveHornIndex = Mathf.Clamp(PlayerPrefs.GetInt("KenyaVolvo_HornIdx_v2", 0), 0, 3);
+            ActiveHornIndex = Mathf.Clamp(PlayerPrefs.GetInt("KenyaVolvo_HornIdx_v3", 0), 0, 3);
             teloletClips = new[]
             {
                 volvoHornExpressChimeClip ?? volvoHornDualAirClip ?? enaHornClip,

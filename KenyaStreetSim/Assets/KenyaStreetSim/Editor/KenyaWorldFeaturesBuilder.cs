@@ -275,6 +275,10 @@ namespace KenyaStreetSim.Editor
                     inst.transform.localPosition = new Vector3(0f, 0f, -0.5f);
                     inst.transform.localRotation = Quaternion.identity;
                     inst.transform.localScale = new Vector3(1.18f, 1.05f, 1.15f);
+                    inst.isStatic = true;
+                    var mbc = inst.AddComponent<BoxCollider>();
+                    mbc.center = new Vector3(0f, 1.55f, 0f);
+                    mbc.size = new Vector3(16.5f, 3.1f, 7.2f);
                     continue;
                 }
 
@@ -810,6 +814,11 @@ namespace KenyaStreetSim.Editor
                         inst.name = $"Guardrail_{st.hIdx}_{i}_{side}";
                         inst.transform.SetParent(grRoot, false);
                         inst.transform.SetPositionAndRotation(gp, rot);
+                        inst.isStatic = true;
+                        // Solid W-Beam guardrail collider so buses physically bounce/scrape along escarpment guardrails instead of passing through!
+                        var grCol = inst.AddComponent<BoxCollider>();
+                        grCol.center = new Vector3(0f, 0.65f, 0f);
+                        grCol.size = new Vector3(0.45f, 1.30f, 12.2f);
                     }
                 }
             }
@@ -909,6 +918,19 @@ namespace KenyaStreetSim.Editor
                 inst.transform.SetParent(brRoot, false);
                 inst.transform.SetPositionAndRotation(pt, Quaternion.LookRotation(fwd, Vector3.up));
                 inst.transform.localScale = new Vector3(widthScale, 1f, 1f);
+                inst.isStatic = true;
+
+                // Add SOLID stone parapet wall colliders on BOTH sides of every KeNHA river bridge so vehicles NEVER drive through bridge walls!
+                float wallX = Mathf.Max(8.6f, localHw + 1.05f) / Mathf.Max(0.5f, widthScale);
+                for (int bs = -1; bs <= 1; bs += 2)
+                {
+                    var wallGo = new GameObject($"BridgeParapetCol_{(bs < 0 ? "L" : "R")}");
+                    wallGo.transform.SetParent(inst.transform, false);
+                    wallGo.transform.localPosition = new Vector3(bs * wallX, 1.05f, 0f);
+                    wallGo.isStatic = true;
+                    var wbc = wallGo.AddComponent<BoxCollider>();
+                    wbc.size = new Vector3(0.85f, 2.10f, 28.0f);
+                }
             }
         }
 
@@ -972,6 +994,10 @@ namespace KenyaStreetSim.Editor
                     inst.transform.SetParent(rockRoot, false);
                     inst.transform.SetPositionAndRotation(rp, Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f));
                     inst.transform.localScale = new Vector3(scl, scl * 0.85f, scl);
+                    inst.isStatic = true;
+                    var rbc = inst.AddComponent<BoxCollider>();
+                    rbc.center = new Vector3(0f, 2.2f, 0f);
+                    rbc.size = new Vector3(4.5f, 4.4f, 4.5f);
                 }
             }
         }

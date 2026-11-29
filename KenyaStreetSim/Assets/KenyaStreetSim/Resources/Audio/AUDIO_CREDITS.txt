@@ -9,3 +9,14 @@ Pneumatic Coach Air Horns (tools/master_real_volvo_horns.py):
 - Volvo_Horn_ExpressChime.wav  : Nathan AirChime P5 Pneumatic Horn (Wikimedia Commons, CC BY 4.0)
 - Volvo_Horn_Alpine3Tone.wav   : Swiss PostAuto 3-Tone Coach Air Horn (Wikimedia Commons, CC BY)
 - Volvo_Horn_BasuriReal.wav    : Real Studio 3-Tone Pneumatic Coach Fanfare (Wikimedia Commons, CC BY-SA)
+
+=== PARARIRA / BASURI HORNS & IN-BUS CABIN MUSIC (100% FREE / CC-BY 4.0) ===
+- Volvo_Horn_StockAir.wav: Real bus air horn (community free soundboard recording)
+- Volvo_Horn_ParariraSweet.wav: Basuri V3 sweet melodic Pararira bus horn (community free soundboard)
+- Volvo_Horn_Pararira17.wav: Basuri Seventeen sweet melodic bus horn (community free soundboard)
+- Volvo_Horn_ParariraStecu.wav: Basuri Stecu melodic bus horn (community free soundboard)
+- Music_Bongo_BassaGroove.ogg: "Bassa Island Game Loop" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+- Music_Kenya_ZanzibarCoast.ogg: "Zanzibar" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+- Music_Kenya_CoastalVibe.ogg: "At The Shore" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+- Music_Reggae_BeachRoots.ogg: "Beach Party" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+- Music_Reggae_LoversGroove.ogg: "B-Roll" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)

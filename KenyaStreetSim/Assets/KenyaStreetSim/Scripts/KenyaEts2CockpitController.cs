@@ -263,13 +263,14 @@ namespace KenyaStreetSim
                     ? StreetGameLoop.Instance.ActiveStage.stageName.ToUpperInvariant()
                     : "KENYA HIGHWAY";
                 if (stageName.Length > 20) stageName = stageName.Substring(0, 20);
+                string musicLbl = KenyaBusMusicPlayer.Instance != null ? KenyaBusMusicPlayer.Instance.CurrentGenreLabel : "OFF";
+                string hornLbl  = KenyaStreetAudio.Instance != null ? KenyaStreetAudio.Instance.ActiveHornShortLabel : "PARARIRA";
 
                 navScreenText.text =
                     $"<color=#38E0FF><b>{coachShortTitle}</b></color> | {engRich}\n" +
-                    $"SPD: {smoothSpeedKmh:0} km/h | RPM: {smoothRpm:0}\n" +
-                    $"LGT: {vehicle.HeadlightModeLabel} | SIG: {sig}\n" +
-                    $"DOOR: {doorStr} | LUG BAY: {lugStr}\n" +
-                    $"BRAKE: {pb} | GEAR [M/N]: {vehicle.GearLabel}\n" +
+                    $"SPD: {smoothSpeedKmh:0} km/h | GEAR: {vehicle.GearLabel} | BRK: {pb}\n" +
+                    $"LGT: {vehicle.HeadlightModeLabel} | SIG: {sig} | DOOR: {doorStr}\n" +
+                    $"HORN: {hornLbl} | MUSIC: <color=#55FF99>{musicLbl}</color>\n" +
                     $"<color=#FFD24A>{stageName}</color>";
             }
         }

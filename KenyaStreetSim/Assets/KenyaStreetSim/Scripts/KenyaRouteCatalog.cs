@@ -139,8 +139,225 @@ namespace KenyaStreetSim
             }
         };
 
+        public const int CustomRouteId = -1;
+        public static bool HasCustomRoute { get; private set; }
+        public static int CustomRouteRevision { get; private set; }
+        public static RouteDef CustomActiveRoute { get; private set; }
+
+        private struct HubEdge
+        {
+            public int toHub;
+            public float dist;
+            public int highwayIdx;
+        }
+        private static List<HubEdge>[] hubGraph;
+
+        private static void EnsureHubGraph()
+        {
+            int nHubs = KenyaNetworkData.Hubs.Length;
+            if (hubGraph != null && hubGraph.Length == nHubs) return;
+
+            hubGraph = new List<HubEdge>[nHubs];
+            for (int i = 0; i < nHubs; i++) hubGraph[i] = new List<HubEdge>();
+
+            // 1. Connect consecutive Kenyan towns along every single highway spline
+            for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
+            {
+                var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 18f);
+                if (pts.Count < 2) continue;
+
+                var arc = new float[pts.Count];
+                for (int i = 1; i < pts.Count; i++)
+                    arc[i] = arc[i - 1] + Vector3.Distance(pts[i - 1], pts[i]);
+
+                var onThisHwy = new List<(int hubIdx, float arcPos)>();
+                for (int u = 0; u < nHubs; u++)
+                {
+                    Vector2 hxz = KenyaNetworkData.Hubs[u].xz;
+                    float bestD = float.MaxValue;
+                    float bestArc = 0f;
+                    for (int i = 0; i < pts.Count; i++)
+                    {
+                        float d = Vector2.Distance(hxz, new Vector2(pts[i].x, pts[i].z));
+                        if (d < bestD) { bestD = d; bestArc = arc[i]; }
+                    }
+                    if (bestD < 260f)
+                        onThisHwy.Add((u, bestArc));
+                }
+
+                onThisHwy.Sort((a, b) => a.arcPos.CompareTo(b.arcPos));
+                for (int k = 0; k + 1 < onThisHwy.Count; k++)
+                {
+                    int a = onThisHwy[k].hubIdx;
+                    int b = onThisHwy[k + 1].hubIdx;
+                    if (a == b) continue;
+                    float w = Mathf.Max(20f, Mathf.Abs(onThisHwy[k + 1].arcPos - onThisHwy[k].arcPos));
+                    hubGraph[a].Add(new HubEdge { toHub = b, dist = w, highwayIdx = h });
+                    hubGraph[b].Add(new HubEdge { toHub = a, dist = w, highwayIdx = h });
+                }
+            }
+
+            // 2. Also link every consecutive pair of hubs from our verified National Preset Routes so EVERY corridor & junction is 100% connected!
+            for (int r = 0; r < Routes.Length; r++)
+            {
+                var st = Routes[r].stopHubIndices;
+                int defaultHwy = (Routes[r].highwayIndices != null && Routes[r].highwayIndices.Length > 0) ? Routes[r].highwayIndices[0] : 0;
+                if (st == null || st.Length < 2) continue;
+                for (int k = 0; k + 1 < st.Length; k++)
+                {
+                    int a = st[k];
+                    int b = st[k + 1];
+                    if (a < 0 || a >= nHubs || b < 0 || b >= nHubs || a == b) continue;
+                    float w = Mathf.Max(40f, Vector2.Distance(KenyaNetworkData.Hubs[a].xz, KenyaNetworkData.Hubs[b].xz));
+                    // Pick the highway whose polyline passes closest to the midpoint between hub a and hub b
+                    Vector2 mid = (KenyaNetworkData.Hubs[a].xz + KenyaNetworkData.Hubs[b].xz) * 0.5f;
+                    int bestH = defaultHwy;
+                    float bestMidD = float.MaxValue;
+                    for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
+                    {
+                        var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 32f);
+                        for (int p = 0; p < pts.Count; p++)
+                        {
+                            float d = Vector2.Distance(mid, new Vector2(pts[p].x, pts[p].z));
+                            if (d < bestMidD) { bestMidD = d; bestH = h; }
+                        }
+                    }
+                    hubGraph[a].Add(new HubEdge { toHub = b, dist = w, highwayIdx = bestH });
+                    hubGraph[b].Add(new HubEdge { toHub = a, dist = w, highwayIdx = bestH });
+                }
+            }
+
+            // 3. Bridge nearby junction hubs (roundabout splits) smoothly across corridors
+            for (int a = 0; a < nHubs; a++)
+            {
+                for (int b = a + 1; b < nHubs; b++)
+                {
+                    float d = Vector2.Distance(KenyaNetworkData.Hubs[a].xz, KenyaNetworkData.Hubs[b].xz);
+                    if (d < 420f)
+                    {
+                        hubGraph[a].Add(new HubEdge { toHub = b, dist = d * 1.15f, highwayIdx = -1 });
+                        hubGraph[b].Add(new HubEdge { toHub = a, dist = d * 1.15f, highwayIdx = -1 });
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Builds a real Kenyan bus route from ANY chosen starting town to ANY destination town across all 46 towns!
+        /// Uses Dijkstra shortest path over the real 15-highway network so every town along the journey becomes an authentic stop.
+        /// </summary>
+        public static RouteDef BuildCustomRoute(int startHubIdx, int endHubIdx)
+        {
+            EnsureHubGraph();
+            int n = KenyaNetworkData.Hubs.Length;
+            startHubIdx = Mathf.Clamp(startHubIdx, 0, n - 1);
+            endHubIdx = Mathf.Clamp(endHubIdx, 0, n - 1);
+            if (startHubIdx == endHubIdx)
+                endHubIdx = (startHubIdx + 1) % n;
+
+            float[] dist = new float[n];
+            int[] prev = new int[n];
+            int[] prevHwy = new int[n];
+            bool[] visited = new bool[n];
+            for (int i = 0; i < n; i++) { dist[i] = float.MaxValue; prev[i] = -1; prevHwy[i] = -1; }
+            dist[startHubIdx] = 0f;
+
+            for (int iter = 0; iter < n; iter++)
+            {
+                int u = -1;
+                float best = float.MaxValue;
+                for (int i = 0; i < n; i++)
+                {
+                    if (!visited[i] && dist[i] < best) { best = dist[i]; u = i; }
+                }
+                if (u < 0 || u == endHubIdx) break;
+                visited[u] = true;
+
+                var edges = hubGraph[u];
+                for (int e = 0; e < edges.Count; e++)
+                {
+                    int v = edges[e].toHub;
+                    float nd = dist[u] + edges[e].dist;
+                    if (nd < dist[v])
+                    {
+                        dist[v] = nd;
+                        prev[v] = u;
+                        prevHwy[v] = edges[e].highwayIdx;
+                    }
+                }
+            }
+
+            var stops = new List<int>();
+            var hwys = new List<int>();
+            if (prev[endHubIdx] >= 0)
+            {
+                int cur = endHubIdx;
+                while (cur >= 0)
+                {
+                    stops.Add(cur);
+                    int h = prevHwy[cur];
+                    if (h >= 0 && !hwys.Contains(h)) hwys.Add(h);
+                    cur = prev[cur];
+                }
+                stops.Reverse();
+                hwys.Reverse();
+            }
+            else
+            {
+                stops.Add(startHubIdx);
+                stops.Add(endHubIdx);
+                hwys.Add(0);
+            }
+
+            // Keep stop list brisk and enjoyable (max 9 stops including exact Start & exact End town!)
+            if (stops.Count > 9)
+            {
+                var trimmed = new List<int>(9) { stops[0] };
+                int inner = 7;
+                for (int k = 1; k <= inner; k++)
+                {
+                    int idx = Mathf.RoundToInt((float)k / (inner + 1) * (stops.Count - 1));
+                    if (!trimmed.Contains(stops[idx])) trimmed.Add(stops[idx]);
+                }
+                if (!trimmed.Contains(stops[stops.Count - 1])) trimmed.Add(stops[stops.Count - 1]);
+                stops = trimmed;
+            }
+            if (hwys.Count == 0) hwys.Add(0);
+
+            string startName = KenyaNetworkData.Hubs[startHubIdx].name.ToUpperInvariant();
+            string endName = KenyaNetworkData.Hubs[endHubIdx].name.ToUpperInvariant();
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < stops.Count; i++)
+            {
+                if (i > 0) sb.Append(" → ");
+                sb.Append(KenyaNetworkData.Hubs[stops[i]].name);
+            }
+
+            float kmEst = Mathf.Clamp((dist[endHubIdx] < float.MaxValue * 0.5f ? dist[endHubIdx] : 1800f) / 1000f, 0.5f, 15f);
+            int bonus = Mathf.Clamp(Mathf.RoundToInt(4200 + kmEst * 1400f), 4800, 18500);
+            bool toCoast = endHubIdx >= 37 && endHubIdx <= 40 && startHubIdx < 36;
+
+            CustomActiveRoute = new RouteDef
+            {
+                id = CustomRouteId,
+                shortName = $"{startName} – {endName} (CUSTOM)",
+                fullTitle = $"Custom Kenyan Bus Journey: {startName} to {endName}",
+                highwaySummary = sb.ToString(),
+                kind = RouteKind.BusPassenger,
+                stopHubIndices = stops.ToArray(),
+                highwayIndices = hwys.ToArray(),
+                bonusKes = bonus,
+                departureHour24 = toCoast ? 16.5f : 9.0f,
+                isMombasaBound = toCoast
+            };
+            HasCustomRoute = true;
+            CustomRouteRevision++;
+            return CustomActiveRoute;
+        }
+
         public static RouteDef GetRoute(int index)
         {
+            if (index == CustomRouteId && HasCustomRoute) return CustomActiveRoute;
             int idx = Mathf.Clamp(index, 0, Routes.Length - 1);
             return Routes[idx];
         }

@@ -46,18 +46,18 @@ namespace KenyaStreetSim.Editor
                     halfWidths[k] = KenyaNetworkData.GetRoadHalfWidthAt(def, new Vector2(pts[k].x, pts[k].z));
                 }
 
-                // Smooth 3D tarmac ribbon (yOffset = 0.00f) — cleanly clips inside roundabout center islands!
-                var tarmacMesh = SaveRoadMesh($"RoadTarmac_{def.id}", BuildVariableRibbonMesh(pts, halfWidths, extraMargin: 0f, yOffset: 0.0f, outerEdgeDrop: 0.0f, uvWidthRepeat: 2.5f, uvMetersPerRepeat: 7f, clipRoundaboutRadiusOffset: -2.0f, clipToInnerIslandOnly: true));
+                // Smooth 3D tarmac ribbon (yOffset = +0.05f cleanly above depressed terrain subgrade -> ZERO wheels sinking!)
+                var tarmacMesh = SaveRoadMesh($"RoadTarmac_{def.id}", BuildVariableRibbonMesh(pts, halfWidths, extraMargin: 0f, yOffset: 0.05f, outerEdgeDrop: 0.0f, uvWidthRepeat: 2.5f, uvMetersPerRepeat: 7f, clipRoundaboutRadiusOffset: -2.0f, clipToInnerIslandOnly: true));
                 var tarmacGo = CreateMeshObj($"Tarmac_{def.id}", root, tarmacMesh, matTarmac, addMeshCollider: true);
                 tarmacGo.isStatic = true;
 
-                // Wide Kenyan red murram road shoulder embankment — cleanly clipped outside all roundabouts so ZERO brown strips cross roundabout tarmac!
-                var shoulderMesh = SaveRoadMesh($"RoadShoulder_{def.id}", BuildVariableRibbonMesh(pts, halfWidths, extraMargin: 9.5f, yOffset: -0.028f, outerEdgeDrop: -0.35f, uvWidthRepeat: 3.5f, uvMetersPerRepeat: 12f, clipRoundaboutRadiusOffset: 2.5f, clipToInnerIslandOnly: false));
+                // Wide Kenyan red murram road shoulder embankment sealing smoothly down (-1.15m) into terrain with ZERO gaps!
+                var shoulderMesh = SaveRoadMesh($"RoadShoulder_{def.id}", BuildVariableRibbonMesh(pts, halfWidths, extraMargin: 11.5f, yOffset: 0.02f, outerEdgeDrop: -1.15f, uvWidthRepeat: 3.5f, uvMetersPerRepeat: 12f, clipRoundaboutRadiusOffset: 2.5f, clipToInnerIslandOnly: false));
                 CreateMeshObj($"MurramShoulder_{def.id}", root, shoulderMesh, matMurram, addMeshCollider: true).isStatic = true;
 
                 // Left & Right continuous crisp white tarmac edge stripes hugging variable road width!
-                var edgeL = SaveRoadMesh($"EdgeL_{def.id}", BuildVariableEdgeStripMesh(pts, halfWidths, sideSign: -1f, insetFromEdge: 0.45f, halfWidth: 0.12f, yOffset: 0.016f));
-                var edgeR = SaveRoadMesh($"EdgeR_{def.id}", BuildVariableEdgeStripMesh(pts, halfWidths, sideSign:  1f, insetFromEdge: 0.45f, halfWidth: 0.12f, yOffset: 0.016f));
+                var edgeL = SaveRoadMesh($"EdgeL_{def.id}", BuildVariableEdgeStripMesh(pts, halfWidths, sideSign: -1f, insetFromEdge: 0.45f, halfWidth: 0.12f, yOffset: 0.068f));
+                var edgeR = SaveRoadMesh($"EdgeR_{def.id}", BuildVariableEdgeStripMesh(pts, halfWidths, sideSign:  1f, insetFromEdge: 0.45f, halfWidth: 0.12f, yOffset: 0.068f));
                 CreateMeshObj($"EdgeLineL_{def.id}", root, edgeL, matWhiteLine, false).isStatic = true;
                 CreateMeshObj($"EdgeLineR_{def.id}", root, edgeR, matWhiteLine, false).isStatic = true;
 
@@ -66,11 +66,11 @@ namespace KenyaStreetSim.Editor
                 {
                     // 6-Lane Divided Dual Carriageway (Nairobi CBD, Thika Superhighway, Mombasa Rd):
                     // Double continuous yellow center + low raised concrete central median + 4 dashed white lane lines!
-                    var median = SaveRoadMesh($"Median_{def.id}", BuildRaisedMedianMesh(pts, halfWidth: 0.36f, height: 0.28f));
+                    var median = SaveRoadMesh($"Median_{def.id}", BuildRaisedMedianMesh(pts, halfWidth: 0.36f, height: 0.32f));
                     CreateMeshObj($"CityMedian_{def.id}", root, median, matCurb, false).isStatic = true;
 
-                    var yL = SaveRoadMesh($"CenterYL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -0.58f, 0.10f, 0.017f, dashed: false, minRequiredHalfW: 8.5f));
-                    var yR = SaveRoadMesh($"CenterYR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  0.58f, 0.10f, 0.017f, dashed: false, minRequiredHalfW: 8.5f));
+                    var yL = SaveRoadMesh($"CenterYL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -0.58f, 0.10f, 0.070f, dashed: false, minRequiredHalfW: 8.5f));
+                    var yR = SaveRoadMesh($"CenterYR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  0.58f, 0.10f, 0.070f, dashed: false, minRequiredHalfW: 8.5f));
                     CreateMeshObj($"CenterYellowL_{def.id}", root, yL, matYellowLine, false).isStatic = true;
                     CreateMeshObj($"CenterYellowR_{def.id}", root, yR, matYellowLine, false).isStatic = true;
 
@@ -79,7 +79,7 @@ namespace KenyaStreetSim.Editor
                     for (int l = 0; l < laneOffsets.Length; l++)
                     {
                         float minReq = Mathf.Abs(laneOffsets[l]) + 1.8f;
-                        var laneMesh = SaveRoadMesh($"CityLane_{def.id}_{l}", BuildOffsetStripMesh(pts, halfWidths, laneOffsets[l], 0.09f, 0.017f, dashed: true, minRequiredHalfW: minReq));
+                        var laneMesh = SaveRoadMesh($"CityLane_{def.id}_{l}", BuildOffsetStripMesh(pts, halfWidths, laneOffsets[l], 0.09f, 0.070f, dashed: true, minRequiredHalfW: minReq));
                         CreateMeshObj($"CityLane_{def.id}_{l}", root, laneMesh, matWhiteLine, false).isStatic = true;
                     }
                 }
@@ -87,29 +87,34 @@ namespace KenyaStreetSim.Editor
                 {
                     // Steep Kenyan Escarpment 3-Lane Climbing Road (Mai Mahiu, Salgaa-Total, Timboroa, Kericho, Sondu):
                     // Solid double yellow center divider + dashed white climbing-lane dividers on both slow outer lanes!
-                    var yL = SaveRoadMesh($"CenterYL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -0.18f, 0.10f, 0.017f, dashed: false, minRequiredHalfW: 5f));
-                    var yR = SaveRoadMesh($"CenterYR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  0.18f, 0.10f, 0.017f, dashed: false, minRequiredHalfW: 5f));
+                    var yL = SaveRoadMesh($"CenterYL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -0.18f, 0.10f, 0.070f, dashed: false, minRequiredHalfW: 5f));
+                    var yR = SaveRoadMesh($"CenterYR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  0.18f, 0.10f, 0.070f, dashed: false, minRequiredHalfW: 5f));
                     CreateMeshObj($"CenterDoubleL_{def.id}", root, yL, matYellowLine, false).isStatic = true;
                     CreateMeshObj($"CenterDoubleR_{def.id}", root, yR, matYellowLine, false).isStatic = true;
 
                     // Dedicated climbing lane dashed white stripes (and 6-lane outer stripes when entering Kisumu/Nakuru/Eldoret!)
-                    var climbL = SaveRoadMesh($"ClimbLaneL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -4.45f, 0.10f, 0.017f, dashed: true, minRequiredHalfW: 8.2f));
-                    var climbR = SaveRoadMesh($"ClimbLaneR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  4.45f, 0.10f, 0.017f, dashed: true, minRequiredHalfW: 8.2f));
+                    var climbL = SaveRoadMesh($"ClimbLaneL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -4.45f, 0.10f, 0.070f, dashed: true, minRequiredHalfW: 8.2f));
+                    var climbR = SaveRoadMesh($"ClimbLaneR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  4.45f, 0.10f, 0.070f, dashed: true, minRequiredHalfW: 8.2f));
                     CreateMeshObj($"ClimbLaneL_{def.id}", root, climbL, matWhiteLine, false).isStatic = true;
                     CreateMeshObj($"ClimbLaneR_{def.id}", root, climbR, matWhiteLine, false).isStatic = true;
                 }
                 else
                 {
                     // Standard 2-Lane Trunk Highway (automatically adds extra dashed white city lanes inside major cities!)
-                    var centerYellow = SaveRoadMesh($"CenterLine_{def.id}", BuildOffsetStripMesh(pts, halfWidths, 0f, 0.11f, 0.017f, dashed: true, minRequiredHalfW: 5f));
+                    var centerYellow = SaveRoadMesh($"CenterLine_{def.id}", BuildOffsetStripMesh(pts, halfWidths, 0f, 0.11f, 0.070f, dashed: true, minRequiredHalfW: 5f));
                     CreateMeshObj($"CenterLine_{def.id}", root, centerYellow, matYellowLine, false).isStatic = true;
 
                     // Extra dashed white city lanes appear seamlessly whenever this highway widens inside Kisumu/Nakuru/Eldoret/Mombasa!
-                    var cityL = SaveRoadMesh($"WideLaneL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -3.75f, 0.09f, 0.017f, dashed: true, minRequiredHalfW: 9.2f));
-                    var cityR = SaveRoadMesh($"WideLaneR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  3.75f, 0.09f, 0.017f, dashed: true, minRequiredHalfW: 9.2f));
+                    var cityL = SaveRoadMesh($"WideLaneL_{def.id}", BuildOffsetStripMesh(pts, halfWidths, -3.75f, 0.09f, 0.070f, dashed: true, minRequiredHalfW: 9.2f));
+                    var cityR = SaveRoadMesh($"WideLaneR_{def.id}", BuildOffsetStripMesh(pts, halfWidths,  3.75f, 0.09f, 0.070f, dashed: true, minRequiredHalfW: 9.2f));
                     if (cityL.vertexCount > 0) CreateMeshObj($"WideLaneL_{def.id}", root, cityL, matWhiteLine, false).isStatic = true;
                     if (cityR.vertexCount > 0) CreateMeshObj($"WideLaneR_{def.id}", root, cityR, matWhiteLine, false).isStatic = true;
                 }
+
+                // Finish outer map-edge highway endpoints with a clean paved turnaround apron & solid reflective terminal barrier
+                // so NO road in Kenya ever looks unfinished or lets the bus drive off the map edge!
+                TryBuildFinishedEndpointBarrier(root, pts, halfWidths, isEnd: true, def.displayName, matTarmac, matCurb, matYellowLine);
+                if (i == 0) TryBuildFinishedEndpointBarrier(root, pts, halfWidths, isEnd: false, def.displayName, matTarmac, matCurb, matYellowLine);
             }
 
             // 2. Build all 10 Elevation-Matched Multi-Exit Kenyan Roundabouts!
@@ -121,17 +126,17 @@ namespace KenyaStreetSim.Editor
                 rGo.SetParent(root, false);
                 rGo.position = new Vector3(rb.center.x, centerY, rb.center.y);
 
-                // Smooth circular drivable tarmac disc conforming seamlessly to exact 3D highway elevation (+2.8m outer skirt merges cleanly into every highway!)
-                var ringMesh = SaveRoadMesh($"RoundaboutTarmac_{r}", BuildElevationAnnulusMesh(rb.center, centerY, rb.innerRadius - 0.5f, rb.outerRadius + 2.8f, 0.026f, 48));
+                // Smooth circular drivable tarmac disc conforming seamlessly to exact 3D highway elevation (+3.2m outer skirt merges cleanly into every highway!)
+                var ringMesh = SaveRoadMesh($"RoundaboutTarmac_{r}", BuildElevationAnnulusMesh(rb.center, centerY, rb.innerRadius - 0.5f, rb.outerRadius + 3.2f, 0.068f, 48));
                 CreateMeshObj("RoundaboutTarmac", rGo, ringMesh, matTarmac, addMeshCollider: true).isStatic = true;
 
-                // Outer shoulder apron under roundabout
-                var rShoulderMesh = SaveRoadMesh($"RoundaboutShoulder_{r}", BuildElevationAnnulusMesh(rb.center, centerY, 0f, rb.outerRadius + 11.5f, -0.028f, 48));
+                // Outer shoulder apron under roundabout sealing smoothly down into terrain
+                var rShoulderMesh = SaveRoadMesh($"RoundaboutShoulder_{r}", BuildElevationAnnulusMesh(rb.center, centerY, 0f, rb.outerRadius + 13.5f, -0.02f, 48));
                 CreateMeshObj("RoundaboutShoulder", rGo, rShoulderMesh, matMurram, addMeshCollider: true).isStatic = true;
 
                 // White & yellow roundabout ring lane markings
-                var rMarkOuter = SaveRoadMesh($"RoundaboutOuterMark_{r}", BuildElevationAnnulusMesh(rb.center, centerY, rb.outerRadius - 0.7f, rb.outerRadius - 0.48f, 0.038f, 48));
-                var rMarkMid = SaveRoadMesh($"RoundaboutMidMark_{r}", BuildElevationAnnulusMesh(rb.center, centerY, (rb.innerRadius + rb.outerRadius) * 0.5f - 0.10f, (rb.innerRadius + rb.outerRadius) * 0.5f + 0.10f, 0.038f, 48));
+                var rMarkOuter = SaveRoadMesh($"RoundaboutOuterMark_{r}", BuildElevationAnnulusMesh(rb.center, centerY, rb.outerRadius - 0.7f, rb.outerRadius - 0.48f, 0.082f, 48));
+                var rMarkMid = SaveRoadMesh($"RoundaboutMidMark_{r}", BuildElevationAnnulusMesh(rb.center, centerY, (rb.innerRadius + rb.outerRadius) * 0.5f - 0.10f, (rb.innerRadius + rb.outerRadius) * 0.5f + 0.10f, 0.082f, 48));
                 CreateMeshObj("RoundaboutOuterLine", rGo, rMarkOuter, matWhiteLine, false).isStatic = true;
                 CreateMeshObj("RoundaboutMidLine", rGo, rMarkMid, matYellowLine, false).isStatic = true;
 
@@ -153,6 +158,67 @@ namespace KenyaStreetSim.Editor
             }
 
             AssetDatabase.SaveAssets();
+        }
+
+        private static void TryBuildFinishedEndpointBarrier(
+            Transform parent, List<Vector3> pts, float[] halfWidths, bool isEnd, string label,
+            Material matTarmac, Material matCurb, Material matYellow)
+        {
+            if (pts == null || pts.Count < 4) return;
+            int idx = isEnd ? pts.Count - 1 : 0;
+            Vector3 p = pts[idx];
+            Vector2 pXZ = new Vector2(p.x, p.z);
+            // Skip endpoints that connect directly to a roundabout or another highway junction!
+            if (!KenyaNetworkData.IsClearOfAllRoundabouts(pXZ, 16f)) return;
+            int touchingHighways = 0;
+            for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
+            {
+                var hPts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 18f);
+                for (int k = 0; k < hPts.Count; k++)
+                {
+                    if (Vector2.Distance(pXZ, new Vector2(hPts[k].x, hPts[k].z)) < 26f)
+                    {
+                        touchingHighways++;
+                        break;
+                    }
+                }
+            }
+            if (touchingHighways >= 2) return;
+
+            Vector3 fwd = isEnd ? (pts[idx] - pts[idx - 1]) : (pts[0] - pts[1]);
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
+            fwd.Normalize();
+            float hw = halfWidths[idx];
+
+            var endGo = new GameObject($"HighwayEndTurnaround_{(isEnd ? "End" : "Start")}_{p.x:0}_{p.z:0}").transform;
+            endGo.SetParent(parent, false);
+            endGo.position = new Vector3(p.x, KenyaNetworkData.GetElevationAt(p.x, p.z), p.z);
+            endGo.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+            endGo.gameObject.isStatic = true;
+
+            // Smooth paved turnaround pad + solid concrete jersey barrier + yellow chevron reflectors so road ends cleanly!
+            var pad = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            pad.name = "TurnaroundTarmacPad";
+            pad.transform.SetParent(endGo, false);
+            pad.transform.localPosition = new Vector3(0f, 0.03f, 0f);
+            pad.transform.localScale = new Vector3((hw + 4.5f) * 2f, 0.08f, (hw + 4.5f) * 2f);
+            pad.GetComponent<Renderer>().sharedMaterial = matTarmac;
+
+            var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            wall.name = "TerminalBorderBarrier";
+            wall.transform.SetParent(endGo, false);
+            wall.transform.localPosition = new Vector3(0f, 0.65f, hw + 2.2f);
+            wall.transform.localScale = new Vector3((hw + 2.4f) * 2f, 1.30f, 0.72f);
+            wall.GetComponent<Renderer>().sharedMaterial = matCurb;
+
+            var stripe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            stripe.name = "TerminalReflectorBand";
+            stripe.transform.SetParent(endGo, false);
+            stripe.transform.localPosition = new Vector3(0f, 0.92f, hw + 1.82f);
+            stripe.transform.localScale = new Vector3((hw + 2.1f) * 2f, 0.24f, 0.08f);
+            Object.DestroyImmediate(stripe.GetComponent<Collider>());
+            stripe.GetComponent<Renderer>().sharedMaterial = matYellow;
         }
 
         private static bool IsInsideAnyRoundaboutClip(Vector2 xz, float radiusOffset, bool innerIslandOnly)
