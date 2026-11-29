@@ -973,6 +973,8 @@ namespace KenyaStreetSim
             if (kb.f5Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
             if (kb.f6Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
             if (kb.f7Key.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.CycleGenre();
+            if (kb.leftBracketKey.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.PrevTrack();
+            if (kb.rightBracketKey.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.NextTrack();
 #else
             if (Input.GetKeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (Input.GetKeyDown(KeyCode.G)) ToggleTransmissionMode();
@@ -981,6 +983,8 @@ namespace KenyaStreetSim
             if (Input.GetKeyDown(KeyCode.F5)) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
             if (Input.GetKeyDown(KeyCode.F6)) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
             if (Input.GetKeyDown(KeyCode.F7)) KenyaBusMusicPlayer.Instance?.CycleGenre();
+            if (Input.GetKeyDown(KeyCode.LeftBracket)) KenyaBusMusicPlayer.Instance?.PrevTrack();
+            if (Input.GetKeyDown(KeyCode.RightBracket)) KenyaBusMusicPlayer.Instance?.NextTrack();
 #endif
         }
 

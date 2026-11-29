@@ -394,10 +394,12 @@ namespace KenyaStreetSim
                     {
                         if (activeStage.ReadyForDoorClose)
                             boardingLabelText.text = $"LOADER HAND RAISED — BAGS, PARCELS & PAX READY! CLOSE DOOR [O]";
+                        else if (!activeStage.IsAlignedInAssignedBay && activeStage.BoardingProgress < 0.01f)
+                            boardingLabelText.text = $"AT {activeStage.stageName.ToUpperInvariant()} — PARK INSIDE YOUR ASSIGNED BAY 1 (AMBER -> GREEN)";
                         else if (activeStage.WaitingForDoorOpen)
-                            boardingLabelText.text = $"STOPPED AT {activeStage.stageName.ToUpperInvariant()} — PRESS DOOR [O] TO OPEN!";
+                            boardingLabelText.text = $"PARKED IN ASSIGNED BAY 1 — PRESS DOOR [O] TO OPEN!";
                         else if (veh.SpeedKmh > 10f)
-                            boardingLabelText.text = $"STOP IN BAY AT {activeStage.stageName.ToUpperInvariant()}";
+                            boardingLabelText.text = $"STOP INSIDE YOUR ASSIGNED BAY 1 AT {activeStage.stageName.ToUpperInvariant()}";
                         else
                             boardingLabelText.text = $"PASSENGERS BOARDING & LOADING BAGS/PARCELS — {Mathf.RoundToInt(activeStage.BoardingProgress * 100f)}%";
                     }
@@ -1142,23 +1144,28 @@ namespace KenyaStreetSim
             dashHornStyleLabel = bHornSty.GetComponentInChildren<TextMeshProUGUI>();
             if (dashHornStyleLabel != null) { dashHornStyleLabel.fontSize = 11.5f; dashHornStyleLabel.textWrappingMode = TextWrappingModes.NoWrap; }
 
-            // Row 2: Cabin Music Genre (BONGO / REGGAE / KENYAN / ALL MIX / OFF [F7]) + Play/Pause + Next + Track Readout!
-            var bMusicGen = CreateButton("DashMusicGenreBtn", dashDeck, "MUSIC: OFF [F7]", new Vector2(-202f, -18f), new Vector2(188f, 32f), Palette.Hex("#243140"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.CycleGenre());
+            // Row 2: Real Songs Cabin Stereo (Genre [F7] + PREV + PLAY/PAUSE + NEXT + Live Song Counter & Title!)
+            var bMusicGen = CreateButton("DashMusicGenreBtn", dashDeck, "MUSIC: OFF [F7]", new Vector2(-226f, -18f), new Vector2(146f, 32f), Palette.Hex("#243140"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.CycleGenre());
             dashMusicGenreBg = bMusicGen.GetComponent<Image>();
             dashMusicGenreLabel = bMusicGen.GetComponentInChildren<TextMeshProUGUI>();
-            if (dashMusicGenreLabel != null) { dashMusicGenreLabel.fontSize = 12f; dashMusicGenreLabel.textWrappingMode = TextWrappingModes.NoWrap; }
+            if (dashMusicGenreLabel != null) { dashMusicGenreLabel.fontSize = 11f; dashMusicGenreLabel.textWrappingMode = TextWrappingModes.NoWrap; }
 
-            var bMusicPlay = CreateButton("DashMusicPlayBtn", dashDeck, "PLAY", new Vector2(-64f, -18f), new Vector2(72f, 32f), Palette.Hex("#1A5440"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.TogglePlayPause());
+            var bMusicPrev = CreateButton("DashMusicPrevBtn", dashDeck, "◄ PREV", new Vector2(-118f, -18f), new Vector2(62f, 32f), Palette.Hex("#20384E"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.PrevTrack());
+            var prevTmp = bMusicPrev.GetComponentInChildren<TextMeshProUGUI>();
+            if (prevTmp != null) { prevTmp.fontSize = 10.5f; prevTmp.textWrappingMode = TextWrappingModes.NoWrap; }
+
+            var bMusicPlay = CreateButton("DashMusicPlayBtn", dashDeck, "PLAY", new Vector2(-54f, -18f), new Vector2(58f, 32f), Palette.Hex("#1A5440"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.TogglePlayPause());
             dashMusicPlayLabel = bMusicPlay.GetComponentInChildren<TextMeshProUGUI>();
-            if (dashMusicPlayLabel != null) dashMusicPlayLabel.fontSize = 12f;
+            if (dashMusicPlayLabel != null) { dashMusicPlayLabel.fontSize = 11f; dashMusicPlayLabel.textWrappingMode = TextWrappingModes.NoWrap; }
 
-            var bMusicNext = CreateButton("DashMusicNextBtn", dashDeck, "NEXT ►", new Vector2(16f, -18f), new Vector2(74f, 32f), Palette.Hex("#20384E"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.NextTrack());
-            bMusicNext.GetComponentInChildren<TextMeshProUGUI>().fontSize = 12f;
+            var bMusicNext = CreateButton("DashMusicNextBtn", dashDeck, "NEXT ►", new Vector2(12f, -18f), new Vector2(64f, 32f), Palette.Hex("#20384E"), Palette.UiTextPrimary, () => KenyaBusMusicPlayer.Instance?.NextTrack());
+            var nextTmp = bMusicNext.GetComponentInChildren<TextMeshProUGUI>();
+            if (nextTmp != null) { nextTmp.fontSize = 10.5f; nextTmp.textWrappingMode = TextWrappingModes.NoWrap; }
 
-            dashMusicTrackText = CreateText("DashMusicTrackTxt", dashDeck, "CABIN STEREO OFF", 11.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            dashMusicTrackText = CreateText("DashMusicTrackTxt", dashDeck, "STEREO OFF", 11.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
             dashMusicTrackText.textWrappingMode = TextWrappingModes.NoWrap;
             dashMusicTrackText.overflowMode = TextOverflowModes.Truncate;
-            SetBox(dashMusicTrackText.rectTransform, 178f, -18f, 232f, 28f, new Vector2(0.5f, 0.5f));
+            SetBox(dashMusicTrackText.rectTransform, 176f, -18f, 248f, 28f, new Vector2(0.5f, 0.5f));
 
             // ON-SCREEN MANUAL 8-SPEED SCANIA SHIFTER BAR (Cleanly above CoachDashAudioDeck when MANUAL mode is active!)
             var manStrip = CreateBorderedCornerPanel("Manual8SpeedShifterBar", gr, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-128f, 114f), new Vector2(590f, 56f), Palette.WithAlpha(panelFill, 0.94f), Palette.UiAccentAmber, 2f);

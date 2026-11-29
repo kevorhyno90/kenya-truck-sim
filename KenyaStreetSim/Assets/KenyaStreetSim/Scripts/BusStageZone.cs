@@ -24,6 +24,10 @@ namespace KenyaStreetSim
         [Header("Visuals & Station Crew")]
         public Transform beaconVisual;
         public Renderer floorPadRenderer;
+        [Tooltip("BUSSID-style Assigned Bay Corner Brackets & Guide Posts that glow AMBER when approaching and EMERALD GREEN when parked straight inside your slot!")]
+        public Renderer[] bayGuideRenderers;
+        public Vector3 assignedBayLocalCenter = new Vector3(4.5f, 0f, 0f);
+        public bool IsAlignedInAssignedBay { get; private set; }
         public ParticleSystem confettiParticles;
         public KenyaPedestrianAI[] waitingCommuters;
         [Tooltip("Exact off-road Bus Station Departure Bay spawn point & forward direction so coaches start INSIDE the station!")]
@@ -220,7 +224,15 @@ namespace KenyaStreetSim
             if (vehicle == null) return;
 
             Vector3 localDelta = transform.InverseTransformPoint(vehicle.transform.position);
-            PlayerInside = Mathf.Abs(localDelta.x) <= 9.5f && Mathf.Abs(localDelta.z) <= 16.5f;
+            Vector3 bayDelta = localDelta - assignedBayLocalCenter;
+            // Broad station apron detection (for hints) + exact BUSSID Assigned Bay 1 alignment check!
+            bool inStationApron = Mathf.Abs(bayDelta.x) <= 9.5f && Mathf.Abs(bayDelta.z) <= 16.5f;
+            float angleErr = Mathf.Min(
+                Vector3.Angle(transform.forward, vehicle.transform.forward),
+                Vector3.Angle(-transform.forward, vehicle.transform.forward));
+            IsAlignedInAssignedBay = Mathf.Abs(bayDelta.x) <= 2.65f && Mathf.Abs(bayDelta.z) <= 5.4f && angleErr <= 28f;
+            PlayerInside = inStationApron;
+            UpdateBayGuideColors();
 
             // Even at a non-current station: if player stops beside it & opens Door [O], let waiting commuters visibly walk in & loader load bags!
             if (!IsCurrentActive)
@@ -247,6 +259,18 @@ namespace KenyaStreetSim
                 if (!ReadyForDoorClose)
                 {
                     BoardingProgress = Mathf.MoveTowards(BoardingProgress, 0f, Time.deltaTime * 0.6f);
+                }
+                return;
+            }
+
+            // BUSSID Assigned Bay Enforcement: if inside the busy terminal yard but NOT yet parked in your specific assigned Bay 1 slot, guide driver straight into the glowing bay!
+            if (!IsAlignedInAssignedBay && !boardingStarted && !ReadyForDoorClose)
+            {
+                WaitingForDoorOpen = false;
+                if (doorPromptCooldown <= 0f)
+                {
+                    doorPromptCooldown = 3.2f;
+                    StreetGameLoop.Instance.hud?.ShowToast($"AT {stageName.ToUpperInvariant()} — PULL STRAIGHT INTO YOUR ASSIGNED BAY 1 PARKING SLOT!");
                 }
                 return;
             }
@@ -562,8 +586,45 @@ namespace KenyaStreetSim
             });
         }
 
+        private void UpdateBayGuideColors()
+        {
+            if (bayGuideRenderers == null || bayGuideRenderers.Length == 0 || padMpb == null) return;
+            bool showActive = IsCurrentActive && !IsCompleted;
+            Color col;
+            Color emit;
+            if (!showActive)
+            {
+                col = new Color(0.75f, 0.76f, 0.78f, 1f);
+                emit = Color.black;
+            }
+            else if (IsAlignedInAssignedBay)
+            {
+                // BUSSID Perfect Alignment Green Glow!
+                col = new Color(0.14f, 0.96f, 0.44f, 1f);
+                emit = col * 2.4f;
+            }
+            else
+            {
+                // BUSSID Approach Target Amber Pulse!
+                float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 4.5f);
+                col = new Color(1.00f, 0.72f, 0.12f, 1f);
+                emit = col * (1.8f * pulse);
+            }
+
+            for (int i = 0; i < bayGuideRenderers.Length; i++)
+            {
+                var r = bayGuideRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(padMpb);
+                padMpb.SetColor(BaseColorId, col);
+                padMpb.SetColor(EmissionColorId, emit);
+                r.SetPropertyBlock(padMpb);
+            }
+        }
+
         private void UpdateVisualTint()
         {
+            UpdateBayGuideColors();
             if (floorPadRenderer == null || padMpb == null) return;
             // Realistic dark concrete / weathered tarmac bay surface (ZERO cartoonish bright yellow slab!)
             Color padColor = IsCompleted

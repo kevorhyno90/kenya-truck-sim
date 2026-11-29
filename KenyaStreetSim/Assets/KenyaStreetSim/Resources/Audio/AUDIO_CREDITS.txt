@@ -10,13 +10,23 @@ Pneumatic Coach Air Horns (tools/master_real_volvo_horns.py):
 - Volvo_Horn_Alpine3Tone.wav   : Swiss PostAuto 3-Tone Coach Air Horn (Wikimedia Commons, CC BY)
 - Volvo_Horn_BasuriReal.wav    : Real Studio 3-Tone Pneumatic Coach Fanfare (Wikimedia Commons, CC BY-SA)
 
-=== PARARIRA / BASURI HORNS & IN-BUS CABIN MUSIC (100% FREE / CC-BY 4.0) ===
-- Volvo_Horn_StockAir.wav: Real bus air horn (community free soundboard recording)
-- Volvo_Horn_ParariraSweet.wav: Basuri V3 sweet melodic Pararira bus horn (community free soundboard)
-- Volvo_Horn_Pararira17.wav: Basuri Seventeen sweet melodic bus horn (community free soundboard)
-- Volvo_Horn_ParariraStecu.wav: Basuri Stecu melodic bus horn (community free soundboard)
-- Music_Bongo_BassaGroove.ogg: "Bassa Island Game Loop" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
-- Music_Kenya_ZanzibarCoast.ogg: "Zanzibar" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
-- Music_Kenya_CoastalVibe.ogg: "At The Shore" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
-- Music_Reggae_BeachRoots.ogg: "Beach Party" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
-- Music_Reggae_LoversGroove.ogg: "B-Roll" by Kevin MacLeod (incompetech.com), Licensed under Creative Commons: By Attribution 4.0 License (CC BY 4.0)
+=== PARARIRA / BASURI HORNS & REAL FULL-LENGTH IN-BUS SONGS (100% FREE CREATIVE COMMONS) ===
+- Volvo_Horn_StockAir.wav      : Real bus air horn (community free soundboard recording)
+- Volvo_Horn_ParariraSweet.wav : Basuri V3 sweet melodic Pararira bus horn (community free soundboard)
+- Volvo_Horn_Pararira17.wav    : Basuri Seventeen sweet melodic bus horn (community free soundboard)
+- Volvo_Horn_ParariraStecu.wav : Basuri Stecu melodic bus horn (community free soundboard)
+
+Full-Length Real Songs in Resources/Audio/Music/ (Creative Commons Netlabels & Free Music Archive):
+- Song_Kenya_JamboBwana.mp3       : "Jambo Bwana" by Sneaky Club (Free Music Archive, Creative Commons)
+- Song_Kenya_AfricanBus14.ogg     : "African Bus No. 14 (Dub Travellers Style)" by Cyberdread (Archive.org Netlabel Mwcd003, Creative Commons)
+- Song_Kenya_HiFiAfricanDrums.ogg : "Hi-Fi African Drums (Trumpet Version)" by Cyberdread (Archive.org Netlabel Mwcd003, Creative Commons)
+- Song_Bongo_HotAmapiano.mp3      : "Hot Amapiano Beats" by Alex Morgan (Free Music Archive, Creative Commons)
+- Song_Bongo_Afrobeat.mp3         : "Afrobeat" by Alex Morgan (Free Music Archive, Creative Commons)
+- Song_Bongo_SayMyName.mp3        : "Say My Name" by Creepzz (Free Music Archive, Creative Commons)
+- Song_Bongo_SynchroSystemClub.ogg: "Synchro System Club" by Cyberdread (Archive.org Netlabel Mwcd003, Creative Commons)
+- Song_Reggae_TwoEyes.ogg         : "Two Eyes" by JAH Roots (Archive.org, CC BY-NC-ND 2.5)
+- Song_Reggae_Redemption.ogg      : "Redemption" by Sure Dread (Archive.org, CC BY-NC-ND 2.5)
+- Song_Reggae_JahLove.ogg         : "Jah Love" by Sure Dread (Archive.org, CC BY-NC-ND 2.5)
+- Song_Reggae_CoolBreeze.ogg      : "Cool Breeze" by Sure Dread (Archive.org, CC BY-NC-ND 2.5)
+- Song_Reggae_FartherEast.ogg     : "Farther East" by Ras Amerlock feat. Baba Jan I (Archive.org Netlabel JTREP04, Creative Commons)
+- Song_Reggae_Prayer4Dreadlion.ogg: "Prayer 4 Dreadlion" by Ras Amerlock (Archive.org Netlabel JTREP04, Creative Commons)

@@ -1366,9 +1366,12 @@ namespace KenyaStreetSim.Editor
                     // Bold Bus Station Title Sign on front canopy fascia (+4.98 local X facing out toward the passing highway!)
                     CreateWorldSignText("BusStationTitle", stageGo.transform, $"{hub.name.ToUpperInvariant()} MAIN BUS STATION\nBAY 1 • BAY 2 • BAY 3  •  LONG-DISTANCE COACHES", new Vector3(4.98f, 6.72f, 0f), new Vector2(28.0f, 0.90f), 4.2f, Color.white, Quaternion.Euler(0f, -90f, 0f));
 
-                    // Bus Bay 1 Boarding Pad & Departure Anchor cleanly FLUSH on the station concrete forecourt!
+                    // Bus Bay 1 Boarding Pad & BUSSID-Style Assigned Parking Slot (Corner L-Brackets + 4 Glowing Alignment Guides!)
                     var padGo = CreateBox("StageFloorPad", stageGo.transform, new Vector3(4.5f, 0.16f, 0f), new Vector3(5.6f, 0.02f, 18.0f), matZone, false);
                     zone.floorPadRenderer = padGo.GetComponent<Renderer>();
+                    zone.assignedBayLocalCenter = new Vector3(4.5f, 0f, 0f);
+                    zone.bayGuideRenderers = BuildBussidAssignedBayMarkings(stageGo.transform, new Vector3(4.5f, 0.17f, 0f), halfW: 2.15f, halfL: 8.10f, bayTitle: "BAY 1 • YOUR ASSIGNED SLOT");
+
                     var beaconGo = CreateBox("StageBeaconDiamond", stageGo.transform, new Vector3(4.5f, 8.2f, 0f), new Vector3(1.35f, 1.35f, 1.35f), matBeacon, false);
                     beaconGo.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
                     zone.beaconVisual = beaconGo.transform;
@@ -1377,6 +1380,12 @@ namespace KenyaStreetSim.Editor
                     depAnchor.localPosition = new Vector3(4.5f, 0.34f, 0f);
                     depAnchor.rotation = Quaternion.Euler(0f, stageYaw, 0f);
                     shelter = stageGo.transform;
+
+                    // BUSTLING KENYAN OTC / MACHAKOS MAJOR-CITY BUS STATION (Other Coaches in Bays 2-4, Matatus, Taxis, Boda/Tuk-Tuks, M-Pesa/Chai/Parcel Businesses & Crowds!)
+                    if (hub.tier == KenyaNetworkData.TownTier.MajorCity || hub.tier == KenyaNetworkData.TownTier.RegionalHub)
+                    {
+                        BuildMajorCityOtcBusStationActivity(stageGo.transform, hub, h, matStTarmac, matStWhite, matStGreen, matStSteel);
+                    }
 
                     // Waiting Kenyan passengers standing squarely on the raised tiled waiting concourse (-1.65 local X, facing +90° toward Bay 1)!
                     int commuterCount = (h == 0) ? 8 : 6;
@@ -1434,6 +1443,8 @@ namespace KenyaStreetSim.Editor
 
                     var padGo = CreateBox("StageFloorPad", stageGo.transform, new Vector3(0.4f, 0.03f, 0f), new Vector3(5.2f, 0.025f, 16.5f), matZone, false);
                     zone.floorPadRenderer = padGo.GetComponent<Renderer>();
+                    zone.assignedBayLocalCenter = new Vector3(0.4f, 0f, 0f);
+                    zone.bayGuideRenderers = BuildBussidAssignedBayMarkings(stageGo.transform, new Vector3(0.4f, 0.045f, 0f), halfW: 2.05f, halfL: 7.40f, bayTitle: "BAY 1 • PARK HERE");
 
                     var beaconGo = CreateBox("StageBeaconDiamond", stageGo.transform, new Vector3(0.4f, 6.2f, 0f), new Vector3(1.25f, 1.25f, 1.25f), matBeacon, false);
                     beaconGo.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
@@ -1555,6 +1566,261 @@ namespace KenyaStreetSim.Editor
             }
 
             return stages;
+        }
+
+        private static Renderer[] BuildBussidAssignedBayMarkings(Transform stageRoot, Vector3 centerLocal, float halfW, float halfL, string bayTitle)
+        {
+            var matBayGuide = GetMat("BussidBayGuideBase", new Color(1.00f, 0.76f, 0.14f), 0.55f, 0.10f, new Color(1.00f, 0.72f, 0.12f) * 1.4f);
+            var matBayPaint = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.18f);
+            var guides = new List<Renderer>(16);
+
+            var bayRoot = new GameObject("BUSSID_AssignedBay1_Slot").transform;
+            bayRoot.SetParent(stageRoot, false);
+            bayRoot.localPosition = centerLocal;
+
+            // Crisp side lines + front/rear stop bars
+            guides.Add(CreateBox("BayLineL", bayRoot, new Vector3(-halfW, 0.01f, 0f), new Vector3(0.18f, 0.02f, halfL * 2f), matBayGuide, false).GetComponent<Renderer>());
+            guides.Add(CreateBox("BayLineR", bayRoot, new Vector3( halfW, 0.01f, 0f), new Vector3(0.18f, 0.02f, halfL * 2f), matBayGuide, false).GetComponent<Renderer>());
+            guides.Add(CreateBox("BayStopF", bayRoot, new Vector3(0f, 0.01f,  halfL), new Vector3(halfW * 2f + 0.18f, 0.02f, 0.24f), matBayGuide, false).GetComponent<Renderer>());
+            guides.Add(CreateBox("BayStopB", bayRoot, new Vector3(0f, 0.01f, -halfL), new Vector3(halfW * 2f + 0.18f, 0.02f, 0.24f), matBayGuide, false).GetComponent<Renderer>());
+
+            // 4 sleek vertical BUSSID-style Corner Alignment Beacons (glow AMBER on approach -> EMERALD GREEN when aligned!)
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    var post = CreateBox($"BayCornerPost_{sx}_{sz}", bayRoot, new Vector3(sx * (halfW + 0.10f), 0.72f, sz * (halfL + 0.10f)), new Vector3(0.14f, 1.44f, 0.14f), matBayGuide, false);
+                    guides.Add(post.GetComponent<Renderer>());
+                    // Corner floor L-cap
+                    CreateBox($"BayCornerCap_{sx}_{sz}", bayRoot, new Vector3(sx * (halfW - 0.55f), 0.012f, sz * (halfL - 0.10f)), new Vector3(1.1f, 0.02f, 0.22f), matBayPaint, false);
+                }
+            }
+
+            // Crisp painted ground stencil inside Bay 1 ("BAY 1 • YOUR ASSIGNED SLOT")
+            var stencil = CreateWorldSignText("Bay1GroundStencil", bayRoot, bayTitle, new Vector3(0f, 0.03f, halfL - 2.4f), new Vector2(3.8f, 1.4f), 2.5f, Palette.UiAccentAmber, Quaternion.Euler(90f, 0f, 0f), noWrap: false);
+            stencil.fontStyle = FontStyles.Bold;
+
+            return guides.ToArray();
+        }
+
+        /// <summary>
+        /// Transforms Major Kenyan City & Regional Bus Stations (Nairobi OTC/Machakos, Mombasa Mwembe Tayari,
+        /// Kisumu Main Bus Park, Nakuru, Eldoret, Kisii, Migori, Narok, Kericho, Kitale) into lively bustling
+        /// multi-bus terminals with other parked coaches in Bays 2-4, Matatus, taxis, Boda-Bodas/Tuk-Tuks,
+        /// Kenyan station businesses (M-Pesa kiosk, OTC Chai & Samosa cafe, Parcel Desk), and animated crowds —
+        /// while keeping the player's Assigned Bay 1 & IN/OUT slip-lanes 100% open!
+        /// </summary>
+        private static void BuildMajorCityOtcBusStationActivity(
+            Transform stageRoot, KenyaNetworkData.TownHub hub, int hubIdx,
+            Material matTarmac, Material matWhite, Material matGreen, Material matSteel)
+        {
+            bool isMajorCity = hub.tier == KenyaNetworkData.TownTier.MajorCity || hubIdx == 9 || hubIdx == 13;
+            var otcRoot = new GameObject($"OTC_StationComplex_{hub.name}").transform;
+            otcRoot.SetParent(stageRoot, false);
+            otcRoot.localPosition = Vector3.zero;
+            otcRoot.localRotation = Quaternion.identity;
+
+            var matConcrete = GetMat("OtcStationApronConcrete", new Color(0.46f, 0.48f, 0.50f), 0.20f, 0f, null, texCabroAlb, texCabroNrm, new Vector2(8f, 14f), 1.0f);
+            var matSafeGrn  = GetMat("OtcMpesaGreen", new Color(0.14f, 0.62f, 0.24f), 0.45f, 0.05f);
+            var matWhiteW   = GetMat("OtcKioskWhite", new Color(0.92f, 0.93f, 0.94f), 0.35f, 0f);
+            var matCafeRed  = GetMat("OtcCafeRed",    new Color(0.76f, 0.18f, 0.14f), 0.42f, 0.06f);
+            var matWood     = GetMat("OtcKioskTimber", new Color(0.46f, 0.30f, 0.18f), 0.18f, 0f);
+            var matBlue     = GetMat("OtcParcelBlue",  new Color(0.14f, 0.32f, 0.62f), 0.48f, 0.10f);
+            var matUmbYel   = GetMat("OtcUmbrellaYel", new Color(0.90f, 0.66f, 0.12f), 0.25f, 0f);
+            var matBoxBrown = GetMat("KenyaParcelCardboard", Palette.Hex("#BA854B"), 0.16f);
+
+            // 1. Extended solid concrete terminus apron strictly on the OFF-ROAD side (x < 0 and beyond IN/OUT ramps at |z| > 18)
+            Vector3 yardWorld = stageRoot.TransformPoint(new Vector3(-12.5f, 0f, 0f));
+            if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(yardWorld.x, yardWorld.z)) >= 4.0f)
+            {
+                float yardLen = isMajorCity ? 78f : 60f;
+                CreateBox("OTC_ExtendedConcreteYard", otcRoot, new Vector3(-13.0f, -0.05f, 0f), new Vector3(26.0f, 0.40f, yardLen), matConcrete, withCollider: true);
+            }
+
+            // 2. MULTIPLE PARKED BUSES & VEHICLES IN OTHER BAYS (Bays 2, 3, 4 + Matatu/Taxi/Boda Feeder Stage — NEVER blocking Bay 1!)
+            var manPrefab  = AssetDatabase.LoadAssetAtPath<GameObject>(ManCoachAssetPath);
+            var savPrefab  = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedCoachAssetPath);
+            var marcPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedMarcopoloG8AssetPath);
+            var matatuP    = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedMatatuAssetPath);
+            var bodaP      = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_BodaBoda_Motorbike.glb");
+            var tukP       = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_TukTuk_Rickshaw.glb");
+            GameObject carP = (realTrafficDropPrefabs != null && realTrafficDropPrefabs.Count > 0) ? realTrafficDropPrefabs[hubIdx % realTrafficDropPrefabs.Count] : null;
+
+            // Other Long-Distance Coaches parked cleanly in Bays 2, 3 & 4 (wide 4m+ clearance from station portal columns & kiosks!)
+            (Vector3 lpos, float lyaw, GameObject pref, float len, string bayLbl)[] otherCoaches =
+            {
+                (new Vector3(-4.6f,  0.15f, -27.8f),  16f, manPrefab ?? savPrefab,  13.2f, "BAY 2 — EXPRESS"),
+                (new Vector3(-11.4f, 0.15f, -27.8f),  16f, savPrefab ?? manPrefab,  13.0f, "BAY 3 — COAST"),
+                (new Vector3(-4.6f,  0.15f,  27.8f), -16f, marcPrefab ?? manPrefab, 13.6f, "BAY 4 — WESTERN"),
+            };
+
+            int coachCap = isMajorCity ? 3 : 2;
+            for (int c = 0; c < coachCap && c < otherCoaches.Length; c++)
+            {
+                var oc = otherCoaches[c];
+                if (oc.pref == null) continue;
+                Vector3 wp = stageRoot.TransformPoint(oc.lpos);
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wp.x, wp.z)) < 5.5f) continue;
+
+                PlaceStaticStationVehicle(otcRoot, $"OTC_ParkedCoach_Bay{c + 2}", oc.pref, oc.lpos, oc.lyaw, oc.len);
+                // Painted bay divider stripes beside parked coach
+                CreateBox($"BayMark_{c + 2}_L", otcRoot, oc.lpos + new Vector3(-2.1f, 0.01f, 0f), new Vector3(0.14f, 0.02f, 13.5f), matWhite, false);
+                CreateWorldSignText($"BaySign_{c + 2}", otcRoot, oc.bayLbl, oc.lpos + new Vector3(0f, 4.35f, 0f), new Vector2(5.2f, 0.65f), 2.4f, Palette.UiAccentAmber, Quaternion.Euler(0f, -90f, 0f), noWrap: true);
+            }
+
+            // Feeder PSV Matatus, Town Taxis & Boda-Bodas / Tuk-Tuks parked cleanly along the outer feeder rank (3.5m clear aisle from kiosks!)
+            (Vector3 lpos, float lyaw, GameObject pref, float len, string tag)[] feederVehs =
+            {
+                (new Vector3(-19.5f, 0.15f, -15.5f),  82f, matatuP, 5.1f, "OTC_Matatu_1"),
+                (new Vector3(-19.5f, 0.15f,  -8.5f),  82f, matatuP, 5.1f, "OTC_Matatu_2"),
+                (new Vector3(-19.5f, 0.15f,  15.5f),  96f, carP ?? matatuP, 4.5f, "OTC_TownTaxi_1"),
+                (new Vector3(-19.5f, 0.15f,  22.0f),  96f, carP ?? matatuP, 4.5f, "OTC_TownTaxi_2"),
+                (new Vector3(-12.2f, 0.15f,  23.5f),  45f, (hubIdx == 23 || hubIdx == 38 || hubIdx == 39 || hubIdx == 40) ? (tukP ?? bodaP) : bodaP, 2.3f, "OTC_FeederBike_1"),
+                (new Vector3(-12.2f, 0.15f,  27.0f),  55f, bodaP, 2.1f, "OTC_FeederBike_2"),
+            };
+            int feederCap = isMajorCity ? feederVehs.Length : 3;
+            for (int f = 0; f < feederCap; f++)
+            {
+                var fv = feederVehs[f];
+                if (fv.pref == null) continue;
+                Vector3 wp = stageRoot.TransformPoint(fv.lpos);
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wp.x, wp.z)) < 3.6f) continue;
+                PlaceStaticStationVehicle(otcRoot, fv.tag, fv.pref, fv.lpos, fv.lyaw, fv.len);
+            }
+
+            // 3. KENYAN STATION BUSINESSES & KIOSKS (M-Pesa Agent, OTC Chai/Samosa Cafe, Kenya Parcels & Courier!)
+            BuildStationBusinessKiosk(otcRoot, stageRoot, "OTC_MpesaAgentKiosk", new Vector3(-12.4f, 0.16f, -14.8f), 90f,
+                "M-PESA AGENT\nAIRTIME • TICKETS", matWhiteW, matSafeGrn, matWood, matUmbYel, addUmbrella: false, addParcels: false, matBoxBrown);
+
+            BuildStationBusinessKiosk(otcRoot, stageRoot, "OTC_ChaiSamosaCafe", new Vector3(-12.4f, 0.16f, 14.8f), 90f,
+                "OTC CAFE • CHAI\nSAMOSA • SODA • MANDAZI", matWhiteW, matCafeRed, matWood, matUmbYel, addUmbrella: true, addParcels: false, matBoxBrown);
+
+            if (isMajorCity)
+            {
+                BuildStationBusinessKiosk(otcRoot, stageRoot, "OTC_ParcelCourierDesk", new Vector3(-15.2f, 0.16f, 3.5f), 90f,
+                    "PARCELS & COURIER\nNBI • MSA • KSM • ELD", matWhiteW, matBlue, matWood, matUmbYel, addUmbrella: false, addParcels: true, matBoxBrown);
+            }
+
+            // 4. BUSTLING STATION CROWDS (Shoppers at Kiosks, Waiting Travelers by Coaches/Matatus & Animated Walking Commuters!)
+            (Vector3 pos, float yaw, bool patrol, Vector3 patrolB)[] crowdSpots =
+            {
+                // Waiting shoppers & travelers outside M-Pesa & Chai Cafe
+                (new Vector3(-9.4f,  0.18f, -14.8f), -90f, false, Vector3.zero),
+                (new Vector3(-9.2f,  0.18f, -13.3f), -75f, false, Vector3.zero),
+                (new Vector3(-9.4f,  0.18f,  14.2f), -90f, false, Vector3.zero),
+                (new Vector3(-9.0f,  0.18f,  15.9f), -105f, false, Vector3.zero),
+                // Travelers beside Bay 2/3/4 parked coaches & Matatu feeder stage
+                (new Vector3(-6.2f,  0.18f, -19.5f), 170f, false, Vector3.zero),
+                (new Vector3(-12.6f, 0.18f, -19.8f), 140f, false, Vector3.zero),
+                (new Vector3(-6.4f,  0.18f,  19.5f),  15f, false, Vector3.zero),
+                (new Vector3(-13.6f, 0.18f,  -7.5f), -90f, false, Vector3.zero),
+                (new Vector3(-13.6f, 0.18f,  -9.8f), -80f, false, Vector3.zero),
+                (new Vector3(-13.4f, 0.18f,  17.5f), -90f, false, Vector3.zero),
+                // Animated patrolling commuters walking briskly through the busy OTC concourse!
+                (new Vector3(-3.6f,  0.44f, -11.5f),   0f, true, new Vector3(-3.6f, 0.44f, 11.5f)),
+                (new Vector3(-4.4f,  0.44f,  10.0f), 180f, true, new Vector3(-4.4f, 0.44f, -10.0f)),
+                (new Vector3(-10.5f, 0.18f, -12.0f),   0f, true, new Vector3(-10.5f, 0.18f, 12.0f)),
+                (new Vector3(-11.4f, 0.18f,  12.0f), 180f, true, new Vector3(-11.4f, 0.18f, -12.0f)),
+            };
+
+            int crowdCap = isMajorCity ? crowdSpots.Length : 8;
+            for (int p = 0; p < crowdCap; p++)
+            {
+                var cs = crowdSpots[p];
+                Vector3 wp = stageRoot.TransformPoint(cs.pos);
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wp.x, wp.z)) < 2.2f) continue;
+
+                var ped = CreateArticulatedPedestrianLocal(otcRoot, $"OTC_Crowd_{hubIdx}_{p}", cs.pos, cs.yaw, hubIdx * 29 + p * 7);
+                if (cs.patrol)
+                {
+                    ped.mode = KenyaPedestrianAI.BehaviorMode.SidewalkPatrol;
+                    ped.pointA = stageRoot.TransformPoint(cs.pos);
+                    ped.pointB = stageRoot.TransformPoint(cs.patrolB);
+                    ped.walkSpeed = 1.25f + (p % 3) * 0.18f;
+                }
+                else
+                {
+                    ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                    ped.stageIndex = -99; // Independent station crowd — stays lively around kiosks & other coaches!
+                }
+            }
+        }
+
+        private static void PlaceStaticStationVehicle(Transform parent, string name, GameObject prefab, Vector3 localPos, float localYaw, float targetLen)
+        {
+            var holder = new GameObject(name);
+            holder.transform.SetParent(parent, false);
+            holder.transform.localPosition = localPos;
+            // Measure strictly in world-axis-aligned pose first so BoxCollider & grounding offsets are 100% exact regardless of station/bay yaw!
+            holder.transform.rotation = Quaternion.identity;
+
+            var align = new GameObject("AlignPivot").transform;
+            align.SetParent(holder.transform, false);
+            align.localPosition = Vector3.zero;
+            align.localRotation = Quaternion.identity;
+
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            inst.transform.SetParent(align, false);
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                string rn = r.name.ToLowerInvariant();
+                if (rn.Contains("shadow") || rn == "plane" || r.name == "Object_22" || r.name == "Object_83")
+                    r.gameObject.SetActive(false);
+            }
+            foreach (var c in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+
+            Bounds rawB = MeasureRenderers(align);
+            if (rawB.size.x > rawB.size.z * 1.15f) align.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            Bounds rotB = MeasureRenderers(align);
+            float scl = targetLen / Mathf.Max(0.5f, rotB.size.z);
+            align.localScale = Vector3.one * scl;
+            Bounds finB = MeasureRenderers(align);
+            Vector3 relC = finB.center - holder.transform.position;
+            float relMinY = finB.min.y - holder.transform.position.y;
+            align.localPosition = new Vector3(-relC.x, -relMinY, -relC.z);
+
+            // Solid BoxCollider sized in unrotated local axes so player bus & Walk-Around Driver cannot pass through parked station buses/Matatus!
+            Bounds colB = MeasureRenderers(align);
+            var bc = holder.AddComponent<BoxCollider>();
+            bc.center = new Vector3(0f, Mathf.Clamp(colB.size.y * 0.5f, 0.7f, 2.0f), 0f);
+            bc.size = new Vector3(Mathf.Clamp(colB.size.x, 1.2f, 2.75f), Mathf.Clamp(colB.size.y, 1.2f, 3.9f), Mathf.Clamp(colB.size.z, 1.9f, targetLen + 0.3f));
+
+            // Now apply the bay's exact local orientation cleanly!
+            holder.transform.localRotation = Quaternion.Euler(0f, localYaw, 0f);
+        }
+
+        private static void BuildStationBusinessKiosk(
+            Transform parent, Transform stageRoot, string name, Vector3 localPos, float localYaw,
+            string signText, Material matWall, Material matBrand, Material matWood, Material matUmbrella,
+            bool addUmbrella, bool addParcels, Material matBoxBrown)
+        {
+            Vector3 wp = stageRoot.TransformPoint(localPos);
+            if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wp.x, wp.z)) < 4.0f) return;
+
+            var k = new GameObject(name).transform;
+            k.SetParent(parent, false);
+            k.localPosition = localPos;
+            k.localRotation = Quaternion.Euler(0f, localYaw, 0f);
+
+            CreateBox("KioskBody", k, new Vector3(0f, 1.45f, 0f), new Vector3(4.6f, 2.9f, 3.0f), matWall, withCollider: true);
+            CreateBox("KioskFascia", k, new Vector3(0f, 2.75f, 0f), new Vector3(4.85f, 0.65f, 3.25f), matBrand, false);
+            CreateBox("KioskCounter", k, new Vector3(0f, 0.95f, 1.56f), new Vector3(3.8f, 0.14f, 0.52f), matWood, false);
+            var awning = CreateBox("KioskAwning", k, new Vector3(0f, 2.38f, 1.85f), new Vector3(4.7f, 0.12f, 1.25f), matBrand, false);
+            awning.transform.localRotation = Quaternion.Euler(16f, 0f, 0f);
+            CreateWorldSignText("KioskSign", k, signText, new Vector3(0f, 2.76f, 1.66f), new Vector2(4.5f, 0.60f), 2.15f, Color.white, Quaternion.Euler(0f, 180f, 0f), noWrap: false);
+
+            if (addUmbrella)
+            {
+                CreateCylinder("UmbPole", k, new Vector3(1.6f, 1.35f, 2.65f), new Vector3(0.08f, 1.35f, 0.08f), matWood);
+                CreateCylinder("UmbCanopy", k, new Vector3(1.6f, 2.55f, 2.65f), new Vector3(2.3f, 0.12f, 2.3f), matUmbrella);
+                CreateBox("CafeBench", k, new Vector3(1.6f, 0.42f, 2.65f), new Vector3(1.65f, 0.42f, 0.68f), matWood, true);
+            }
+            if (addParcels)
+            {
+                CreateBox("ParcelStack1", k, new Vector3(-1.35f, 0.25f, 1.95f), new Vector3(0.68f, 0.50f, 0.58f), matBoxBrown, false);
+                CreateBox("ParcelStack2", k, new Vector3(-0.62f, 0.22f, 2.02f), new Vector3(0.56f, 0.44f, 0.52f), matBoxBrown, false);
+                CreateBox("ParcelStack3", k, new Vector3(-1.10f, 0.72f, 1.98f), new Vector3(0.52f, 0.42f, 0.46f), matBoxBrown, false);
+            }
         }
 
         private static void BuildKenyaNationalLandmarksAndGantries(Transform parent)
