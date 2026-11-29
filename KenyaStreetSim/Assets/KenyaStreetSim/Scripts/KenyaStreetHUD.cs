@@ -67,6 +67,7 @@ namespace KenyaStreetSim
         private Image luggageBtnBg;
         private TextMeshProUGUI lightBtnLabel;
         private TextMeshProUGUI transBtnLabel;
+        private TextMeshProUGUI gfxBtnLabel;
         private GameObject manualGearStripPanel;
         private Image[] manualGearBtnBgs;
         private readonly int[] manualGearValues = { -1, 0, 1, 2, 3, 4, 5, 6, 7, 8 };
@@ -291,6 +292,10 @@ namespace KenyaStreetSim
                 if (dashHornStyleLabel != null && KenyaStreetAudio.Instance != null)
                 {
                     dashHornStyleLabel.text = $"STYLE: {KenyaStreetAudio.Instance.ActiveHornShortLabel} [F6]";
+                }
+                if (gfxBtnLabel != null && KenyaUltraGraphicsController.Instance != null)
+                {
+                    gfxBtnLabel.text = $"{KenyaUltraGraphicsController.Instance.CurrentTierLabel} [F10]";
                 }
                 var music = KenyaBusMusicPlayer.Instance;
                 if (music != null)
@@ -1107,18 +1112,18 @@ namespace KenyaStreetSim
                 else if (li == 3) lightBtnLabel = ltmp;
             }
 
-            // RIGHT-SIDE VERTICAL BUSSID CONTROL RAIL (Auto/Manual Gearbox Toggle, Real Air Horn, Camera, Walk-Out, Map [TAB], Garage, Rain, Time!)
+            // RIGHT-SIDE VERTICAL BUSSID CONTROL RAIL (Auto/Manual Gearbox, 4K Ultra Quality, Camera, Walk-Out, Map [TAB], Garage, Rain, Time!)
             var rightRail = CreateBorderedCornerPanel("BussidRightControlRail", gr, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-26f, 126f), new Vector2(154f, 434f), Palette.WithAlpha(panelFill, 0.92f), Palette.UiPanelBorder, 1.5f);
             (string lbl, Color col, UnityEngine.Events.UnityAction act)[] rightActions =
             {
-                ("GEAR: AUTO",  Palette.Hex("#88281C"), () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleTransmissionMode()),
-                ("STOCK HORN",  Palette.Hex("#284C72"), () => KenyaStreetAudio.Instance?.PlayStockHorn(true)),
-                ("CAMERA [C]",  Palette.Hex("#1E3A5F"), () => StreetGameLoop.Instance?.streetCamera?.CycleMode()),
-                ("WALK [P]",    Palette.Hex("#0F5A3E"), () => KenyaDriverWalkAround.Instance?.ToggleWalkAround()),
-                ("MAP [TAB]",   Palette.Hex("#0E4E64"), () => StreetGameLoop.Instance?.routeMap?.ToggleFullMap()),
-                ("GARAGE [F4]", Palette.Hex("#0E5A8A"), () => KenyaBussidGarageUI.Instance?.OpenGarage(false)),
-                ("RAIN [F8]",   Palette.Hex("#233447"), () => { if (KenyaWeatherSystem.Instance != null) KenyaWeatherSystem.Instance.SetRaining(!KenyaWeatherSystem.Instance.IsRaining); }),
-                ("TIME [T]",    Palette.Hex("#233447"), () => KenyaTimeOfDay.Instance?.CyclePreset()),
+                ("GEAR: AUTO",     Palette.Hex("#88281C"), () => StreetGameLoop.Instance?.ActiveVehicle?.ToggleTransmissionMode()),
+                ("ULTRA 4K [F10]", Palette.Hex("#0E5A4C"), () => KenyaUltraGraphicsController.Instance?.CycleQualityTier()),
+                ("CAMERA [C]",     Palette.Hex("#1E3A5F"), () => StreetGameLoop.Instance?.streetCamera?.CycleMode()),
+                ("WALK [P]",       Palette.Hex("#0F5A3E"), () => KenyaDriverWalkAround.Instance?.ToggleWalkAround()),
+                ("MAP [TAB]",      Palette.Hex("#0E4E64"), () => StreetGameLoop.Instance?.routeMap?.ToggleFullMap()),
+                ("GARAGE [F4]",    Palette.Hex("#0E5A8A"), () => KenyaBussidGarageUI.Instance?.OpenGarage(false)),
+                ("RAIN [F8]",      Palette.Hex("#233447"), () => { if (KenyaWeatherSystem.Instance != null) KenyaWeatherSystem.Instance.SetRaining(!KenyaWeatherSystem.Instance.IsRaining); }),
+                ("TIME [T]",       Palette.Hex("#233447"), () => KenyaTimeOfDay.Instance?.CyclePreset()),
             };
             for (int ri = 0; ri < rightActions.Length; ri++)
             {
@@ -1126,8 +1131,9 @@ namespace KenyaStreetSim
                 float cy = 186f - ri * 53f;
                 var rb = CreateButton($"RightRailBtn_{ri}", rightRail, ra.lbl, new Vector2(0f, cy), new Vector2(138f, 45f), ra.col, Palette.UiTextPrimary, ra.act);
                 var rtmp = rb.GetComponentInChildren<TextMeshProUGUI>();
-                if (rtmp != null) { rtmp.fontSize = 13.5f; rtmp.textWrappingMode = TextWrappingModes.NoWrap; }
+                if (rtmp != null) { rtmp.fontSize = 12.8f; rtmp.textWrappingMode = TextWrappingModes.NoWrap; }
                 if (ri == 0) transBtnLabel = rtmp;
+                else if (ri == 1) gfxBtnLabel = rtmp;
             }
 
             // DASHBOARD HORN & CABIN MUSIC DECK (Stock Horn, Sweet Pararira Horn, Horn Style, Bongo/Reggae/Kenyan Music Player!)

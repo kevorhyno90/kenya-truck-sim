@@ -92,6 +92,9 @@ namespace KenyaStreetSim.Editor
         private static Texture2D texLeafCluster;
         private static Texture2D texTireAlb, texTireNrm;
         private static Texture2D texGlassAlb, texGlassNrm;
+        private static Texture2D texOfficeFacadeAlb, texOfficeFacadeNrm;
+        private static Texture2D texStationConcAlb, texStationConcNrm;
+        private static Texture2D texBusContactShadow;
         private static Texture2D texKenyaBiomeMap, texTerrainMicroAlb, texTerrainMicroNrm;
         private static Texture2D texSkyDay, texSkySunset, texSkyNight;
 
@@ -117,7 +120,7 @@ namespace KenyaStreetSim.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             scene.name = "KenyaTownStreets";
 
-            var sunLight = ConfigureLightingAndPostProcessing(out var skyMat);
+            var sunLight = ConfigureLightingAndPostProcessing(out var skyMat, out var skyProbe);
             var camObj = CreateMainCamera();
 
             var worldRoot = new GameObject("FullKenyaMapWorld");
@@ -413,6 +416,9 @@ namespace KenyaStreetSim.Editor
             sysRoot.AddComponent<KenyaRouteRoadClosures>();
             sysRoot.AddComponent<KenyaBusMusicPlayer>();
             sysRoot.AddComponent<KenyaDynamicAccidentManager>();
+            var ultraGfx = sysRoot.AddComponent<KenyaUltraGraphicsController>();
+            ultraGfx.skyReflectionProbe = skyProbe;
+            ultraGfx.contactShadowTexture = texBusContactShadow;
             var loop = sysRoot.AddComponent<StreetGameLoop>();
             loop.fleet = fleetList.ToArray();
             loop.stages = stages;
@@ -555,8 +561,9 @@ namespace KenyaStreetSim.Editor
         {
             string tf = KenyaPbrTextureGenerator.TexFolder;
             string cc0 = $"{tf}/CC0_PBR";
+            string u4k = $"{tf}/Ultra4K";
 
-            // Prefer ETS2 weathered Kenyan tarmac (dual tire tracks + red murram edges), falling back cleanly to Poly Haven / AmbientCG!
+            // Prefer high-res 2K/4K CC0 PBR & Ultra4K architectural maps for razor-sharp Kenyan daylight clarity!
             texTarmacAlb = LoadFirstTex($"{cc0}/ETS2_KenyaTarmac_Albedo.jpg", $"{cc0}/CC0_Asphalt_Albedo.jpg", $"{cc0}/ACG_KenyaHighwayTarmac_Albedo.jpg", $"{tf}/Tarmac_Albedo.png");
             texTarmacNrm = LoadFirstTex($"{cc0}/CC0_Asphalt_Normal.jpg", $"{cc0}/ACG_KenyaHighwayTarmac_Normal.jpg", $"{tf}/Tarmac_Normal.png");
             texMurramAlb = LoadFirstTex($"{cc0}/CC0_KenyaRedMurram_Albedo.jpg", $"{tf}/Murram_Albedo.png");
@@ -565,7 +572,7 @@ namespace KenyaStreetSim.Editor
             texSavannaNrm = LoadFirstTex($"{cc0}/CC0_SavannaTerrain_Normal.jpg", $"{cc0}/ACG_KenyaHighlandGrass_Normal.jpg", $"{tf}/Murram_Normal.png");
             texCabroAlb = LoadFirstTex($"{cc0}/CC0_Cabro_Albedo.jpg", $"{tf}/Cabro_Albedo.png");
             texCabroNrm = LoadFirstTex($"{cc0}/CC0_Cabro_Normal.jpg", $"{tf}/Cabro_Normal.png");
-            texPlasterAlb = LoadFirstTex($"{tf}/Plaster_Albedo.png", $"{cc0}/CC0_Plaster_Albedo.jpg");
+            texPlasterAlb = LoadFirstTex($"{cc0}/CC0_Plaster_Albedo.jpg", $"{tf}/Plaster_Albedo.png");
             texPlasterNrm = LoadFirstTex($"{cc0}/CC0_Plaster_Normal.jpg", $"{tf}/Plaster_Normal.png");
             texMabatiAlb = LoadFirstTex($"{cc0}/ACG_KenyaMabatiRoof_Albedo.jpg", $"{cc0}/CC0_Mabati_Albedo.jpg", $"{tf}/Mabati_Albedo.png");
             texMabatiNrm = LoadFirstTex($"{cc0}/ACG_KenyaMabatiRoof_Normal.jpg", $"{cc0}/CC0_Mabati_Normal.jpg", $"{tf}/Mabati_Normal.png");
@@ -574,11 +581,17 @@ namespace KenyaStreetSim.Editor
             texLeafCluster = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/LeafCluster_Albedo.png");
             texTireAlb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/TireTread_Albedo.png");
             texTireNrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/TireTread_Normal.png");
-            texGlassAlb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/WindowFacade_Albedo.png");
-            texGlassNrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/WindowFacade_Normal.png");
+            texGlassAlb = LoadFirstTex($"{u4k}/WindowFacade_4K_Albedo.png", $"{tf}/WindowFacade_Albedo.png");
+            texGlassNrm = LoadFirstTex($"{u4k}/WindowFacade_4K_Normal.png", $"{tf}/WindowFacade_Normal.png");
+            texOfficeFacadeAlb = LoadFirstTex($"{u4k}/KenyaOfficeFacade_4K_Albedo.png", $"{cc0}/CC0_Plaster_Albedo.jpg");
+            texOfficeFacadeNrm = LoadFirstTex($"{u4k}/KenyaOfficeFacade_4K_Normal.png", $"{cc0}/CC0_Plaster_Normal.jpg");
+            texStationConcAlb = LoadFirstTex($"{u4k}/StationConcrete_4K_Albedo.png", $"{cc0}/CC0_Cabro_Albedo.jpg");
+            texStationConcNrm = LoadFirstTex($"{u4k}/StationConcrete_4K_Normal.png", $"{cc0}/CC0_Cabro_Normal.jpg");
+            texBusContactShadow = AssetDatabase.LoadAssetAtPath<Texture2D>($"{u4k}/BusContactShadow.png");
             texKenyaBiomeMap = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/KenyaBiomeMap.png");
+            // Use neutral-centered TerrainMicroDetail_Albedo so _DETAIL_MULX2 adds crisp tactile grain without darkening green Kenyan highlands!
             texTerrainMicroAlb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/TerrainMicroDetail_Albedo.png");
-            texTerrainMicroNrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{tf}/TerrainMicroDetail_Normal.png");
+            texTerrainMicroNrm = LoadFirstTex($"{cc0}/CC0_SavannaTerrain_Normal.jpg", $"{tf}/TerrainMicroDetail_Normal.png");
 
             texSkyDay = AssetDatabase.LoadAssetAtPath<Texture2D>($"{cc0}/Sky_KenyaDay_2k.hdr");
             texSkySunset = AssetDatabase.LoadAssetAtPath<Texture2D>($"{cc0}/Sky_KenyaSunset_2k.hdr");
@@ -707,18 +720,18 @@ namespace KenyaStreetSim.Editor
             return mat;
         }
 
-        private static Light ConfigureLightingAndPostProcessing(out Material skyMat)
+        private static Light ConfigureLightingAndPostProcessing(out Material skyMat, out ReflectionProbe skyProbe)
         {
             var sunGo = new GameObject("Directional Light");
             var sun = sunGo.AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.color = Palette.SunKey;
-            sun.intensity = 1.82f;
+            sun.intensity = 1.88f;
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.82f;
-            sun.shadowBias = 0.035f;
-            sun.shadowNormalBias = 0.30f;
-            sunGo.transform.rotation = Quaternion.Euler(52f, -34f, 0f);
+            sun.shadowStrength = 0.86f;
+            sun.shadowBias = 0.032f;
+            sun.shadowNormalBias = 0.28f;
+            sunGo.transform.rotation = Quaternion.Euler(46f, -38f, 0f);
 
             skyMat = AssetDatabase.LoadAssetAtPath<Material>(SkyMatPath);
             var panoShader = Shader.Find("Skybox/Panoramic");
@@ -733,7 +746,7 @@ namespace KenyaStreetSim.Editor
                 skyMat.shader = panoShader;
                 skyMat.SetTexture("_MainTex", texSkyDay);
                 skyMat.SetColor("_Tint", Color.white);
-                skyMat.SetFloat("_Exposure", 0.90f);
+                skyMat.SetFloat("_Exposure", 0.94f);
                 skyMat.SetFloat("_Rotation", 28f);
                 skyMat.SetFloat("_Mapping", 1f);   // Latitude Longitude Layout
                 skyMat.SetFloat("_ImageType", 0f); // 360 Degrees
@@ -752,17 +765,20 @@ namespace KenyaStreetSim.Editor
             RenderSettings.skybox = skyMat;
             RenderSettings.sun = sun;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
-            RenderSettings.reflectionIntensity = 1.10f;
+            RenderSettings.reflectionIntensity = 0.82f;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = Palette.AmbientSky;
             RenderSettings.ambientEquatorColor = Palette.AmbientEquator;
             RenderSettings.ambientGroundColor = Palette.AmbientGround;
-            // Crisp clean Kenyan daylight clarity with only gentle distant horizon atmospheric depth!
+            // Ultra-clear equatorial Kenyan air with gentle atmospheric blue-haze depth over distant Rift hills!
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.78f, 0.87f, 0.96f, 1f);
-            RenderSettings.fogDensity = 0.00022f;
+            RenderSettings.fogColor = new Color(0.75f, 0.85f, 0.96f, 1f);
+            RenderSettings.fogDensity = 0.00018f;
             DynamicGI.UpdateEnvironment();
+
+            // Use Unity's calibrated HDR Skybox reflection pipeline directly (avoids unbaked realtime probe cyan blowouts on glTFast meshes!)
+            skyProbe = null;
 
             var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(VolumeProfilePath);
             if (profile == null)
@@ -770,34 +786,62 @@ namespace KenyaStreetSim.Editor
                 profile = ScriptableObject.CreateInstance<VolumeProfile>();
                 AssetDatabase.CreateAsset(profile, VolumeProfilePath);
             }
-            if (!profile.TryGet<Tonemapping>(out var tm)) tm = profile.Add<Tonemapping>();
+            // Strip any null/orphaned entries and persist every VolumeComponent as an attached sub-asset!
+            profile.components.RemoveAll(c => c == null);
+            T EnsureOverride<T>() where T : VolumeComponent
+            {
+                if (!profile.TryGet<T>(out var comp) || comp == null)
+                {
+                    comp = profile.Add<T>(true);
+                    comp.hideFlags = HideFlags.HideInHierarchy;
+                    AssetDatabase.AddObjectToAsset(comp, profile);
+                }
+                comp.active = true;
+                return comp;
+            }
+
+            var tm = EnsureOverride<Tonemapping>();
             tm.mode.overrideState = true;
             tm.mode.value = TonemappingMode.ACES;
 
-            if (!profile.TryGet<Bloom>(out var bl)) bl = profile.Add<Bloom>();
+            var bl = EnsureOverride<Bloom>();
             bl.threshold.overrideState = true;
-            bl.threshold.value = 1.25f;
+            bl.threshold.value = 1.12f;
             bl.intensity.overrideState = true;
-            bl.intensity.value = 0.14f;
+            bl.intensity.value = 0.24f;
             bl.scatter.overrideState = true;
-            bl.scatter.value = 0.44f;
+            bl.scatter.value = 0.56f;
 
-            // Zero dark muddy vignette for crisp bright edge-to-edge real-world daylight clarity
-            if (!profile.TryGet<Vignette>(out var vig)) vig = profile.Add<Vignette>();
+            var vig = EnsureOverride<Vignette>();
             vig.intensity.overrideState = true;
-            vig.intensity.value = 0.0f;
+            vig.intensity.value = 0.13f;
             vig.smoothness.overrideState = true;
-            vig.smoothness.value = 0.25f;
+            vig.smoothness.value = 0.38f;
 
-            // Natural Photographic Kenyan Daylight ACES Grade (real-world neutral colors, NOT cartoonish/oversaturated!)
-            if (!profile.TryGet<ColorAdjustments>(out var ca)) ca = profile.Add<ColorAdjustments>();
+            var ca = EnsureOverride<ColorAdjustments>();
             ca.saturation.overrideState = true;
-            ca.saturation.value = -6f;
+            ca.saturation.value = 6f;
             ca.contrast.overrideState = true;
-            ca.contrast.value = 10f;
+            ca.contrast.value = 13f;
             ca.postExposure.overrideState = true;
-            ca.postExposure.value = 0.14f;
+            ca.postExposure.value = 0.12f;
+
+            var wb = EnsureOverride<WhiteBalance>();
+            wb.temperature.overrideState = true;
+            wb.temperature.value = 5f;
+            wb.tint.overrideState = true;
+            wb.tint.value = 0f;
+
+            var st = EnsureOverride<SplitToning>();
+            st.shadows.overrideState = true;
+            st.shadows.value = new Color(0.76f, 0.84f, 0.96f, 1f);
+            st.highlights.overrideState = true;
+            st.highlights.value = new Color(1.00f, 0.96f, 0.88f, 1f);
+            st.balance.overrideState = true;
+            st.balance.value = 8f;
+
             EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
 
             var volGo = new GameObject("Global Volume");
             var vol = volGo.AddComponent<Volume>();
@@ -838,20 +882,23 @@ namespace KenyaStreetSim.Editor
             // National Republic of Kenya Ecological Biome Terrain:
             // UV0 samples KenyaBiomeMap.png (1:1 exact Kenyan forests, Kericho/Chebilat tea green, Rift savanna, Tsavo red earth, coastal sand)
             // + URP Lit _DETAIL_MULX2 adds crisp per-meter grass/soil micro-grain & normal relief across every square meter!
-            var matTerrain = GetMat("RiftMurramTerrain", Color.white, 0.06f, 0f, null, texKenyaBiomeMap ?? texSavannaAlb, null, Vector2.one, 1.0f);
+            var matTerrain = GetMat("RiftMurramTerrain", Color.white, 0.08f, 0f, null, texKenyaBiomeMap ?? texSavannaAlb, null, Vector2.one, 1.0f);
             if (texTerrainMicroAlb != null || texTerrainMicroNrm != null)
             {
                 matTerrain.EnableKeyword("_DETAIL_MULX2");
+                // Crisp neutral-albedo micro-grain + 2K savanna normal relief -> lush bright green highlands & tactile Rift hills!
+                Vector2 detailTile = new Vector2(520f, 360f);
                 if (texTerrainMicroAlb != null)
                 {
                     matTerrain.SetTexture("_DetailAlbedoMap", texTerrainMicroAlb);
-                    matTerrain.SetTextureScale("_DetailAlbedoMap", new Vector2(180f, 120f));
-                    matTerrain.SetFloat("_DetailAlbedoMapScale", 1.10f);
+                    matTerrain.SetTextureScale("_DetailAlbedoMap", detailTile);
+                    matTerrain.SetFloat("_DetailAlbedoMapScale", 0.85f);
                 }
                 if (texTerrainMicroNrm != null)
                 {
                     matTerrain.SetTexture("_DetailNormalMap", texTerrainMicroNrm);
-                    matTerrain.SetFloat("_DetailNormalMapScale", 1.85f);
+                    matTerrain.SetTextureScale("_DetailNormalMap", detailTile);
+                    matTerrain.SetFloat("_DetailNormalMapScale", 1.70f);
                 }
                 EditorUtility.SetDirty(matTerrain);
             }
@@ -1104,27 +1151,111 @@ namespace KenyaStreetSim.Editor
             var sky = new GameObject("NairobiSkyline_KICC").transform;
             sky.SetParent(parent, false);
 
-            var matKiccStone = GetMat("KiccTerracotta", Palette.Hex("#C98E62"), 0.22f, 0f, null, texPlasterAlb, texPlasterNrm, new Vector2(4f, 8f), 1.0f);
-            var matGlassTower = GetMat("NairobiSkyscraperGlass", Color.white, 0.92f, 0.35f, null, texGlassAlb, texGlassNrm, new Vector2(5f, 14f), 1.0f);
-            var matSteel = GetMat("SkyscraperTrim", Palette.TrimDark, 0.5f, 0.6f);
+            var matKiccStone = GetMat("KiccTerracotta", Palette.Hex("#BA855E"), 0.24f, 0.04f, null, texPlasterAlb, texPlasterNrm, new Vector2(4f, 8f), 1.35f);
+            var matKiccRib   = GetMat("KiccFlutedRib",  Palette.Hex("#A8734E"), 0.22f, 0.05f, null, texPlasterAlb, texPlasterNrm, new Vector2(1f, 6f), 1.20f);
+            var matKiccDark  = GetMat("KiccRecessGlass", Palette.Hex("#1A2D3D"), 0.94f, 0.38f, null, texGlassAlb, texGlassNrm, new Vector2(6f, 10f), 1.0f);
+            var matGlassTower = GetMat("NairobiSkyscraperGlass", Color.white, 0.94f, 0.36f, null, texGlassAlb, texGlassNrm, new Vector2(3f, 8f), 1.15f);
+            var matGlassTeal  = GetMat("NairobiSkyscraperTeal", new Color(0.78f, 0.92f, 1.0f), 0.95f, 0.42f, null, texGlassAlb, texGlassNrm, new Vector2(3f, 9f), 1.15f);
+            var matOffice4K   = GetMat("NairobiOfficeStone4K", Color.white, 0.28f, 0.05f, null, texOfficeFacadeAlb, texOfficeFacadeNrm, new Vector2(2f, 4f), 1.25f);
+            var matSteel      = GetMat("SkyscraperTrim", Palette.TrimDark, 0.62f, 0.72f);
+            var matBeaconRed  = GetMat("AviationBeaconRed", new Color(1.0f, 0.14f, 0.10f), 0.8f, 0.1f, new Color(1.0f, 0.14f, 0.10f) * 4.5f);
+            var matKeBlack    = GetMat("KenyaFlagBlk", new Color(0.06f, 0.06f, 0.07f), 0.2f);
+            var matKeRed      = GetMat("KenyaFlagRed", new Color(0.72f, 0.10f, 0.10f), 0.2f);
+            var matKeGreen    = GetMat("KenyaFlagGrn", new Color(0.08f, 0.48f, 0.20f), 0.2f);
 
-            // Iconic KICC Cylindrical Tower + Revolving Restaurant Crown + Helipad overlooking Nairobi CBD (grounded to 3D elevation!)
+            // ICONIC ARCHITECTURAL KICC TOWER NAIROBI (Fluted 20-Rib Terracotta Cylinder + Recessed 360° Window Bands +
+            // Flared Revolving Restaurant Crown + Helipad + Aviation Beacons + Conical Plenary Hall Amphitheatre!)
             var kicc = new GameObject("KICC_Tower_Nairobi").transform;
             kicc.SetParent(sky, false);
             float kiccY = KenyaNetworkData.GetElevationAt(-68f, 166f);
             kicc.position = new Vector3(-68f, kiccY, 166f);
-            CreateBox("KiccPodium", kicc, new Vector3(0f, 4.5f, 0f), new Vector3(24f, 9f, 24f), matKiccStone, false);
-            CreateCylinder("KiccMainShaft", kicc, new Vector3(0f, 32f, 0f), new Vector3(14f, 26f, 14f), matKiccStone);
-            CreateCylinder("KiccGlassBand", kicc, new Vector3(0f, 54f, 0f), new Vector3(16.5f, 2.2f, 16.5f), matGlassTower);
-            CreateCylinder("KiccHelipadCrown", kicc, new Vector3(0f, 58.5f, 0f), new Vector3(18.5f, 1.4f, 18.5f), matKiccStone);
-            CreateWorldSignText("KiccTitle", kicc, "KICC NAIROBI", new Vector3(8.5f, 58.6f, 0f), new Vector2(12f, 2.2f), 5.5f, Palette.UiAccentAmber, Quaternion.Euler(0f, -90f, 0f), noWrap: true);
 
-            // Britam / UAP-inspired sleek Nairobi skyline glass towers behind the 6-lane boulevard & urban blocks
+            // 1. Grand Travertine Podium with architectural colonnade
+            CreateBox("KiccPodiumBase", kicc, new Vector3(0f, 4.2f, 0f), new Vector3(26f, 8.4f, 26f), matOffice4K, false);
+            CreateBox("KiccPodiumCornice", kicc, new Vector3(0f, 8.6f, 0f), new Vector3(27.2f, 0.9f, 27.2f), matKiccStone, false);
+            for (int px = -10; px <= 10; px += 5)
+            {
+                CreateBox($"KiccColF_{px}", kicc, new Vector3(px, 4.2f, -13.15f), new Vector3(0.9f, 8.4f, 0.9f), matKiccRib, false);
+                CreateBox($"KiccColR_{px}", kicc, new Vector3(13.15f, 4.2f, px), new Vector3(0.9f, 8.4f, 0.9f), matKiccRib, false);
+            }
+
+            // 2. Cylindrical Recessed Glass Core + 20 Vertical Fluted Concrete Architectural Fins + Floor Ring Spandrels!
+            CreateCylinder("KiccGlassCore", kicc, new Vector3(0f, 33f, 0f), new Vector3(13.4f, 25f, 13.4f), matKiccDark);
+            const int ribCount = 20;
+            for (int r = 0; r < ribCount; r++)
+            {
+                float ang = (r / (float)ribCount) * Mathf.PI * 2f;
+                float rx = Mathf.Cos(ang) * 7.05f;
+                float rz = Mathf.Sin(ang) * 7.05f;
+                var rib = CreateBox($"KiccFlutedFin_{r}", kicc, new Vector3(rx, 33f, rz), new Vector3(0.72f, 49.5f, 1.35f), matKiccRib, false);
+                rib.transform.localRotation = Quaternion.Euler(0f, -ang * Mathf.Rad2Deg + 90f, 0f);
+            }
+            for (int fl = 0; fl < 12; fl++)
+            {
+                float fy = 11.5f + fl * 3.85f;
+                CreateCylinder($"KiccFloorRing_{fl}", kicc, new Vector3(0f, fy, 0f), new Vector3(14.5f, 0.36f, 14.5f), matKiccStone);
+            }
+
+            // 3. Flared Revolving Restaurant Glass Observatory + Cantilevered Helipad Crown + Perimeter Rail + Aviation Beacons!
+            CreateCylinder("KiccCrownFlareLower", kicc, new Vector3(0f, 55.2f, 0f), new Vector3(16.6f, 1.1f, 16.6f), matKiccStone);
+            CreateCylinder("KiccGlassObservatory", kicc, new Vector3(0f, 57.4f, 0f), new Vector3(16.2f, 1.6f, 16.2f), matGlassTeal);
+            CreateCylinder("KiccHelipadCrown", kicc, new Vector3(0f, 59.8f, 0f), new Vector3(19.2f, 1.15f, 19.2f), matKiccStone);
+            CreateCylinder("KiccHelipadDeck", kicc, new Vector3(0f, 61.1f, 0f), new Vector3(17.4f, 0.25f, 17.4f), matSteel);
+            CreateCylinder("KiccSpireMast", kicc, new Vector3(0f, 65.5f, 0f), new Vector3(0.42f, 4.5f, 0.42f), matSteel);
+            CreateBox("KiccAviationBeaconTop", kicc, new Vector3(0f, 70.2f, 0f), new Vector3(0.65f, 0.65f, 0.65f), matBeaconRed, false);
+            CreateWorldSignText("KiccTitle", kicc, "KICC NAIROBI", new Vector3(9.8f, 59.8f, 0f), new Vector2(13f, 2.2f), 5.8f, Palette.UiAccentAmber, Quaternion.Euler(0f, -90f, 0f), noWrap: true);
+
+            // 4. Iconic KICC Conical Plenary Hall Amphitheatre right beside the tower!
+            var amph = new GameObject("KICC_PlenaryAmphitheatre").transform;
+            amph.SetParent(kicc, false);
+            amph.localPosition = new Vector3(18.5f, 0f, -8.5f);
+            for (int tier = 0; tier < 6; tier++)
+            {
+                float d = Mathf.Lerp(17.5f, 9.2f, tier / 5f);
+                CreateCylinder($"AmphTier_{tier}", amph, new Vector3(0f, 1.4f + tier * 2.15f, 0f), new Vector3(d, 1.15f, d), (tier % 2 == 0) ? matKiccStone : matKiccRib);
+            }
+            CreateCylinder("AmphRoofCap", amph, new Vector3(0f, 14.4f, 0f), new Vector3(8.5f, 0.55f, 8.5f), matSteel);
+
+            // 5. Kenyan National Flagpole flying proudly outside KICC Plaza!
+            var flag = new GameObject("KICC_KenyaFlagpole").transform;
+            flag.SetParent(kicc, false);
+            flag.localPosition = new Vector3(15.5f, 0f, 11.5f);
+            CreateCylinder("FlagMast", flag, new Vector3(0f, 7.5f, 0f), new Vector3(0.18f, 7.5f, 0.18f), matSteel);
+            CreateBox("FlagStripeBlk", flag, new Vector3(1.8f, 14.2f, 0f), new Vector3(3.4f, 0.62f, 0.08f), matKeBlack, false);
+            CreateBox("FlagStripeRed", flag, new Vector3(1.8f, 13.5f, 0f), new Vector3(3.4f, 0.72f, 0.08f), matKeRed, false);
+            CreateBox("FlagStripeGrn", flag, new Vector3(1.8f, 12.8f, 0f), new Vector3(3.4f, 0.62f, 0.08f), matKeGreen, false);
+
+            // BRITAM TOWER (Sleek Stepped Twisted Blue-Glass Nairobi Landmark + Spire!)
             float bY = KenyaNetworkData.GetElevationAt(68f, 165f);
-            CreateBox("BritamStyleTower", sky, new Vector3(68f, bY + 34f, 165f), new Vector3(15f, 68f, 15f), matGlassTower, false);
-            CreateBox("BritamSpire", sky, new Vector3(68f, bY + 72f, 165f), new Vector3(5f, 14f, 5f), matSteel, false);
-            CreateBox("UapStyleTower", sky, new Vector3(-68f, KenyaNetworkData.GetElevationAt(-68f, 84f) + 28f, 84f), new Vector3(16f, 56f, 14f), matGlassTower, false);
-            CreateBox("ImStyleTower", sky, new Vector3(68f, KenyaNetworkData.GetElevationAt(68f, 12f) + 23f, 12f), new Vector3(14f, 46f, 14f), matGlassTower, false);
+            var britam = new GameObject("Britam_Tower_Nairobi").transform;
+            britam.SetParent(sky, false);
+            britam.position = new Vector3(68f, bY, 165f);
+            CreateBox("BritamPodium", britam, new Vector3(0f, 7f, 0f), new Vector3(20f, 14f, 20f), matOffice4K, false);
+            CreateBox("BritamLower",  britam, new Vector3(0f, 28f, 0f), new Vector3(16.5f, 30f, 16.5f), matGlassTeal, false);
+            var bMid = CreateBox("BritamMidTwist", britam, new Vector3(0f, 52f, 0f), new Vector3(14.0f, 22f, 14.0f), matGlassTeal, false);
+            bMid.transform.localRotation = Quaternion.Euler(0f, 14f, 0f);
+            var bTop = CreateBox("BritamCrown", britam, new Vector3(0f, 69f, 0f), new Vector3(10.5f, 14f, 10.5f), matGlassTower, false);
+            bTop.transform.localRotation = Quaternion.Euler(0f, 28f, 0f);
+            CreateBox("BritamSpire",  britam, new Vector3(0f, 83f, 0f), new Vector3(1.6f, 16f, 1.6f), matSteel, false);
+            CreateBox("BritamBeacon", britam, new Vector3(0f, 91.5f, 0f), new Vector3(0.65f, 0.65f, 0.65f), matBeaconRed, false);
+
+            // UAP OLD MUTUAL TOWER & I&M BANK TOWER (Multi-tier architectural 4K glass curtain wall + crown fins!)
+            float uapY = KenyaNetworkData.GetElevationAt(-68f, 84f);
+            var uap = new GameObject("UAP_Tower_Nairobi").transform;
+            uap.SetParent(sky, false);
+            uap.position = new Vector3(-68f, uapY, 84f);
+            CreateBox("UapBase",  uap, new Vector3(0f, 6f, 0f), new Vector3(20f, 12f, 17f), matOffice4K, false);
+            CreateBox("UapShaft", uap, new Vector3(0f, 32f, 0f), new Vector3(16.5f, 44f, 14.5f), matGlassTower, false);
+            CreateBox("UapCrown", uap, new Vector3(0f, 56f, 0f), new Vector3(17.2f, 3.5f, 15.2f), matSteel, false);
+            CreateBox("UapBeacon", uap, new Vector3(0f, 59f, 0f), new Vector3(0.6f, 0.6f, 0.6f), matBeaconRed, false);
+
+            float imY = KenyaNetworkData.GetElevationAt(68f, 12f);
+            var im = new GameObject("IM_Tower_Nairobi").transform;
+            im.SetParent(sky, false);
+            im.position = new Vector3(68f, imY, 12f);
+            CreateBox("ImBase",  im, new Vector3(0f, 5f, 0f), new Vector3(18f, 10f, 18f), matOffice4K, false);
+            CreateBox("ImShaft", im, new Vector3(0f, 27f, 0f), new Vector3(14.5f, 36f, 14.5f), matGlassTeal, false);
+            CreateBox("ImCrown", im, new Vector3(0f, 46.5f, 0f), new Vector3(15.2f, 2.8f, 15.2f), matSteel, false);
         }
 
         private static BusStageZone[] BuildAllSixteenKenyaTownsAndStages(Transform parent, List<Light> pointLights, List<Renderer> glowRenderers)
@@ -1344,6 +1475,24 @@ namespace KenyaStreetSim.Editor
                     depotInst.transform.SetParent(stageGo.transform, false);
                     depotInst.transform.localPosition = Vector3.zero;
                     depotInst.transform.localRotation = Quaternion.identity;
+
+                    // Upgrade flat light-grey GLB station concrete slab, boarding concourse & ticket office to crisp 2048x2048 Kenyan 4K PBR!
+                    if (texStationConcAlb != null)
+                    {
+                        var matStationSlab4K = GetMat("StationConcreteSlab4K", Color.white, 0.22f, 0.04f, null, texStationConcAlb, texStationConcNrm, new Vector2(5f, 9f), 1.35f);
+                        var matPlatformCabro = GetMat("StationPlatformCabro4K", new Color(0.84f, 0.82f, 0.78f), 0.24f, 0.04f, null, texCabroAlb, texCabroNrm, new Vector2(4f, 12f), 1.25f);
+                        var matOfficePlaster = GetMat("StationTicketPlaster4K", new Color(0.95f, 0.93f, 0.88f), 0.20f, 0.02f, null, texPlasterAlb, texPlasterNrm, new Vector2(4f, 2f), 1.15f);
+                        foreach (var r in depotInst.GetComponentsInChildren<Renderer>(true))
+                        {
+                            string rn = r.name.ToLowerInvariant();
+                            if (rn.Contains("apron") || rn.Contains("slab") || rn.Contains("floor") || rn.Contains("pad") || rn.Contains("ground") || rn.Contains("concrete"))
+                                r.sharedMaterial = matStationSlab4K;
+                            else if (rn.Contains("boardingplatform"))
+                                r.sharedMaterial = matPlatformCabro;
+                            else if (rn.Contains("ticketofficewall") || rn.Contains("ticketofficeback") || rn.Contains("ticketofficeside"))
+                                r.sharedMaterial = matOfficePlaster;
+                        }
+                    }
                     // Add collider on rear Ticket Office ONLY (-8.4 local X, away from highway; leave all 3 coach drive-through bays 100% open!)
                     var officeCol = new GameObject("TicketOfficeCollider");
                     officeCol.transform.SetParent(stageGo.transform, false);

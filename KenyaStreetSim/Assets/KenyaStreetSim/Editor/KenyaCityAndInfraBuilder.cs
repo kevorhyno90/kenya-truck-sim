@@ -34,12 +34,17 @@ namespace KenyaStreetSim.Editor
             var root = new GameObject("Kenya_Modern_Cities_Flyovers_Hotels_Schools").transform;
             root.SetParent(worldParent, false);
 
-            Material matConcrete   = MakeMat("Infra_Concrete",    urpLit, new Color(0.68f, 0.67f, 0.64f), 0.24f, 0.05f);
+            var texOfficeAlb = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Albedo.png");
+            var texOfficeNrm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Normal.png");
+            var texConcAlb   = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Albedo.png");
+            var texConcNrm   = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Normal.png");
+
+            Material matConcrete   = MakePbrMat("Infra_Concrete",    urpLit, new Color(0.84f, 0.83f, 0.80f), 0.24f, 0.05f, texConcAlb, texConcNrm, new Vector2(6f, 2f), 1.25f);
             Material matKcbGreen   = MakeMat("Bank_KCB_Green",    urpLit, new Color(0.10f, 0.54f, 0.22f), 0.45f, 0.12f);
             Material matEqMaroon   = MakeMat("Bank_Equity_Maroon",urpLit, new Color(0.56f, 0.14f, 0.10f), 0.45f, 0.12f);
             Material matCoopGreen  = MakeMat("Bank_Coop_DeepGrn", urpLit, new Color(0.06f, 0.36f, 0.20f), 0.45f, 0.12f);
             Material matNcbaBlue   = MakeMat("Bank_NCBA_Blue",    urpLit, new Color(0.10f, 0.26f, 0.56f), 0.45f, 0.15f);
-            Material matStoneWall  = MakeMat("City_OfficeCream",  urpLit, new Color(0.90f, 0.88f, 0.83f), 0.24f, 0.05f);
+            Material matStoneWall  = MakePbrMat("City_OfficeCream",  urpLit, Color.white, 0.30f, 0.06f, texOfficeAlb, texOfficeNrm, new Vector2(2.5f, 2.5f), 1.30f);
             Material matSignDark   = MakeMat("Infra_SignDark",    urpLit, new Color(0.10f, 0.14f, 0.20f), 0.38f, 0.20f);
             Material matWarnYellow = MakeMat("Infra_SchoolYel",   urpLit, new Color(0.98f, 0.78f, 0.06f), 0.42f, 0.08f);
             Material matRedStop    = MakeMat("Infra_StopRed",     urpLit, new Color(0.86f, 0.12f, 0.10f), 0.42f, 0.08f);
@@ -183,6 +188,12 @@ namespace KenyaStreetSim.Editor
                         matWarnYellow, matRedStop, matSteel, matSignDark, si);
                 }
             }
+
+            // =========================================================================
+            // 4. AUTHENTIC OFF-ROAD KENYAN NTSA TRAFFIC POLICE SPEED CHECKPOINTS (MAX 80 KM/H!)
+            //    Strictly off the tarmac shoulder (ZERO roadblocking!) with flashing Police cruiser + radar!
+            // =========================================================================
+            BuildAllKenyanNtsaSpeedCheckpoints(root, policeOfficer, matSignDark, matSteel, matWarnYellow, matRedStop);
         }
 
         /// <summary>
@@ -409,12 +420,14 @@ namespace KenyaStreetSim.Editor
             CreatePrimitiveBox("ClosedSignBoard", barrierCol.transform, new Vector3(0f, 2.85f, 0f), new Vector3(6.2f, 0.78f, 0.14f), matRedStop, false);
             CreateSignTMP("ClosedTxt", barrierCol.transform, "ROAD CLOSED  •  CITY DISTRICT", new Vector3(0f, 2.85f, -0.09f), new Vector2(6.0f, 0.72f), 2.8f, Color.white, Quaternion.identity);
 
-            // Modern Kenyan Bank Building on Left Side (Z = 28m)!
+            // Modern Kenyan Bank Building on Left Side (Z = 28m) with 4K Precast Window Facade + Roof Parapet + Kentank!
             var bank = new GameObject($"Bank_{bankLabel}").transform;
             bank.SetParent(ave, false);
             bank.localPosition = new Vector3(-16.5f, 0f, 28f);
             bank.localRotation = Quaternion.Euler(0f, 90f, 0f);
             CreatePrimitiveBox("BankTowerCore",  bank, new Vector3(0f, 7.5f, 0f),  new Vector3(18f, 15f, 13f), matStoneWall, true);
+            CreatePrimitiveBox("BankRoofParapet",bank, new Vector3(0f, 15.25f, 0f), new Vector3(18.5f, 0.65f, 13.5f), matSignDark, false);
+            CreatePrimitiveCyl("BankKentankRoof",bank, new Vector3(-5.2f, 16.4f, -3.5f), new Vector3(2.4f, 1.3f, 2.4f), matSignDark);
             CreatePrimitiveBox("BankGlassFront", bank, new Vector3(0f, 7.2f, 6.56f), new Vector3(15.6f, 11.5f, 0.14f), matGlassTower, false);
             CreatePrimitiveBox("BankBrandFascia",bank, new Vector3(0f, 14.2f, 6.62f), new Vector3(18.2f, 1.8f, 0.24f), matBankBrand, false);
             CreatePrimitiveBox("BankAtmCanopy",  bank, new Vector3(0f, 3.6f, 7.6f), new Vector3(14.0f, 0.38f, 2.4f), matBankBrand, false);
@@ -426,14 +439,18 @@ namespace KenyaStreetSim.Editor
             mall.localPosition = new Vector3(17.5f, 0f, 34f);
             mall.localRotation = Quaternion.Euler(0f, -90f, 0f);
             CreatePrimitiveBox("MallPodium",     mall, new Vector3(0f, 6.5f, 0f), new Vector3(22f, 13f, 15f), matStoneWall, true);
+            CreatePrimitiveBox("MallRoofParapet",mall, new Vector3(0f, 13.3f, 0f), new Vector3(22.5f, 0.65f, 15.5f), matSignDark, false);
             CreatePrimitiveBox("MallGlassCurtain",mall, new Vector3(0f, 6.5f, 7.56f), new Vector3(19.5f, 10.5f, 0.14f), matGlassTower, false);
             CreatePrimitiveBox("MallSignBand",   mall, new Vector3(0f, 12.6f, 7.62f), new Vector3(22.2f, 1.5f, 0.24f), matSignDark, false);
             CreateSignTMP("MallSignTxt", mall, mallLabel, new Vector3(0f, 12.6f, 7.80f), new Vector2(21f, 1.3f), 4.6f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f));
 
             // Deep skyline office towers continuing along the side avenue (Z = 68m & Z = 96m -> makes cities feel HUGE & modern!)
             CreatePrimitiveBox("CityTowerL1", ave, new Vector3(-18f, 17f, 68f), new Vector3(15f, 34f, 15f), matGlassTower, false);
+            CreatePrimitiveBox("CityTowerL1Cap", ave, new Vector3(-18f, 34.4f, 68f), new Vector3(15.6f, 1.0f, 15.6f), matSignDark, false);
             CreatePrimitiveBox("CityTowerR1", ave, new Vector3( 19f, 22f, 74f), new Vector3(16f, 44f, 15f), matGlassTower, false);
+            CreatePrimitiveBox("CityTowerR1Cap", ave, new Vector3( 19f, 44.5f, 74f), new Vector3(16.6f, 1.2f, 15.6f), matSignDark, false);
             CreatePrimitiveBox("CityTowerL2", ave, new Vector3(-17f, 12f, 98f), new Vector3(16f, 24f, 14f), matStoneWall, false);
+            CreatePrimitiveBox("CityTowerL2Cap", ave, new Vector3(-17f, 24.4f, 98f), new Vector3(16.6f, 0.8f, 14.6f), matSignDark, false);
             CreatePrimitiveBox("CityTowerR2", ave, new Vector3( 18f, 15f, 102f),new Vector3(14f, 30f, 14f), matGlassTower, false);
         }
 
@@ -814,6 +831,113 @@ namespace KenyaStreetSim.Editor
             tmp.rectTransform.sizeDelta = size;
         }
 
+        private static void BuildAllKenyanNtsaSpeedCheckpoints(
+            Transform parent, GameObject policeOfficer,
+            Material matSignDark, Material matSteel, Material matWarnYellow, Material matRedStop)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+            Material matWhiteBody = MakeMat("NtsaPoliceWhite", urpLit, new Color(0.93f, 0.94f, 0.95f), 0.72f, 0.14f);
+            Material matNavyTrim  = MakeMat("NtsaPoliceNavy",  urpLit, new Color(0.08f, 0.18f, 0.42f), 0.55f, 0.25f);
+            Material matConeOrg   = MakeMat("NtsaConeOrange",  urpLit, new Color(0.98f, 0.42f, 0.04f), 0.35f, 0.02f);
+            Material matBeacRed   = MakeMat("NtsaBeaconRed",   urpLit, new Color(1.0f, 0.12f, 0.08f), 0.80f, 0.0f);
+            matBeacRed.EnableKeyword("_EMISSION");
+            matBeacRed.SetColor("_EmissionColor", new Color(1.0f, 0.12f, 0.08f) * 3.8f);
+            Material matBeacBlue  = MakeMat("NtsaBeaconBlue",  urpLit, new Color(0.10f, 0.42f, 1.0f), 0.80f, 0.0f);
+            matBeacBlue.EnableKeyword("_EMISSION");
+            matBeacBlue.SetColor("_EmissionColor", new Color(0.10f, 0.42f, 1.0f) * 3.8f);
+
+            var ntsaRoot = new GameObject("Kenya_NTSA_Highway_Speed_Checkpoints").transform;
+            ntsaRoot.SetParent(parent, false);
+
+            // 5 Iconic Off-Road Kenyan Highway NTSA Speed Radar Checkpoints (100% off the tarmac shoulder!)
+            (int hubIdx, float arcOff, string label, float limitKmh)[] sites =
+            {
+                (36, -240f, "SALAMA / MTITO NTSA CHECK", 80f),
+                (32, -230f, "GILGIL / NAKURU NTSA CHECK", 80f),
+                ( 3, -240f, "MAI MAHIU / NAROK NTSA CHECK", 80f),
+                (23, -220f, "AHERO / KISUMU NTSA CHECK", 80f),
+                (35, -220f, "TIMBOROA / ELDORET NTSA CHECK", 80f),
+            };
+
+            for (int i = 0; i < sites.Length; i++)
+            {
+                var s = sites[i];
+                if (s.hubIdx < 0 || s.hubIdx >= KenyaNetworkData.Hubs.Length) continue;
+                var hub = KenyaNetworkData.Hubs[s.hubIdx];
+                if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, s.arcOff, out Vector3 rPt, out Vector3 rFwd)) continue;
+                if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(rPt.x, rPt.z), 48f)) continue;
+
+                Vector3 rRight = Vector3.Cross(Vector3.up, rFwd).normalized;
+                float yaw = Mathf.Atan2(rFwd.x, rFwd.z) * Mathf.Rad2Deg;
+                // Place strictly OFF-ROAD on the highway shoulder (clear of tarmac edge — NEVER blocking any lane!)
+                Vector3 pos = Vector3.zero;
+                bool foundSpot = false;
+                float[] shoulderTries = { 12.8f, -12.8f, 15.2f, -15.2f, 17.8f, -17.8f };
+                for (int st = 0; st < shoulderTries.Length; st++)
+                {
+                    Vector3 cand = rPt + rRight * shoulderTries[st];
+                    if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(cand.x, cand.z)) >= 2.0f)
+                    {
+                        pos = cand;
+                        foundSpot = true;
+                        break;
+                    }
+                }
+                if (!foundSpot) continue;
+                pos.y = KenyaNetworkData.GetElevationAt(pos.x, pos.z);
+
+                var cpGo = new GameObject($"NTSA_Checkpoint_{i + 1}_{hub.name}");
+                cpGo.transform.SetParent(ntsaRoot, false);
+                cpGo.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+
+                var cp = cpGo.AddComponent<KenyaNtsaCheckpoint>();
+                cp.checkpointName = s.label;
+                cp.speedLimitKmh = s.limitKmh;
+
+                // Parked Kenyan Police 4x4 Patrol Cruiser (compact solid silhouette + flashing red/blue lightbar!)
+                var cruiser = new GameObject("KenyaPoliceNtsaCruiser").transform;
+                cruiser.SetParent(cpGo.transform, false);
+                cruiser.localPosition = new Vector3(0.5f, 0f, 0f);
+                cruiser.localRotation = Quaternion.Euler(0f, -14f, 0f);
+                CreatePrimitiveBox("BodyLo", cruiser, new Vector3(0f, 0.85f, 0f), new Vector3(2.0f, 0.82f, 4.6f), matWhiteBody, true);
+                CreatePrimitiveBox("Stripe", cruiser, new Vector3(0f, 0.90f, 0f), new Vector3(2.04f, 0.22f, 4.64f), matNavyTrim, false);
+                CreatePrimitiveBox("Cabin",  cruiser, new Vector3(0f, 1.56f, -0.35f), new Vector3(1.82f, 0.72f, 2.55f), matWhiteBody, false);
+                CreatePrimitiveBox("Glass",  cruiser, new Vector3(0f, 1.58f, -0.35f), new Vector3(1.86f, 0.50f, 2.38f), matSignDark, false);
+                var bRed  = CreatePrimitiveBox("LightbarRed",  cruiser, new Vector3(-0.34f, 2.02f, -0.20f), new Vector3(0.58f, 0.16f, 0.24f), matBeacRed, false);
+                var bBlue = CreatePrimitiveBox("LightbarBlue", cruiser, new Vector3( 0.34f, 2.02f, -0.20f), new Vector3(0.58f, 0.16f, 0.24f), matBeacBlue, false);
+                cp.beaconRed  = bRed.GetComponent<Renderer>();
+                cp.beaconBlue = bBlue.GetComponent<Renderer>();
+
+                // Shoulder reflective cones & speed radar tripod (off tarmac!)
+                for (int k = 0; k < 3; k++)
+                {
+                    CreatePrimitiveCyl($"NtsaCone_{k}", cpGo.transform, new Vector3(-1.35f, 0.34f, -3.5f + k * 3.5f), new Vector3(0.32f, 0.34f, 0.32f), matConeOrg);
+                }
+
+                // Kenyan Traffic Police Officer beside radar tripod
+                if (policeOfficer != null)
+                {
+                    var off = (GameObject)PrefabUtility.InstantiatePrefab(policeOfficer);
+                    off.name = "NtsaTrafficOfficer";
+                    off.transform.SetParent(cpGo.transform, false);
+                    off.transform.localPosition = new Vector3(-0.95f, 0.02f, 2.6f);
+                    off.transform.localRotation = Quaternion.Euler(0f, -80f, 0f);
+                    StripIcosphereAndFindRightArm(off, i + 7);
+                }
+
+                // High-Visibility Reflective Roadside Sign: "NTSA SPEED CHECK • MAX 80 KM/H"
+                var signPost = new GameObject("NtsaSpeedSign").transform;
+                signPost.SetParent(cpGo.transform, false);
+                signPost.localPosition = new Vector3(0.2f, 0f, -14f);
+                CreatePrimitiveCyl("PostL", signPost, new Vector3(-0.9f, 1.55f, 0f), new Vector3(0.10f, 1.55f, 0.10f), matSteel);
+                CreatePrimitiveCyl("PostR", signPost, new Vector3( 0.9f, 1.55f, 0f), new Vector3(0.10f, 1.55f, 0.10f), matSteel);
+                CreatePrimitiveBox("Board", signPost, new Vector3(0f, 2.65f, 0f), new Vector3(2.4f, 1.35f, 0.10f), matWarnYellow, false);
+                CreatePrimitiveBox("LimitBadge", signPost, new Vector3(0f, 2.38f, -0.07f), new Vector3(0.92f, 0.56f, 0.04f), matRedStop, false);
+                CreateSignTMP("SignTxtF", signPost, $"NTSA SPEED CHECK\nMAX {s.limitKmh:0} KM/H", new Vector3(0f, 2.68f, -0.10f), new Vector2(2.25f, 1.25f), 2.2f, Color.black, Quaternion.identity);
+                CreateSignTMP("SignTxtB", signPost, $"NTSA SPEED CHECK\nMAX {s.limitKmh:0} KM/H", new Vector3(0f, 2.68f,  0.10f), new Vector2(2.25f, 1.25f), 2.2f, Color.black, Quaternion.Euler(0f, 180f, 0f));
+            }
+        }
+
         private static Material MakeMat(string name, Shader sh, Color col, float smooth, float metal)
         {
             string path = $"Assets/KenyaStreetSim/Materials/M_{name}.mat";
@@ -823,6 +947,25 @@ namespace KenyaStreetSim.Editor
             m.SetColor("_BaseColor", col);
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", metal);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        private static Material MakePbrMat(string name, Shader sh, Color col, float smooth, float metal, Texture2D alb, Texture2D nrm, Vector2 tiling, float bumpScale = 1.0f)
+        {
+            var m = MakeMat(name, sh, col, smooth, metal);
+            if (alb != null)
+            {
+                m.SetTexture("_BaseMap", alb);
+                m.SetTextureScale("_BaseMap", tiling);
+            }
+            if (nrm != null)
+            {
+                m.EnableKeyword("_NORMALMAP");
+                m.SetTexture("_BumpMap", nrm);
+                m.SetTextureScale("_BumpMap", tiling);
+                m.SetFloat("_BumpScale", bumpScale);
+            }
             EditorUtility.SetDirty(m);
             return m;
         }
