@@ -167,11 +167,13 @@ namespace KenyaStreetSim
         private void LateUpdate()
         {
             var loop = StreetGameLoop.Instance;
-            bool isActiveVehicle = loop != null && loop.ActiveVehicle == vehicle;
-            bool running = loop != null && loop.State == StreetGameLoop.RunState.Running;
+            bool rwActive = RealWorld.KenyaRealWorldDriveController.IsDrivingActive && RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic == vehicle;
+            bool isActiveVehicle = (loop != null && loop.ActiveVehicle == vehicle) || rwActive;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running) || rwActive;
+            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
             bool inCockpit = isActiveVehicle &&
-                             loop.streetCamera != null &&
-                             loop.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD &&
+                             activeCam != null &&
+                             activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD &&
                              running;
             bool needMirrors = isActiveVehicle && running && (inCockpit || VirtualMirrorsRequested);
 
@@ -193,7 +195,7 @@ namespace KenyaStreetSim
                 ActiveRightMirrorTexture = needMirrors ? rightRt : null;
             }
 
-            bool reversingNow = isActiveVehicle && vehicle != null && vehicle.IsReversingActive && loop.State == StreetGameLoop.RunState.Running;
+            bool reversingNow = isActiveVehicle && vehicle != null && vehicle.IsReversingActive && running;
             if (reverseCam != null && reverseCam.enabled != reversingNow)
             {
                 reverseCam.enabled = reversingNow;

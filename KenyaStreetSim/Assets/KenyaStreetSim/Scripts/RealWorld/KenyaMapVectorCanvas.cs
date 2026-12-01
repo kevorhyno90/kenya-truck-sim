@@ -84,16 +84,18 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // 1. National Parks (polygon fill + crisp boundary)
+            // 1. National Parks (budget-capped & screen-size filtered so major highways ALWAYS get full vertex budget!)
             if (ShowParks && World.Parks != null)
             {
-                for (int i = 0; i < World.Parks.Length; i++)
+                float minParkWorldSpan = 16f / Mathf.Max(zoom, 0.005f);
+                for (int i = 0; i < World.Parks.Length && vh.currentVertCount < 16000; i++)
                 {
                     var p = World.Parks[i];
                     if (!Overlaps(p.boundsMin, p.boundsMax, viewMin, viewMax)) continue;
-                    for (int r = 0; r < p.rings.Length; r++)
+                    if (Mathf.Max(p.boundsMax.x - p.boundsMin.x, p.boundsMax.y - p.boundsMin.y) < minParkWorldSpan) continue;
+                    for (int r = 0; r < p.rings.Length && vh.currentVertCount < 16000; r++)
                     {
-                        AddClosedPolygon(vh, p.rings[r], ColParkFill, ColParkEdge, 1.3f, rect);
+                        AddClosedPolygon(vh, p.rings[r], ColParkFill, ColParkEdge, 1.1f, rect, zoom < 0.04f ? 49f : 12f);
                     }
                 }
             }
@@ -101,13 +103,15 @@ namespace KenyaStreetSim.RealWorld
             // 2. Lakes (Lake Victoria, Lake Turkana, Lake Naivasha, Lake Nakuru, Baringo, Magadi...)
             if (World.Lakes != null)
             {
-                for (int i = 0; i < World.Lakes.Length; i++)
+                float minLakeWorldSpan = 8f / Mathf.Max(zoom, 0.005f);
+                for (int i = 0; i < World.Lakes.Length && vh.currentVertCount < 22000; i++)
                 {
                     var l = World.Lakes[i];
                     if (!Overlaps(l.boundsMin, l.boundsMax, viewMin, viewMax)) continue;
-                    for (int r = 0; r < l.rings.Length; r++)
+                    if (Mathf.Max(l.boundsMax.x - l.boundsMin.x, l.boundsMax.y - l.boundsMin.y) < minLakeWorldSpan) continue;
+                    for (int r = 0; r < l.rings.Length && vh.currentVertCount < 22000; r++)
                     {
-                        AddClosedPolygon(vh, l.rings[r], ColLakeFill, ColLakeEdge, 1.5f, rect);
+                        AddClosedPolygon(vh, l.rings[r], ColLakeFill, ColLakeEdge, 1.4f, rect, zoom < 0.04f ? 36f : 10f);
                     }
                 }
             }
@@ -115,44 +119,43 @@ namespace KenyaStreetSim.RealWorld
             // 3. Indian Ocean coastline
             if (World.CoastPolylines != null)
             {
-                for (int i = 0; i < World.CoastPolylines.Length; i++)
+                for (int i = 0; i < World.CoastPolylines.Length && vh.currentVertCount < 26000; i++)
                 {
-                    AddPolyline(vh, World.CoastPolylines[i], ColCoast, 2.4f, rect, 2.0f);
+                    AddPolyline(vh, World.CoastPolylines[i], ColCoast, 2.2f, rect, zoom < 0.04f ? 25f : 4f);
                 }
             }
 
-            // 4. Railways (SGR & legacy)
-            if (ShowRailways && World.Railways != null)
+            // 4. Railways (SGR & legacy — subtle at country zoom, detailed when zoomed in)
+            if (ShowRailways && World.Railways != null && zoom >= 0.025f)
             {
-                for (int i = 0; i < World.Railways.Length; i++)
+                for (int i = 0; i < World.Railways.Length && vh.currentVertCount < 30000; i++)
                 {
                     var rail = World.Railways[i];
                     Color rc = rail.kind == 1 ? ColSgrRail : ColLegacyRail;
                     float rw = rail.kind == 1 ? 1.8f : 1.0f;
-                    AddPolyline(vh, rail.points, rc, rw, rect, 3.0f);
+                    AddPolyline(vh, rail.points, rc, rw, rect, 9f);
                 }
             }
 
-            // 5. Road Network with zoom-dependent LOD (lowest classes first so Trunk/Motorway draw cleanly on top!)
-            //    zoom ~= 0.012: whole Kenya view
-            //    zoom >= 0.06:  regional corridor view (secondary clearly visible)
-            //    zoom >= 0.22:  city metro view (urban arterials appear)
-            //    zoom >= 0.55:  city CBD street grid (Kenyatta Ave, Moi Ave, River Rd, Digo Rd!)
-            RealRoadClass maxClass = RealRoadClass.Secondary;
-            if (zoom >= 0.50f) maxClass = RealRoadClass.CityStreet;
-            else if (zoom >= 0.18f) maxClass = RealRoadClass.UrbanArterial;
-            else if (!ShowSecondaryRoads && zoom < 0.045f) maxClass = RealRoadClass.Primary;
+            // 5. Road Network with zoom-dependent LOD (Motorways & Trunks guaranteed crisp at EVERY zoom!)
+            RealRoadClass maxClass = zoom >= 0.50f ? RealRoadClass.CityStreet
+                                   : zoom >= 0.18f ? RealRoadClass.UrbanArterial
+                                   : (ShowSecondaryRoads && zoom >= 0.024f) ? RealRoadClass.Secondary
+                                   : RealRoadClass.Primary;
 
-            int minPixelStepSq = zoom < 0.03f ? 9 : 4; // skip sub-pixel micro-segments at country zoom
+            float minPixelStepSq = zoom < 0.025f ? 36f : (zoom < 0.06f ? 16f : 4f);
 
-            // Render back-to-front by road class so major highways stay crisp on top
+            // Render back-to-front by road class, reserving 10,000 verts for Trunks/Motorways & Active A* Route!
             for (int rcInt = (int)maxClass; rcInt >= 0; rcInt--)
             {
                 RealRoadClass rc = (RealRoadClass)rcInt;
+                int classVertBudget = rc <= RealRoadClass.Trunk ? 58000
+                                    : rc == RealRoadClass.Primary ? 50000
+                                    : 42000;
                 Color baseCol = GetRoadColor(rc);
                 float widthPx = GetRoadWidthPx(rc, zoom);
 
-                for (int i = 0; i < World.Edges.Length; i++)
+                for (int i = 0; i < World.Edges.Length && vh.currentVertCount < classVertBudget; i++)
                 {
                     RoadEdge edge = World.Edges[i];
                     if (edge.roadClass != rc) continue;
@@ -163,12 +166,12 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // 6. Active Planned A* Route (glow + bright core on top of all roads!)
+            // 6. Active Planned A* Route (glow + bright cyan core ALWAYS drawn cleanly on top!)
             if (ActiveRoute != null && ActiveRoute.IsValid)
             {
-                float routeW = Mathf.Clamp(3.6f + Mathf.Log10(Mathf.Max(zoom, 0.01f) * 100f) * 1.4f, 3.5f, 7.5f);
-                AddPolylineList(vh, ActiveRoute.worldPolyline, ColRouteGlow, routeW * 2.1f, rect, 2f);
-                AddPolylineList(vh, ActiveRoute.worldPolyline, ColRouteCore, routeW, rect, 2f);
+                float routeW = Mathf.Clamp(3.8f + Mathf.Log10(Mathf.Max(zoom, 0.01f) * 100f) * 1.4f, 3.8f, 7.5f);
+                AddPolylineList(vh, ActiveRoute.worldPolyline, ColRouteGlow, routeW * 2.2f, rect, 12f);
+                AddPolylineList(vh, ActiveRoute.worldPolyline, ColRouteCore, routeW, rect, 12f);
             }
         }
 
@@ -250,10 +253,10 @@ namespace KenyaStreetSim.RealWorld
         private readonly List<Vector2> polyScreenBuf = new List<Vector2>(256);
         private readonly List<int> earIdxBuf = new List<int>(256);
 
-        private void AddClosedPolygon(VertexHelper vh, Vector2[] ring, Color fillCol, Color edgeCol, float edgePx, Rect clip)
+        private void AddClosedPolygon(VertexHelper vh, Vector2[] ring, Color fillCol, Color edgeCol, float edgePx, Rect clip, float decimateStepSq = 12f)
         {
             if (ring == null || ring.Length < 3) return;
-            AddPolyline(vh, ring, edgeCol, edgePx, clip, 6f);
+            AddPolyline(vh, ring, edgeCol, edgePx, clip, decimateStepSq);
 
             // Screen-space decimate ring for fast, exact concave ear-clipping fill
             polyScreenBuf.Clear();
@@ -262,7 +265,7 @@ namespace KenyaStreetSim.RealWorld
             for (int i = 1; i < ring.Length; i++)
             {
                 Vector2 p = WorldToLocal(ring[i]);
-                if ((p - prev).sqrMagnitude >= 9f)
+                if ((p - prev).sqrMagnitude >= decimateStepSq)
                 {
                     polyScreenBuf.Add(p);
                     prev = p;

@@ -794,7 +794,7 @@ namespace KenyaStreetSim
         {
             bool walkingOut = KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside;
             bool inGarage = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
-            bool canDrive = StreetGameLoop.Instance != null && StreetGameLoop.Instance.State == StreetGameLoop.RunState.Running && !walkingOut && !inGarage;
+            bool canDrive = (RealWorld.KenyaRealWorldDriveController.IsDrivingActive || (StreetGameLoop.Instance != null && StreetGameLoop.Instance.State == StreetGameLoop.RunState.Running)) && !walkingOut && !inGarage;
 
             if (passFlashTimer > 0f)
             {
@@ -1074,7 +1074,7 @@ namespace KenyaStreetSim
                 if (kb.uKey.wasPressedThisFrame) ToggleEngineIgnition();
                 if (kb.gKey.wasPressedThisFrame) ToggleTransmissionMode();
                 // Real Bus Sequential Shifting: [M] = GEAR UP, [N] = GEAR DOWN
-                if (kb.mKey.wasPressedThisFrame) ShiftGearUp();
+                if (kb.mKey.wasPressedThisFrame && RealWorld.KenyaRealWorldDriveController.Instance == null) ShiftGearUp();
                 else if (kb.nKey.wasPressedThisFrame) ShiftGearDown();
                 if (kb.f5Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
                 if (kb.f6Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
@@ -1091,7 +1091,7 @@ namespace KenyaStreetSim
 #else
             if (Input.GetKeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (Input.GetKeyDown(KeyCode.G)) ToggleTransmissionMode();
-            if (Input.GetKeyDown(KeyCode.M)) ShiftGearUp();
+            if (Input.GetKeyDown(KeyCode.M) && RealWorld.KenyaRealWorldDriveController.Instance == null) ShiftGearUp();
             else if (Input.GetKeyDown(KeyCode.N)) ShiftGearDown();
             if (Input.GetKeyDown(KeyCode.F5)) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
             if (Input.GetKeyDown(KeyCode.F6)) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
@@ -1246,7 +1246,7 @@ namespace KenyaStreetSim
 
             bool walkingOut = KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside;
             bool inGarage = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
-            bool canDrive = StreetGameLoop.Instance != null && StreetGameLoop.Instance.State == StreetGameLoop.RunState.Running && !walkingOut && !inGarage;
+            bool canDrive = (RealWorld.KenyaRealWorldDriveController.IsDrivingActive || (StreetGameLoop.Instance != null && StreetGameLoop.Instance.State == StreetGameLoop.RunState.Running)) && !walkingOut && !inGarage;
 
             float speedFactor = Mathf.Clamp01(SpeedKmh / maxSpeedKmh);
             float allowedSteer = Mathf.Lerp(maxSteerAngle, highSpeedSteerAngle, speedFactor);

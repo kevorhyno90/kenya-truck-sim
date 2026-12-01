@@ -469,13 +469,12 @@ namespace KenyaStreetSim
             if (shutdownSpoolTimer > 0f) shutdownSpoolTimer = Mathf.Max(0f, shutdownSpoolTimer - dt);
             float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.4f, 0.4f, startupDuckTimer) : 1f;
 
-            bool inCabin = StreetGameLoop.Instance != null
-                        && StreetGameLoop.Instance.streetCamera != null
-                        && StreetGameLoop.Instance.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+            var activeCam = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+            bool inCabin = activeCam != null && activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
 
             // Acoustic door-open cabin contrast: opening Door [O] opens cabin acoustics to outside world!
             bool doorOpen = false;
-            var activeVeh = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.ActiveVehicle : null;
+            var activeVeh = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
             if (activeVeh != null)
             {
                 var dw = activeVeh.GetComponent<KenyaVehicleDoorAndWipers>();

@@ -32,7 +32,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _AtmosphereThickness: 0.72
-    - _Exposure: 0.84
+    - _Exposure: 0.94
     - _ImageType: 0
     - _Layout: 0
     - _Mapping: 1

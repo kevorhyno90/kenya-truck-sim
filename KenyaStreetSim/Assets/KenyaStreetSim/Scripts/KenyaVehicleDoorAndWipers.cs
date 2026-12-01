@@ -294,7 +294,8 @@ namespace KenyaStreetSim
         private void Update()
         {
             var loop = StreetGameLoop.Instance;
-            bool isActive = loop != null && loop.ActiveVehicle == vehicle && loop.State == StreetGameLoop.RunState.Running;
+            bool isActive = (loop != null && loop.ActiveVehicle == vehicle && loop.State == StreetGameLoop.RunState.Running)
+                         || (RealWorld.KenyaRealWorldDriveController.IsDrivingActive && RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic == vehicle);
 
             if (isActive)
             {

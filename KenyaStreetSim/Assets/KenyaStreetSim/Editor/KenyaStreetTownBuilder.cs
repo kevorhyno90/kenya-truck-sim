@@ -5046,6 +5046,122 @@ namespace KenyaStreetSim.Editor
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(path, true) };
         }
 
+        /// <summary>
+        /// Shared helper used by KenyaRealWorldSceneBuilder to construct the exact same 3 flagship
+        /// Kenyan long-distance coaches (Scania MF 1200, MAN Lion's Coach, Marcopolo Paradiso 1800 DD)
+        /// with panoramic ETS2 3D cockpits, live side mirrors, doors, wipers & audio, plus lighting/camera!
+        /// </summary>
+        public static void BuildSharedRealWorldCore(
+            Transform fleetParent,
+            Vector3 startPos,
+            out KenyaStreetVehicle[] builtFleet,
+            out GameObject mainCamObj,
+            out Light sunLight,
+            out Material skyMat,
+            out ReflectionProbe skyProbe)
+        {
+            EnsureFolders();
+            LoadGeneratedTextures();
+            matCache = new Dictionary<string, Material>();
+            urpLitShader = Shader.Find("Universal Render Pipeline/Lit");
+            urpParticleShader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? urpLitShader;
+
+            sunLight = ConfigureLightingAndPostProcessing(out skyMat, out skyProbe);
+            mainCamObj = CreateMainCamera();
+
+            var matSharedTire = GetMat("TireRubberPBR", Color.white, 0.22f, 0f, null, texTireAlb, texTireNrm, new Vector2(1f, 3f), 1.3f);
+            var matSharedRim  = GetMat("WheelRimAlcoa", Palette.WheelRimAlloy, 0.92f, 0.92f);
+            var matSharedHead = GetMat("HeadlightWarm", Palette.HeadlightWarm, 0.85f, 0f, Palette.HeadlightWarm * 1.6f);
+            var matSharedTail = GetMat("TaillightRed", Palette.TaillightRed, 0.7f, 0f, Palette.TaillightRed * 1.2f);
+            var matSharedInd  = GetMat("IndicatorAmber", Palette.UiAccentAmber, 0.7f, 0f, Color.black);
+            var matSharedPlate = GetMat("PlateYellow", Palette.PlateYellow, 0.45f);
+            var matSharedInt  = GetMat("CabInterior", Palette.CabInterior, 0.28f);
+            var matSharedBlk  = GetMat("EnaStripeBlackGloss", Palette.EnaStripeBlack, 0.75f, 0.12f);
+            var matSharedChr  = GetMat("EnaChrome", Palette.EnaChrome, 0.96f, 0.94f);
+
+            var fleetList = new List<KenyaStreetVehicle>();
+
+            var scaniaMf1200 = BuildEnaCoach(fleetParent, startPos);
+            if (scaniaMf1200 != null)
+            {
+                scaniaMf1200.name = "Scania_MF1200_KDK057M";
+                scaniaMf1200.displayName = "Scania MF 1200 (KDK 057M)";
+                scaniaMf1200.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                fleetList.Add(scaniaMf1200);
+            }
+
+            var manCoach = BuildImportedModVehicle(
+                fleetParent, startPos, ManCoachAssetPath,
+                "MAN_Lions_Coach_KDM700N", "MAN Lion's Coach (KDM 700N)", "KDM 700N",
+                isCoach: true, targetLength: 13.8f, massKg: 11600f, motorTorque: 4500f, maxSpeedKmh: 114f,
+                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
+            if (manCoach != null)
+            {
+                manCoach.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                fleetList.Add(manCoach);
+            }
+
+            var marcopoloG8 = BuildImportedModVehicle(
+                fleetParent, startPos, OwnedMarcopoloG8AssetPath,
+                "Marcopolo_G8_1800DD_KDN800M", "Marcopolo Paradiso 1800 DD (KDN 800M)", "KDN 800M",
+                isCoach: true, targetLength: 14.45f, massKg: 14500f, motorTorque: 5600f, maxSpeedKmh: 120f,
+                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
+            if (marcopoloG8 != null)
+            {
+                marcopoloG8.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                marcopoloG8.antiRollStiffness = 26000f;
+                fleetList.Add(marcopoloG8);
+            }
+
+            var ets2DashPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_ETS2_Bus_Dashboard.glb");
+            for (int fi = 0; fi < fleetList.Count; fi++)
+            {
+                var veh = fleetList[fi];
+                if (veh == null) continue;
+                if (ets2DashPrefab != null)
+                {
+                    string brandBadge = fi == 0 ? "SCANIA" : (fi == 1 ? "MAN" : "MARCOPOLO");
+                    string shortTitle = fi == 0 ? "SCANIA MF 1200" : (fi == 1 ? "MAN LION'S COACH" : "MARCOPOLO 1800 DD");
+                    AttachUnifiedPanoramicEts2Cockpit(veh, ets2DashPrefab, brandBadge, shortTitle, matSharedBlk, matSharedChr);
+                }
+                if (veh.GetComponent<KenyaBusPassengerCabin>() == null) veh.gameObject.AddComponent<KenyaBusPassengerCabin>();
+                if (veh.GetComponent<KenyaBussidBusCustomizer>() == null) veh.gameObject.AddComponent<KenyaBussidBusCustomizer>();
+            }
+            for (int fi = 1; fi < fleetList.Count; fi++) fleetList[fi].gameObject.SetActive(false);
+
+            builtFleet = fleetList.ToArray();
+        }
+
+        public static void AttachSharedRealWorldAudioAndWeather(GameObject sysRoot, Light sunLight, Material skyMat, ReflectionProbe skyProbe)
+        {
+            var audioSys = sysRoot.AddComponent<KenyaStreetAudio>();
+            audioSys.realCoachEngineClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealCoachEngineAssetPath);
+            audioSys.realTruckEngineClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealTruckEngineAssetPath);
+            audioSys.realLandCruiserEngineClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealV8EngineAssetPath);
+            audioSys.realRainWindowClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealRainWindowAssetPath);
+            audioSys.realPoliceSirenClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealPoliceSirenAssetPath);
+            audioSys.realBusDoorClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealBusDoorAssetPath);
+            audioSys.realCoachHornClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealCoachHornAssetPath)
+                                      ?? AssetDatabase.LoadAssetAtPath<AudioClip>(FallbackCoachHornAssetPath);
+            audioSys.realCarHornClip = AssetDatabase.LoadAssetAtPath<AudioClip>(RealCarHornAssetPath);
+
+            var weatherSys = sysRoot.AddComponent<KenyaWeatherSystem>();
+            weatherSys.sunLight = sunLight;
+
+            var tod = sysRoot.AddComponent<KenyaTimeOfDay>();
+            tod.sunLight = sunLight;
+            tod.skyboxMaterial = skyMat;
+            tod.daySkyPanoramic = texSkyDay;
+            tod.sunsetSkyPanoramic = texSkySunset;
+            tod.nightSkyPanoramic = texSkyNight;
+            tod.streetPointLights = new Light[0];
+            tod.lampGlowRenderers = new Renderer[0];
+
+            var ultraGfx = sysRoot.AddComponent<KenyaUltraGraphicsController>();
+            ultraGfx.skyReflectionProbe = skyProbe;
+            ultraGfx.contactShadowTexture = texBusContactShadow;
+        }
+
         private static int CountDefaultMaterials()
         {
             int count = 0;

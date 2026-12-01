@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using KenyaStreetSim.RealWorld;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -7,32 +8,221 @@ using UnityEngine;
 namespace KenyaStreetSim.Editor
 {
     /// <summary>
-    /// Builds and opens the separate Real-Kenya ETS2-scale world scene (KenyaRealWorld.unity),
-    /// leaving the legacy baked KenyaTownStreets.unity untouched until full parity is reached.
+    /// Builds and opens the full playable ETS2-scale Real Republic of Kenya scene (KenyaRealWorld.unity):
+    /// - 54 km x 61 km 1:20 OpenStreetMap Kenya world streamed dynamically in 512 m tiles with Floating Origin
+    /// - All 23,650 real km of Kenyan highways, Nairobi & Mombasa street grids, 464 towns, 15 major bus terminals,
+    ///   8 real highway hotels, 7 KeNHA weighbridges, 164 fuel stations, 38 city landmarks, parks & lakes
+    /// - Flagship playable coach fleet (Scania MF 1200, MAN Lion's Coach, Marcopolo Paradiso 1800 DD) with
+    ///   panoramic ETS2 3D cockpit, working side mirrors, real diesel/air-brake audio, weather & day/night cycle
+    /// - Living Keep-Left Kenyan AI traffic on the real OSM road graph + ETS2 Corner GPS + Full [M] National Map!
+    /// Legacy KenyaTownStreets.unity remains untouched.
     /// </summary>
     public static class KenyaRealWorldSceneBuilder
     {
         public const string ScenePath = "Assets/KenyaStreetSim/Scenes/KenyaRealWorld.unity";
+        private const string RealMatFolder = "Assets/KenyaStreetSim/Materials/RealWorld";
 
-        [MenuItem("Kenya Street Sim/Real World (ETS2)/Build & Open Real Kenya Map Scene (P1)")]
-        public static string BuildRealKenyaMapScene()
+        [MenuItem("Kenya Street Sim/Real World (ETS2)/Build & Open Drivable Real Kenya ETS2 Scene")]
+        public static string BuildDrivableRealKenyaScene()
         {
+            if (!Directory.Exists(RealMatFolder))
+            {
+                Directory.CreateDirectory(RealMatFolder);
+            }
+
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             scene.name = "KenyaRealWorld";
 
-            var camGo = new GameObject("Main Camera", typeof(Camera), typeof(AudioListener));
-            camGo.tag = "MainCamera";
-            var cam = camGo.GetComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.055f, 0.085f, 0.125f, 1f);
+            // 1. Flagship Playable Coaches + Panoramic ETS2 Cockpits + HDR Sky Lighting + Main Camera
+            var fleetRoot = new GameObject("PlayerFleet");
+            KenyaStreetTownBuilder.BuildSharedRealWorldCore(
+                fleetRoot.transform,
+                Vector3.zero,
+                out var fleet,
+                out var mainCamObj,
+                out var sunLight,
+                out var skyMat,
+                out var skyProbe);
 
-            var mapGo = new GameObject("KenyaNationalMapController");
-            mapGo.AddComponent<KenyaNationalMapUI>();
+            var streetCam = mainCamObj.GetComponent<KenyaStreetCamera>();
+            if (streetCam != null && fleet.Length > 0)
+            {
+                streetCam.SetTarget(fleet[0]);
+            }
 
+            // 2. Real Kenya Systems Root: Asset Bank, Floating Origin, 512 m World Streamer, Traffic, Audio/Weather, [M] Map, Drive Controller
+            var sysRoot = new GameObject("KenyaRealWorldSystems");
+            var assetBank = sysRoot.AddComponent<KenyaRealWorldAssetBank>();
+            PopulateAssetBank(assetBank);
+
+            var floatingOrigin = sysRoot.AddComponent<KenyaFloatingOrigin>();
+            var tileStreamer = sysRoot.AddComponent<KenyaRealWorldTileStreamer>();
+            var trafficMgr = sysRoot.AddComponent<KenyaRealWorldTrafficManager>();
+            var nationalMap = sysRoot.AddComponent<KenyaNationalMapUI>();
+            nationalMap.StartClosedInDriveMode = true;
+
+            var driveCtrl = sysRoot.AddComponent<KenyaRealWorldDriveController>();
+            driveCtrl.fleet = fleet;
+            driveCtrl.streetCamera = streetCam;
+            driveCtrl.assetBank = assetBank;
+            driveCtrl.floatingOrigin = floatingOrigin;
+            driveCtrl.tileStreamer = tileStreamer;
+            driveCtrl.trafficManager = trafficMgr;
+            driveCtrl.nationalMap = nationalMap;
+
+            KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
+            sysRoot.AddComponent<KenyaBusMusicPlayer>();
+
+            AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(scene, ScenePath);
             EnsureSceneInBuildSettings(ScenePath);
-            Debug.Log($"[KenyaRealWorld] Built P1 National Map Scene at {ScenePath}. Press Play to explore the real Kenya road network.");
-            return ScenePath;
+            KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
+
+            string summary = $"[KenyaRealWorld] Built Full Drivable ETS2 Real-Kenya Scene ({ScenePath}) | Fleet={fleet.Length} coaches | Press PLAY to drive real Kenya & press [M] for the Full National Kenya Map!";
+            Debug.Log(summary);
+            return summary;
+        }
+
+        private static void PopulateAssetBank(KenyaRealWorldAssetBank bank)
+        {
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+            var texTarmacAlb = LoadTex("Assets/KenyaStreetSim/Textures/Tarmac_Albedo.png");
+            var texTarmacNrm = LoadTex("Assets/KenyaStreetSim/Textures/Tarmac_Normal.png");
+            var texMurramAlb = LoadTex("Assets/KenyaStreetSim/Textures/Murram_Albedo.png");
+            var texMurramNrm = LoadTex("Assets/KenyaStreetSim/Textures/Murram_Normal.png");
+            var texTerrainNrm = LoadTex("Assets/KenyaStreetSim/Textures/TerrainMicroDetail_Normal.png");
+            var texOfficeAlb = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Albedo.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/WindowFacade_Albedo.png");
+            var texOfficeNrm = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Normal.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/WindowFacade_Normal.png");
+            var texWinAlb    = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/WindowFacade_4K_Albedo.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/WindowFacade_Albedo.png");
+            var texWinNrm    = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/WindowFacade_4K_Normal.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/WindowFacade_Normal.png");
+            var texConcAlb   = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Albedo.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/Plaster_Albedo.png");
+            var texConcNrm   = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Normal.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/Plaster_Normal.png");
+            var texPlasterAlb = LoadTex("Assets/KenyaStreetSim/Textures/Plaster_Albedo.png");
+            var texPlasterNrm = LoadTex("Assets/KenyaStreetSim/Textures/Plaster_Normal.png");
+            var texMabatiAlb  = LoadTex("Assets/KenyaStreetSim/Textures/Mabati_Albedo.png");
+            var texMabatiNrm  = LoadTex("Assets/KenyaStreetSim/Textures/Mabati_Normal.png");
+
+            bank.matTarmac          = SaveMat("RW_Tarmac", urpLit, new Color(0.58f, 0.60f, 0.63f), 0.18f, 0f, texTarmacAlb, texTarmacNrm, new Vector2(1.2f, 1.2f));
+            bank.matMurram          = SaveMat("RW_Murram", urpLit, new Color(0.72f, 0.44f, 0.30f), 0.12f, 0f, texMurramAlb, texMurramNrm, new Vector2(1.5f, 1.5f));
+            bank.matWhiteLine       = SaveMat("RW_WhiteLine", urpLit, new Color(0.95f, 0.96f, 0.98f), 0.25f, 0f);
+            bank.matYellowLine      = SaveMat("RW_YellowLine", urpLit, new Color(0.96f, 0.74f, 0.14f), 0.25f, 0f);
+            bank.matCurb            = SaveMat("RW_Curb", urpLit, new Color(0.72f, 0.72f, 0.70f), 0.22f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
+            bank.matTerrain         = SaveMat("RW_Terrain", urpLit, Color.white, 0.08f, 0f, null, texTerrainNrm, new Vector2(24f, 24f));
+            bank.matWater           = SaveMat("RW_Water", urpLit, new Color(0.06f, 0.34f, 0.54f), 0.88f, 0.12f);
+            bank.matSgrRail         = SaveMat("RW_SgrRail", urpLit, new Color(0.42f, 0.44f, 0.48f), 0.55f, 0.65f);
+            bank.matSignGreen       = SaveMat("RW_KeNhaGreen", urpLit, new Color(0.05f, 0.36f, 0.18f), 0.32f, 0.05f);
+            bank.matSteel           = SaveMat("RW_Steel", urpLit, new Color(0.55f, 0.58f, 0.62f), 0.68f, 0.82f);
+
+            bank.matSkyscraperGlass = SaveMat("RW_SkyscraperGlass", urpLit, new Color(0.68f, 0.80f, 0.92f), 0.88f, 0.45f, texWinAlb, texWinNrm, new Vector2(3f, 8f));
+            bank.matOfficeFacade    = SaveMat("RW_OfficeFacade", urpLit, Color.white, 0.42f, 0.10f, texOfficeAlb, texOfficeNrm, new Vector2(2f, 5f));
+            bank.matStationConcrete = SaveMat("RW_StationConcrete", urpLit, new Color(0.84f, 0.82f, 0.78f), 0.28f, 0f, texConcAlb, texConcNrm, new Vector2(3f, 3f));
+            bank.matPlasterWarm     = SaveMat("RW_PlasterWarm", urpLit, new Color(0.84f, 0.74f, 0.58f), 0.22f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
+            bank.matPlasterCream    = SaveMat("RW_PlasterCream", urpLit, new Color(0.90f, 0.87f, 0.80f), 0.24f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
+            bank.matMabatiRoof      = SaveMat("RW_Mabati", urpLit, new Color(0.64f, 0.24f, 0.20f), 0.45f, 0.35f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
+            bank.matCoralStone      = SaveMat("RW_CoralStone", urpLit, new Color(0.76f, 0.68f, 0.54f), 0.14f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(4f, 4f));
+            bank.matTusksWhite      = SaveMat("RW_TusksWhite", urpLit, new Color(0.97f, 0.96f, 0.93f), 0.58f, 0.08f);
+            bank.matCraneRed        = SaveMat("RW_CraneRed", urpLit, new Color(0.80f, 0.18f, 0.14f), 0.48f, 0.35f);
+
+            // Buildings & Infrastructure GLBs
+            bank.prefabBusTerminal    = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_BusStation_Depot.glb");
+            bank.prefabBusStage       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_BusStage_Terminal.glb");
+            bank.prefabHighwayHotel   = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Highway_Hotel_Eatery.glb");
+            bank.prefabPetrolStation  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_PetrolStation_Modern.glb");
+            bank.prefabPlaza3Story    = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Plaza_3Story.glb");
+            bank.prefabShopDuka       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Shop_Duka_2Story.glb");
+            bank.prefabMarketCluster  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Market_Cluster.glb");
+            bank.prefabSchoolCompound = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_School_Compound.glb");
+            bank.prefabFootbridge     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Pedestrian_Footbridge.glb");
+            bank.prefabGuardrail      = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Highway_Guardrail.glb");
+
+            // Real Kenyan Trees
+            bank.treeAcacia     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Acacia_Real.glb");
+            bank.treeBaobab     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Baobab_Real.glb");
+            bank.treeJacaranda  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Jacaranda_Real.glb");
+            bank.treePalm       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Palm_Real.glb");
+            bank.treePine       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Pine_Real.glb");
+            bank.treeRainforest = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Rainforest_Real.glb");
+
+            // Wildlife
+            bank.wildlifeElephant = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Elephant_Sculpted.glb");
+            bank.wildlifeGiraffe  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Giraffe_Sculpted.glb");
+            bank.wildlifeZebra    = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Zebra_Sculpted.glb");
+
+            // Living Kenyan AI Traffic
+            var trafficPaths = new[]
+            {
+                "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Matatu_14Seater_PSV.glb",
+                "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Canter_Commercial_Truck.glb",
+                "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Probox_Wagon.glb",
+                "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Hilux_DoubleCab_Pickup.glb",
+                "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Prado_Highland_SUV.glb",
+                "Assets/KenyaStreetSim/ImportedModels/RealTraffic/Kenya_Saloon_Taxi_Sedan.glb",
+                "Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Milk_Tanker_Truck.glb",
+                "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Kenya_SemiTrailer_Transit.glb",
+                "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Savanna_Express_Coach_2026.glb",
+            };
+            var tList = new List<GameObject>();
+            for (int i = 0; i < trafficPaths.Length; i++)
+            {
+                var g = LoadGo(trafficPaths[i]);
+                if (g != null) tList.Add(g);
+            }
+            bank.highwayTrafficPrefabs = tList.ToArray();
+            bank.prefabTukTuk   = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_TukTuk_Rickshaw.glb");
+            bank.prefabBodaBoda = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_BodaBoda_Motorbike.glb");
+
+            // 3D Humans
+            var peoplePaths = new[]
+            {
+                "Assets/KenyaStreetSim/ImportedModels/People/Man_Casual.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Man_Casual2.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Man_Suit.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Man_Worker.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Woman_Casual.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Woman_Formal.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Woman_Suit.glb",
+                "Assets/KenyaStreetSim/ImportedModels/People/Woman_Worker.glb",
+            };
+            var pList = new List<GameObject>();
+            for (int i = 0; i < peoplePaths.Length; i++)
+            {
+                var g = LoadGo(peoplePaths[i]);
+                if (g != null) pList.Add(g);
+            }
+            bank.peoplePrefabs = pList.ToArray();
+        }
+
+        private static Texture2D LoadTex(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        private static GameObject LoadGo(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path);
+
+        private static Material SaveMat(
+            string name, Shader shader, Color color, float smoothness, float metallic,
+            Texture2D alb = null, Texture2D nrm = null, Vector2? tiling = null)
+        {
+            string path = $"{RealMatFolder}/{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader) { name = name };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else
+            {
+                mat.shader = shader;
+            }
+            mat.SetColor("_BaseColor", color);
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.SetFloat("_Metallic", metallic);
+            if (alb != null) mat.SetTexture("_BaseMap", alb);
+            if (nrm != null)
+            {
+                mat.SetTexture("_BumpMap", nrm);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            if (tiling.HasValue) mat.SetTextureScale("_BaseMap", tiling.Value);
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         private static void EnsureSceneInBuildSettings(string path)

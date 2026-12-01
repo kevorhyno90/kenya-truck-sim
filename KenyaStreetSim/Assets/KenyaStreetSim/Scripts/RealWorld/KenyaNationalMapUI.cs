@@ -24,13 +24,26 @@ namespace KenyaStreetSim.RealWorld
 
         public KenyaWorldData World { get; private set; }
         public KenyaPlannedRoute ActiveRoute { get; private set; }
+        public bool IsMapOpen { get; private set; } = true;
+        public bool StartClosedInDriveMode { get; set; } = false;
+
+        public event Action<KenyaPlannedRoute> OnRoutePlanned;
+        public event Action<Vector2, string> OnFastTravelRequested;
+        public event Action<bool> OnMapVisibilityChanged;
 
         private Canvas rootCanvas;
+        private GameObject backdropRoot;
         private RectTransform mapViewport;
         private KenyaMapVectorCanvas vectorCanvas;
         private RectTransform overlayRoot;
         private Sprite solidSprite;
         private Sprite circleSprite;
+
+        // Live player bus marker
+        private bool hasPlayerPose;
+        private Vector2 playerWorldXZ;
+        private float playerHeadingDeg;
+        private RectTransform playerArrowRt;
 
         // Zoom & Pan state
         private Vector2 viewCenterXZ;
@@ -133,6 +146,10 @@ namespace KenyaStreetSim.RealWorld
 
             FocusAllKenya();
             PlanRouteBetweenCities("Nairobi", "Mombasa");
+            if (StartClosedInDriveMode)
+            {
+                SetMapOpen(false);
+            }
         }
 
         private void OnDestroy()
@@ -140,9 +157,37 @@ namespace KenyaStreetSim.RealWorld
             if (Instance == this) Instance = null;
         }
 
+        public void SetMapOpen(bool open)
+        {
+            IsMapOpen = open;
+            if (backdropRoot != null) backdropRoot.SetActive(open);
+            if (open)
+            {
+                overlayDirty = true;
+                if (vectorCanvas != null) vectorCanvas.MarkMapDirty();
+            }
+            OnMapVisibilityChanged?.Invoke(open);
+        }
+
+        public void ToggleMap() => SetMapOpen(!IsMapOpen);
+
+        public void UpdatePlayerPose(Vector2 worldXZ, float headingDeg)
+        {
+            hasPlayerPose = true;
+            playerWorldXZ = worldXZ;
+            playerHeadingDeg = headingDeg;
+            if (IsMapOpen && playerArrowRt != null && mapViewport != null)
+            {
+                Rect r = mapViewport.rect;
+                UpdateEndpointPin(playerArrowRt, true, playerWorldXZ, r.width * 0.5f, r.height * 0.5f);
+                playerArrowRt.localRotation = Quaternion.Euler(0f, 0f, -playerHeadingDeg);
+            }
+        }
+
         private void Update()
         {
             if (World == null || mapViewport == null) return;
+            if (!IsMapOpen) return;
             HandlePanAndZoom();
             UpdateCursorReadout();
             if (overlayDirty)
@@ -220,6 +265,7 @@ namespace KenyaStreetSim.RealWorld
             }
             overlayDirty = true;
             UpdateRouteSummaryUI();
+            OnRoutePlanned?.Invoke(ActiveRoute);
         }
 
         private void ClearRoute()
@@ -234,6 +280,7 @@ namespace KenyaStreetSim.RealWorld
             }
             overlayDirty = true;
             UpdateRouteSummaryUI();
+            OnRoutePlanned?.Invoke(ActiveRoute);
         }
 
         private void HandlePanAndZoom()
@@ -353,10 +400,15 @@ namespace KenyaStreetSim.RealWorld
             int usedLabels = 0;
             int usedPins = 0;
 
-            // 1. Origin & Destination pins
+            // 1. Origin, Destination & Live Player Bus pins
             UpdateEndpointPin(originPinRt, originNodeId >= 0, originXZ, halfW, halfH);
             UpdateEndpointPin(destPinRt, destNodeId >= 0, destXZ, halfW, halfH);
             UpdateEndpointPin(selectedRingRt, selectedNodeId >= 0, selectedXZ, halfW, halfH);
+            if (playerArrowRt != null)
+            {
+                UpdateEndpointPin(playerArrowRt, hasPlayerPose, playerWorldXZ, halfW, halfH);
+                playerArrowRt.localRotation = Quaternion.Euler(0f, 0f, -playerHeadingDeg);
+            }
 
             // 2. Settlements (tiered by zoom so full-Kenya stays super clean and cities expand smoothly!)
             SettlementTier maxTier = SettlementTier.RegionalTown;
@@ -688,7 +740,7 @@ namespace KenyaStreetSim.RealWorld
             {
                 rootCanvas.renderMode = RenderMode.ScreenSpaceCamera;
                 rootCanvas.worldCamera = Camera.main;
-                rootCanvas.planeDistance = 10f;
+                rootCanvas.planeDistance = 0.45f;
             }
             else
             {
@@ -702,6 +754,7 @@ namespace KenyaStreetSim.RealWorld
 
             // Root dark slate ocean backdrop
             var bg = CreatePanel("Backdrop", cgo.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.055f, 0.085f, 0.125f, 1f));
+            backdropRoot = bg;
 
             // Map viewport (fills left + center, leaving 360px right inspector panel, 56px top bar, 38px footer)
             var vpObj = CreatePanel("MapViewport", bg.transform, Vector2.zero, Vector2.one, new Vector2(0f, 38f), new Vector2(-360f, -56f), new Color(0.065f, 0.105f, 0.155f, 1f));
@@ -728,10 +781,13 @@ namespace KenyaStreetSim.RealWorld
             overlayRoot.anchorMax = new Vector2(0.5f, 0.5f);
             overlayRoot.sizeDelta = Vector2.zero;
 
-            // Special markers (Origin green ring, Destination cyan ring, Selected amber ring)
+            // Special markers (Origin green ring, Destination cyan ring, Selected amber ring, Live Player Bus arrow)
             originPinRt = CreateRingMarker("OriginPin", overlayRoot, 18f, new Color(0.15f, 0.95f, 0.45f, 1f));
             destPinRt = CreateRingMarker("DestPin", overlayRoot, 18f, new Color(0.12f, 0.92f, 1.00f, 1f));
             selectedRingRt = CreateRingMarker("SelectedRing", overlayRoot, 22f, new Color(1.00f, 0.78f, 0.18f, 0.85f));
+            playerArrowRt = CreateRingMarker("PlayerBusMarker", overlayRoot, 16f, new Color(1.00f, 0.24f, 0.24f, 1f));
+            var pNose = CreatePanel("Nose", playerArrowRt, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-3f, -2f), new Vector2(3f, 8f), new Color(1f, 0.95f, 0.3f, 1f));
+            pNose.GetComponent<Image>().raycastTarget = false;
 
             // TOP HEADER BAR
             var topBar = CreatePanel("TopBar", bg.transform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -56f), Vector2.zero, new Color(0.04f, 0.06f, 0.10f, 0.96f));
@@ -772,6 +828,7 @@ namespace KenyaStreetSim.RealWorld
             });
             AddToolbarButton(jumpBar.transform, "+", new Color(0.22f, 0.28f, 0.36f, 1f), () => SetCamera(viewCenterXZ, zoomPxPerM * 1.45f));
             AddToolbarButton(jumpBar.transform, "-", new Color(0.22f, 0.28f, 0.36f, 1f), () => SetCamera(viewCenterXZ, zoomPxPerM / 1.45f));
+            AddToolbarButton(jumpBar.transform, "DRIVE [M]", new Color(0.68f, 0.22f, 0.18f, 1f), () => SetMapOpen(false));
 
             // RIGHT INSPECTOR & ROUTE PLANNER SIDEBAR
             var side = CreatePanel("RightSidebar", bg.transform, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-360f, 38f), new Vector2(0f, -56f), new Color(0.05f, 0.075f, 0.115f, 0.98f));
@@ -779,7 +836,8 @@ namespace KenyaStreetSim.RealWorld
             svl.padding = new RectOffset(14, 14, 10, 10);
             svl.spacing = 6f;
             svl.childControlWidth = true;
-            svl.childControlHeight = false;
+            svl.childControlHeight = true;
+            svl.childForceExpandWidth = true;
             svl.childForceExpandHeight = false;
 
             // Stats summary badge
@@ -803,22 +861,24 @@ namespace KenyaStreetSim.RealWorld
 
             // Selected Place / POI inspector card
             var inspCard = CreatePanel("InspectorCard", side.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.085f, 0.12f, 0.175f, 1f));
-            inspCard.AddComponent<LayoutElement>().preferredHeight = 148f;
+            inspCard.AddComponent<LayoutElement>().preferredHeight = 166f;
             var ivl = inspCard.AddComponent<VerticalLayoutGroup>();
-            ivl.padding = new RectOffset(10, 10, 8, 8);
-            ivl.spacing = 6f;
+            ivl.padding = new RectOffset(10, 10, 6, 6);
+            ivl.spacing = 4f;
             ivl.childControlWidth = true;
-            ivl.childControlHeight = false;
+            ivl.childControlHeight = true;
+            ivl.childForceExpandWidth = true;
+            ivl.childForceExpandHeight = false;
 
             inspectorTitleText = CreateText("SelTitle", inspCard.transform, "Nairobi", 17f, FontStyles.Bold, new Color(1f, 0.90f, 0.35f, 1f));
-            inspectorTitleText.gameObject.AddComponent<LayoutElement>().preferredHeight = 22f;
-            inspectorBodyText = CreateText("SelBody", inspCard.transform, "", 12.5f, FontStyles.Normal, new Color(0.84f, 0.90f, 0.95f, 1f));
+            inspectorTitleText.gameObject.AddComponent<LayoutElement>().preferredHeight = 20f;
+            inspectorBodyText = CreateText("SelBody", inspCard.transform, "", 12f, FontStyles.Normal, new Color(0.84f, 0.90f, 0.95f, 1f));
             inspectorBodyText.textWrappingMode = TextWrappingModes.Normal;
-            inspectorBodyText.gameObject.AddComponent<LayoutElement>().preferredHeight = 56f;
+            inspectorBodyText.gameObject.AddComponent<LayoutElement>().preferredHeight = 48f;
 
             var btnRow = new GameObject("RouteBtns", typeof(RectTransform), typeof(HorizontalLayoutGroup));
             btnRow.transform.SetParent(inspCard.transform, false);
-            btnRow.AddComponent<LayoutElement>().preferredHeight = 32f;
+            btnRow.AddComponent<LayoutElement>().preferredHeight = 28f;
             var bhl = btnRow.GetComponent<HorizontalLayoutGroup>();
             bhl.spacing = 6f;
             bhl.childControlWidth = true;
@@ -835,7 +895,7 @@ namespace KenyaStreetSim.RealWorld
                     else { overlayDirty = true; UpdateRouteSummaryUI(); }
                 }
             });
-            AddToolbarButton(btnRow.transform, "PLAN ROUTE TO HERE", new Color(0.08f, 0.48f, 0.62f, 1f), () =>
+            AddToolbarButton(btnRow.transform, "PLAN ROUTE", new Color(0.08f, 0.48f, 0.62f, 1f), () =>
             {
                 if (selectedNodeId >= 0)
                 {
@@ -845,6 +905,16 @@ namespace KenyaStreetSim.RealWorld
                     RunRoutePlanner();
                 }
             });
+
+            var ftBtn = AddToolbarButton(inspCard.transform, "FAST TRAVEL / DRIVE HERE", new Color(0.76f, 0.46f, 0.10f, 1f), () =>
+            {
+                if (selectedNodeId >= 0)
+                {
+                    OnFastTravelRequested?.Invoke(selectedXZ, selectedTitle);
+                    SetMapOpen(false);
+                }
+            });
+            ftBtn.gameObject.AddComponent<LayoutElement>().preferredHeight = 28f;
 
             // Famous Kenyan Bus Corridors quick-test buttons
             var corrHdr = CreateText("CorrHdr", side.transform, "KENYA COACH CORRIDORS (REAL A*)", 12.5f, FontStyles.Bold, new Color(0.65f, 0.80f, 0.95f, 1f));
@@ -912,7 +982,9 @@ namespace KenyaStreetSim.RealWorld
             vl.padding = new RectOffset(10, 10, 8, 8);
             vl.spacing = 4f;
             vl.childControlWidth = true;
-            vl.childControlHeight = false;
+            vl.childControlHeight = true;
+            vl.childForceExpandWidth = true;
+            vl.childForceExpandHeight = false;
 
             var h = CreateText("H", card.transform, title, 12f, FontStyles.Bold, new Color(0.62f, 0.80f, 0.96f, 1f));
             h.gameObject.AddComponent<LayoutElement>().preferredHeight = 16f;
