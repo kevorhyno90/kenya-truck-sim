@@ -26,6 +26,8 @@ namespace KenyaStreetSim.RealWorld
         Unpaved = 1 << 3,
         LinkRamp = 1 << 4,
         Roundabout = 1 << 5,
+        Divided = 1 << 6,
+        SuppressMesh = 1 << 7,
     }
 
     public enum RoadContext : byte
@@ -73,11 +75,67 @@ namespace KenyaStreetSim.RealWorld
         Viewpoint = 9,
     }
 
+    public enum KenyaDistrictKind : byte
+    {
+        CBDCore = 0,
+        FinancialHighrise = 1,
+        ResidentialApartments = 2,
+        SuburbanMaisonettes = 3,
+        CommercialDense = 4,
+        IndustrialWarehouse = 5,
+        CoastalSwahili = 6,
+        RegionalTown = 7,
+    }
+
+    public sealed class KenyaRoundabout
+    {
+        public int id;
+        public Vector2 centerXZ;
+        public float ringRadius;
+        public float roadWidth;
+        public float islandRadius;
+        public byte tier; // 0 = Iconic Monument, 1 = City Landscaped, 2 = Compact Planter
+        public string name;
+
+        public float OuterRadius => ringRadius + roadWidth * 0.5f;
+        public float InnerRadius => Mathf.Max(3.2f, islandRadius);
+    }
+
+    public struct KenyaTrafficSignal
+    {
+        public Vector2 xz;
+        public float yawDeg;
+    }
+
+    public sealed class KenyaDistrictZone
+    {
+        public string name;
+        public string city;
+        public KenyaDistrictKind kind;
+        public Vector2 xz;
+        public float radiusM;
+    }
+
     public struct RoadNode
     {
         public Vector2 xz;
         public float elevationM;
         public byte flags;
+
+        public bool IsJunction => (flags & 1) != 0;
+        public bool IsRoundabout => (flags & 2) != 0;
+        /// <summary>Vertical road layer: 0 = ground (+0.08 m), 1 = elevated Nairobi Expressway viaduct (+8.2 m), 2 = upper flyover (+13.5 m).</summary>
+        public int Layer => (flags >> 2) & 0x3;
+
+        public float DeckLiftMeters()
+        {
+            return Layer switch
+            {
+                1 => 8.2f,
+                2 => 13.5f,
+                _ => 0.08f,
+            };
+        }
     }
 
     public sealed class RoadEdge
@@ -101,22 +159,93 @@ namespace KenyaStreetSim.RealWorld
         public bool IsOneWay => (flags & RealRoadFlags.OneWay) != 0;
         public bool IsUnpaved => (flags & RealRoadFlags.Unpaved) != 0;
         public bool IsBridge => (flags & RealRoadFlags.Bridge) != 0;
+        public bool IsLinkRamp => (flags & RealRoadFlags.LinkRamp) != 0;
         public bool IsRoundabout => (flags & RealRoadFlags.Roundabout) != 0;
+        public bool IsDivided => (flags & RealRoadFlags.Divided) != 0;
+        public bool IsMeshSuppressed => (flags & RealRoadFlags.SuppressMesh) != 0;
+
+        /// <summary>
+        /// Half-width of the raised central boulevard / highway median for unified FL_DIVIDED roads.
+        /// 0 for normal undivided streets & single-carriageway highways.
+        /// </summary>
+        public float MedianHalfWidthMeters()
+        {
+            if (!IsDivided || IsUnpaved || IsRoundabout) return 0f;
+            if (roadClass == RealRoadClass.Motorway) return 0.72f; // Concrete center Jersey barrier on Nairobi Expressway
+            return roadClass <= RealRoadClass.Primary ? 0.95f : 0.75f; // Lush green planted Kenyan boulevard median
+        }
+
+        /// <summary>
+        /// Clean micro-layer vertical priority offset (in metres) so higher-priority highways & roundabouts
+        /// never Z-fight with cross-streets at intersections while staying invisible to vehicle suspension.
+        /// </summary>
+        public float PriorityLayerOffset()
+        {
+            if (IsRoundabout) return 0.026f;
+            if (IsDivided) return 0.018f;
+            return roadClass switch
+            {
+                RealRoadClass.Motorway => 0.022f,
+                RealRoadClass.Trunk => 0.015f,
+                RealRoadClass.Primary => 0.011f,
+                RealRoadClass.Secondary => 0.007f,
+                RealRoadClass.UrbanArterial => 0.003f,
+                _ => 0.000f,
+            };
+        }
+
+        /// <summary>
+        /// Effective number of driving lanes (generously ETS2-wide in cities & unified FL_DIVIDED corridors).
+        /// </summary>
+        public int EffectiveLaneCount()
+        {
+            bool inCity = context <= RoadContext.Urban;
+            int n = Math.Max(2, (int)lanes);
+            if (IsDivided)
+            {
+                if (roadClass == RealRoadClass.Motorway) return 6; // 3 lanes each direction on Nairobi Expressway!
+                return roadClass <= RealRoadClass.Primary ? (inCity ? 4 : 4) : 4; // 2 crisp wide lanes per side!
+            }
+            if (roadClass == RealRoadClass.Motorway)
+                return IsLinkRamp ? 2 : 3;
+            if (inCity)
+            {
+                if (roadClass == RealRoadClass.Trunk) return IsOneWay ? Math.Clamp(n, 2, 3) : 4;
+                if (roadClass == RealRoadClass.Primary) return IsOneWay ? Math.Clamp(n, 2, 3) : 4;
+                if (roadClass == RealRoadClass.Secondary || roadClass == RealRoadClass.UrbanArterial) return Math.Clamp(n, 2, 2);
+            }
+            return Math.Clamp(n, 2, 4);
+        }
 
         public float HalfWidthMeters()
         {
+            bool inCity = context <= RoadContext.Urban;
+            int n = EffectiveLaneCount();
+            if (IsDivided)
+            {
+                float med = MedianHalfWidthMeters();
+                if (roadClass == RealRoadClass.Motorway)
+                    return med + 3 * 3.35f + 0.95f; // ~11.72 m half-width = majestic 23.4 m 6-lane divided Expressway!
+                int perSide = Math.Max(2, n / 2);
+                float lw = roadClass <= RealRoadClass.Primary ? 3.35f : 3.15f;
+                return med + perSide * lw + (inCity ? 0.55f : 1.05f); // ~8.2 m half-width = majestic 16.4 m divided boulevard!
+            }
+            if (roadClass == RealRoadClass.Motorway)
+                return IsLinkRamp ? 4.45f : 5.85f;
+            if (IsOneWay && inCity)
+            {
+                return n >= 3 ? 5.25f : 4.15f;
+            }
             float laneW = roadClass switch
             {
-                RealRoadClass.Motorway => 3.75f,
-                RealRoadClass.Trunk => 3.65f,
-                RealRoadClass.Primary => 3.5f,
-                RealRoadClass.Secondary => 3.3f,
-                RealRoadClass.UrbanArterial => 3.4f,
-                _ => 3.0f,
+                RealRoadClass.Trunk => inCity ? 3.35f : 3.60f,
+                RealRoadClass.Primary => inCity ? 3.25f : 3.45f,
+                RealRoadClass.Secondary => inCity ? 3.15f : 3.30f,
+                RealRoadClass.UrbanArterial => 3.10f,
+                _ => 2.95f,
             };
-            int n = Math.Max(2, (int)lanes);
-            float shoulder = roadClass <= RealRoadClass.Primary ? 1.5f : 0.7f;
-            return n * laneW * 0.5f + shoulder;
+            float shoulder = roadClass <= RealRoadClass.Primary ? (inCity ? 0.55f : 1.30f) : (inCity ? 0.45f : 0.75f);
+            return Mathf.Clamp(n * laneW * 0.5f + shoulder, 3.65f, 7.25f);
         }
     }
 
@@ -183,6 +312,9 @@ namespace KenyaStreetSim.RealWorld
         public RoadEdge[] Edges { get; private set; }
         public KenyaSettlement[] Settlements { get; private set; }
         public KenyaPoi[] Pois { get; private set; }
+        public KenyaRoundabout[] Roundabouts { get; private set; }
+        public KenyaTrafficSignal[] TrafficSignals { get; private set; }
+        public KenyaDistrictZone[] Districts { get; private set; }
 
         // Graph adjacency: node -> list of (edgeIndex, neighborNode, forward)
         public struct AdjEntry
@@ -193,10 +325,13 @@ namespace KenyaStreetSim.RealWorld
         }
         public List<AdjEntry>[] Adjacency { get; private set; }
 
-        // 512m spatial grid over road edges for fast tile streaming & map culling
+        // 512m spatial grid over road edges, POIs, settlements, roundabouts, and traffic signals
         public const float SpatialCellSize = 512f;
         private readonly Dictionary<long, List<int>> edgeGrid = new Dictionary<long, List<int>>();
         private readonly Dictionary<long, List<int>> poiGrid = new Dictionary<long, List<int>>();
+        private readonly Dictionary<long, List<int>> settlementGrid = new Dictionary<long, List<int>>();
+        private readonly Dictionary<long, List<int>> roundaboutGrid = new Dictionary<long, List<int>>();
+        private readonly Dictionary<long, List<int>> signalGrid = new Dictionary<long, List<int>>();
 
         public static KenyaWorldData LoadDefault(bool forceReload = false)
         {
@@ -222,7 +357,7 @@ namespace KenyaStreetSim.RealWorld
                     throw new InvalidDataException("Invalid kenya_world.bin header magic.");
 
                 uint version = br.ReadUInt32();
-                if (version != 1)
+                if (version != 1 && version != 2)
                     throw new InvalidDataException($"Unsupported kenya_world.bin version {version}.");
 
                 double lat0 = br.ReadDouble();
@@ -332,6 +467,56 @@ namespace KenyaStreetSim.RealWorld
                         nearestNodeId = br.ReadInt32(),
                     };
                 }
+
+                if (version >= 2)
+                {
+                    int rbtCount = br.ReadInt32();
+                    data.Roundabouts = new KenyaRoundabout[rbtCount];
+                    for (int i = 0; i < rbtCount; i++)
+                    {
+                        data.Roundabouts[i] = new KenyaRoundabout
+                        {
+                            id = i,
+                            centerXZ = new Vector2(br.ReadSingle(), br.ReadSingle()),
+                            ringRadius = br.ReadSingle(),
+                            roadWidth = br.ReadSingle(),
+                            islandRadius = br.ReadSingle(),
+                            tier = br.ReadByte(),
+                            name = ReadStr(br),
+                        };
+                    }
+
+                    int sigCount = br.ReadInt32();
+                    data.TrafficSignals = new KenyaTrafficSignal[sigCount];
+                    for (int i = 0; i < sigCount; i++)
+                    {
+                        data.TrafficSignals[i] = new KenyaTrafficSignal
+                        {
+                            xz = new Vector2(br.ReadSingle(), br.ReadSingle()),
+                            yawDeg = br.ReadSingle(),
+                        };
+                    }
+
+                    int distCount = br.ReadInt32();
+                    data.Districts = new KenyaDistrictZone[distCount];
+                    for (int i = 0; i < distCount; i++)
+                    {
+                        data.Districts[i] = new KenyaDistrictZone
+                        {
+                            name = ReadStr(br),
+                            city = ReadStr(br),
+                            kind = (KenyaDistrictKind)br.ReadByte(),
+                            xz = new Vector2(br.ReadSingle(), br.ReadSingle()),
+                            radiusM = br.ReadSingle(),
+                        };
+                    }
+                }
+                else
+                {
+                    data.Roundabouts = Array.Empty<KenyaRoundabout>();
+                    data.TrafficSignals = Array.Empty<KenyaTrafficSignal>();
+                    data.Districts = Array.Empty<KenyaDistrictZone>();
+                }
             }
 
             data.BuildIndices();
@@ -386,6 +571,61 @@ namespace KenyaStreetSim.RealWorld
                 }
                 list.Add(i);
             }
+
+            for (int i = 0; i < Settlements.Length; i++)
+            {
+                int cx = Mathf.FloorToInt(Settlements[i].xz.x / SpatialCellSize);
+                int cz = Mathf.FloorToInt(Settlements[i].xz.y / SpatialCellSize);
+                long key = CellKey(cx, cz);
+                if (!settlementGrid.TryGetValue(key, out var list))
+                {
+                    list = new List<int>(2);
+                    settlementGrid[key] = list;
+                }
+                list.Add(i);
+            }
+
+            if (Roundabouts != null)
+            {
+                for (int i = 0; i < Roundabouts.Length; i++)
+                {
+                    var r = Roundabouts[i];
+                    float pad = r.OuterRadius + 16f;
+                    int cx0 = Mathf.FloorToInt((r.centerXZ.x - pad) / SpatialCellSize);
+                    int cx1 = Mathf.FloorToInt((r.centerXZ.x + pad) / SpatialCellSize);
+                    int cz0 = Mathf.FloorToInt((r.centerXZ.y - pad) / SpatialCellSize);
+                    int cz1 = Mathf.FloorToInt((r.centerXZ.y + pad) / SpatialCellSize);
+                    for (int cx = cx0; cx <= cx1; cx++)
+                    {
+                        for (int cz = cz0; cz <= cz1; cz++)
+                        {
+                            long key = CellKey(cx, cz);
+                            if (!roundaboutGrid.TryGetValue(key, out var list))
+                            {
+                                list = new List<int>(4);
+                                roundaboutGrid[key] = list;
+                            }
+                            list.Add(i);
+                        }
+                    }
+                }
+            }
+
+            if (TrafficSignals != null)
+            {
+                for (int i = 0; i < TrafficSignals.Length; i++)
+                {
+                    int cx = Mathf.FloorToInt(TrafficSignals[i].xz.x / SpatialCellSize);
+                    int cz = Mathf.FloorToInt(TrafficSignals[i].xz.y / SpatialCellSize);
+                    long key = CellKey(cx, cz);
+                    if (!signalGrid.TryGetValue(key, out var list))
+                    {
+                        list = new List<int>(4);
+                        signalGrid[key] = list;
+                    }
+                    list.Add(i);
+                }
+            }
         }
 
         public static long CellKey(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
@@ -398,6 +638,95 @@ namespace KenyaStreetSim.RealWorld
         public IReadOnlyList<int> GetPoisInCell(int cx, int cz)
         {
             return poiGrid.TryGetValue(CellKey(cx, cz), out var list) ? list : Array.Empty<int>();
+        }
+
+        public IReadOnlyList<int> GetSettlementsInCell(int cx, int cz)
+        {
+            return settlementGrid.TryGetValue(CellKey(cx, cz), out var list) ? list : Array.Empty<int>();
+        }
+
+        public IReadOnlyList<int> GetRoundaboutsInCell(int cx, int cz)
+        {
+            return roundaboutGrid.TryGetValue(CellKey(cx, cz), out var list) ? list : Array.Empty<int>();
+        }
+
+        public IReadOnlyList<int> GetTrafficSignalsInCell(int cx, int cz)
+        {
+            return signalGrid.TryGetValue(CellKey(cx, cz), out var list) ? list : Array.Empty<int>();
+        }
+
+        public KenyaRoundabout FindContainingRoundabout(Vector2 worldXZ, float extraMarginM = 0f)
+        {
+            int cx = Mathf.FloorToInt(worldXZ.x / SpatialCellSize);
+            int cz = Mathf.FloorToInt(worldXZ.y / SpatialCellSize);
+            var ids = GetRoundaboutsInCell(cx, cz);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                var r = Roundabouts[ids[i]];
+                float lim = r.OuterRadius + extraMarginM;
+                if ((worldXZ - r.centerXZ).sqrMagnitude <= lim * lim)
+                    return r;
+            }
+            return null;
+        }
+
+        public KenyaDistrictZone FindDistrictAt(Vector2 worldXZ)
+        {
+            if (Districts == null || Districts.Length == 0) return null;
+            KenyaDistrictZone best = null;
+            float bestRatio = 1.0f;
+            for (int i = 0; i < Districts.Length; i++)
+            {
+                var d = Districts[i];
+                float dx = worldXZ.x - d.xz.x;
+                float dz = worldXZ.y - d.xz.y;
+                float r2 = d.radiusM * d.radiusM;
+                float sq = dx * dx + dz * dz;
+                if (sq <= r2)
+                {
+                    float ratio = Mathf.Sqrt(sq) / Mathf.Max(1f, d.radiusM);
+                    // Prefer smaller, more specific districts (e.g., River Road or Upper Hill over broad Nairobi)
+                    float score = ratio * 0.7f + (d.radiusM / 3000f) * 0.3f;
+                    if (best == null || score < bestRatio)
+                    {
+                        bestRatio = score;
+                        best = d;
+                    }
+                }
+            }
+            return best;
+        }
+
+        public bool IsInsideAnyPark(Vector2 worldXZ)
+        {
+            if (Parks == null) return false;
+            for (int i = 0; i < Parks.Length; i++)
+            {
+                var p = Parks[i];
+                if (worldXZ.x < p.boundsMin.x || worldXZ.x > p.boundsMax.x ||
+                    worldXZ.y < p.boundsMin.y || worldXZ.y > p.boundsMax.y) continue;
+                for (int r = 0; r < p.rings.Length; r++)
+                {
+                    if (PointInPolygon(worldXZ, p.rings[r])) return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool PointInPolygon(Vector2 pt, Vector2[] poly)
+        {
+            if (poly == null || poly.Length < 3) return false;
+            bool inside = false;
+            int n = poly.Length;
+            for (int i = 0, j = n - 1; i < n; j = i++)
+            {
+                if (((poly[i].y > pt.y) != (poly[j].y > pt.y)) &&
+                    (pt.x < (poly[j].x - poly[i].x) * (pt.y - poly[i].y) / ((poly[j].y - poly[i].y) + 1e-6f) + poly[i].x))
+                {
+                    inside = !inside;
+                }
+            }
+            return inside;
         }
 
         public int FindNearestNode(Vector2 worldXZ, float maxRadiusM = 5000f)

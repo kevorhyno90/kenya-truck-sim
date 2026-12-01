@@ -87,10 +87,12 @@ namespace KenyaStreetSim.Editor
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
-            var texTarmacAlb = LoadTex("Assets/KenyaStreetSim/Textures/Tarmac_Albedo.png");
+            var texTarmacAlb = EnsureCleanAsphaltTexture();
             var texTarmacNrm = LoadTex("Assets/KenyaStreetSim/Textures/Tarmac_Normal.png");
             var texMurramAlb = LoadTex("Assets/KenyaStreetSim/Textures/Murram_Albedo.png");
             var texMurramNrm = LoadTex("Assets/KenyaStreetSim/Textures/Murram_Normal.png");
+            var texCabroAlb  = LoadTex("Assets/KenyaStreetSim/Textures/Cabro_Albedo.png");
+            var texCabroNrm  = LoadTex("Assets/KenyaStreetSim/Textures/Cabro_Normal.png");
             var texTerrainNrm = LoadTex("Assets/KenyaStreetSim/Textures/TerrainMicroDetail_Normal.png");
             var texOfficeAlb = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Albedo.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/WindowFacade_Albedo.png");
             var texOfficeNrm = LoadTex("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Normal.png") ?? LoadTex("Assets/KenyaStreetSim/Textures/WindowFacade_Normal.png");
@@ -103,38 +105,64 @@ namespace KenyaStreetSim.Editor
             var texMabatiAlb  = LoadTex("Assets/KenyaStreetSim/Textures/Mabati_Albedo.png");
             var texMabatiNrm  = LoadTex("Assets/KenyaStreetSim/Textures/Mabati_Normal.png");
 
-            bank.matTarmac          = SaveMat("RW_Tarmac", urpLit, new Color(0.58f, 0.60f, 0.63f), 0.18f, 0f, texTarmacAlb, texTarmacNrm, new Vector2(1.2f, 1.2f));
+            bank.matTarmac          = SaveMat("RW_Tarmac", urpLit, new Color(0.88f, 0.90f, 0.92f), 0.16f, 0f, texTarmacAlb, null, new Vector2(1.0f, 1.0f));
             bank.matMurram          = SaveMat("RW_Murram", urpLit, new Color(0.72f, 0.44f, 0.30f), 0.12f, 0f, texMurramAlb, texMurramNrm, new Vector2(1.5f, 1.5f));
-            bank.matWhiteLine       = SaveMat("RW_WhiteLine", urpLit, new Color(0.95f, 0.96f, 0.98f), 0.25f, 0f);
-            bank.matYellowLine      = SaveMat("RW_YellowLine", urpLit, new Color(0.96f, 0.74f, 0.14f), 0.25f, 0f);
-            bank.matCurb            = SaveMat("RW_Curb", urpLit, new Color(0.72f, 0.72f, 0.70f), 0.22f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
+            bank.matCabroSidewalk   = SaveMat("RW_CabroSidewalk", urpLit, new Color(0.78f, 0.77f, 0.75f), 0.22f, 0f, texCabroAlb, texCabroNrm, new Vector2(2.6f, 2.6f));
+            bank.matViaductConcrete = SaveMat("RW_ViaductConcrete", urpLit, new Color(0.82f, 0.82f, 0.80f), 0.24f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
+            bank.matWhiteLine       = SaveMat("RW_WhiteLine", urpLit, new Color(0.98f, 0.99f, 1.00f), 0.22f, 0f);
+            bank.matYellowLine      = SaveMat("RW_YellowLine", urpLit, new Color(0.98f, 0.76f, 0.10f), 0.24f, 0f);
+            bank.matCurb            = SaveMat("RW_Curb", urpLit, new Color(0.84f, 0.84f, 0.82f), 0.24f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
             bank.matTerrain         = SaveMat("RW_Terrain", urpLit, Color.white, 0.08f, 0f, null, texTerrainNrm, new Vector2(24f, 24f));
             bank.matWater           = SaveMat("RW_Water", urpLit, new Color(0.06f, 0.34f, 0.54f), 0.88f, 0.12f);
             bank.matSgrRail         = SaveMat("RW_SgrRail", urpLit, new Color(0.42f, 0.44f, 0.48f), 0.55f, 0.65f);
-            bank.matSignGreen       = SaveMat("RW_KeNhaGreen", urpLit, new Color(0.05f, 0.36f, 0.18f), 0.32f, 0.05f);
-            bank.matSteel           = SaveMat("RW_Steel", urpLit, new Color(0.55f, 0.58f, 0.62f), 0.68f, 0.82f);
+            bank.matSignGreen       = SaveMat("RW_KeNhaGreen", urpLit, new Color(0.04f, 0.38f, 0.18f), 0.34f, 0.05f);
+            bank.matStreetSignBlue  = SaveMat("RW_StreetSignBlue", urpLit, new Color(0.06f, 0.26f, 0.54f), 0.38f, 0.08f);
+            bank.matExpresswayCanopy = SaveMat("RW_ExpresswayCanopy", urpLit, new Color(0.05f, 0.20f, 0.48f), 0.52f, 0.22f);
+            bank.matSteel           = SaveMat("RW_Steel", urpLit, new Color(0.56f, 0.60f, 0.64f), 0.66f, 0.78f);
 
-            bank.matSkyscraperGlass = SaveMat("RW_SkyscraperGlass", urpLit, new Color(0.68f, 0.80f, 0.92f), 0.88f, 0.45f, texWinAlb, texWinNrm, new Vector2(3f, 8f));
-            bank.matOfficeFacade    = SaveMat("RW_OfficeFacade", urpLit, Color.white, 0.42f, 0.10f, texOfficeAlb, texOfficeNrm, new Vector2(2f, 5f));
-            bank.matStationConcrete = SaveMat("RW_StationConcrete", urpLit, new Color(0.84f, 0.82f, 0.78f), 0.28f, 0f, texConcAlb, texConcNrm, new Vector2(3f, 3f));
-            bank.matPlasterWarm     = SaveMat("RW_PlasterWarm", urpLit, new Color(0.84f, 0.74f, 0.58f), 0.22f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
-            bank.matPlasterCream    = SaveMat("RW_PlasterCream", urpLit, new Color(0.90f, 0.87f, 0.80f), 0.24f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
-            bank.matMabatiRoof      = SaveMat("RW_Mabati", urpLit, new Color(0.64f, 0.24f, 0.20f), 0.45f, 0.35f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
-            bank.matCoralStone      = SaveMat("RW_CoralStone", urpLit, new Color(0.76f, 0.68f, 0.54f), 0.14f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(4f, 4f));
-            bank.matTusksWhite      = SaveMat("RW_TusksWhite", urpLit, new Color(0.97f, 0.96f, 0.93f), 0.58f, 0.08f);
-            bank.matCraneRed        = SaveMat("RW_CraneRed", urpLit, new Color(0.80f, 0.18f, 0.14f), 0.48f, 0.35f);
+            // Real Nairobi & Kenyan Architectural Palette
+            bank.matSkyscraperGlass   = SaveMat("RW_SkyscraperGlass", urpLit, new Color(0.24f, 0.44f, 0.60f), 0.90f, 0.58f);
+            bank.matDarkGlassTower    = SaveMat("RW_DarkGlassTower", urpLit, new Color(0.12f, 0.18f, 0.24f), 0.92f, 0.62f);
+            bank.matOfficeFacade      = SaveMat("RW_OfficeFacade", urpLit, new Color(0.92f, 0.91f, 0.88f), 0.36f, 0.08f, texOfficeAlb, texOfficeNrm, new Vector2(1.5f, 3.5f));
+            bank.matStationConcrete   = SaveMat("RW_StationConcrete", urpLit, new Color(0.84f, 0.82f, 0.78f), 0.26f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
+            bank.matPlasterWarm       = SaveMat("RW_PlasterWarm", urpLit, new Color(0.86f, 0.76f, 0.60f), 0.20f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
+            bank.matPlasterCream      = SaveMat("RW_PlasterCream", urpLit, new Color(0.93f, 0.90f, 0.83f), 0.22f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
+            bank.matPlasterTerracotta = SaveMat("RW_PlasterTerracotta", urpLit, new Color(0.76f, 0.46f, 0.32f), 0.20f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
+            bank.matMabatiRoof        = SaveMat("RW_Mabati", urpLit, new Color(0.56f, 0.22f, 0.18f), 0.42f, 0.36f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
+            bank.matMabatiBlueGreen   = SaveMat("RW_MabatiBlueGreen", urpLit, new Color(0.18f, 0.36f, 0.42f), 0.44f, 0.40f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
+            bank.matRoofTileRed       = SaveMat("RW_RoofTileRed", urpLit, new Color(0.68f, 0.24f, 0.14f), 0.30f, 0.06f, texMabatiAlb, texMabatiNrm, new Vector2(3f, 3f));
+            bank.matDarkMetalTrim     = SaveMat("RW_DarkMetalTrim", urpLit, new Color(0.16f, 0.18f, 0.20f), 0.56f, 0.72f);
+            bank.matGlassEmissive     = SaveEmissiveMat("RW_GlassEmissive", urpLit, new Color(0.95f, 0.86f, 0.64f), new Color(1.10f, 0.90f, 0.55f), 0.85f);
+            bank.matCanopyAccent      = SaveMat("RW_CanopyAccent", urpLit, new Color(0.08f, 0.46f, 0.24f), 0.42f, 0.12f);
+            bank.matCoralStone        = SaveMat("RW_CoralStone", urpLit, new Color(0.84f, 0.78f, 0.66f), 0.16f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
+            bank.matTusksWhite        = SaveMat("RW_TusksWhite", urpLit, new Color(0.97f, 0.96f, 0.93f), 0.58f, 0.08f);
+            bank.matCraneRed          = SaveMat("RW_CraneRed", urpLit, new Color(0.80f, 0.18f, 0.14f), 0.48f, 0.35f);
+
+            // Emissive Streetlights, Traffic Signals, Roundabout Landscaping & Kenyan National Colors
+            bank.matLampGlowWarm     = SaveEmissiveMat("RW_LampGlowWarm", urpLit, new Color(1.0f, 0.95f, 0.80f), new Color(2.4f, 2.0f, 1.3f), 0.9f);
+            bank.matSignalRed        = SaveEmissiveMat("RW_SignalRed", urpLit, new Color(0.95f, 0.14f, 0.10f), new Color(2.6f, 0.2f, 0.12f), 0.85f);
+            bank.matSignalAmber      = SaveEmissiveMat("RW_SignalAmber", urpLit, new Color(0.98f, 0.72f, 0.08f), new Color(2.4f, 1.5f, 0.10f), 0.85f);
+            bank.matSignalGreen      = SaveEmissiveMat("RW_SignalGreen", urpLit, new Color(0.10f, 0.92f, 0.34f), new Color(0.20f, 2.4f, 0.65f), 0.85f);
+            bank.matRoundaboutGrass  = SaveMat("RW_RoundaboutGrass", urpLit, new Color(0.20f, 0.50f, 0.20f), 0.10f, 0f);
+            bank.matBlackKerb        = SaveMat("RW_BlackKerb", urpLit, new Color(0.14f, 0.15f, 0.17f), 0.20f, 0f);
+            bank.matFlowerMagenta    = SaveMat("RW_FlowerMagenta", urpLit, new Color(0.84f, 0.16f, 0.52f), 0.22f, 0f);
+            bank.matFlowerGold       = SaveMat("RW_FlowerGold", urpLit, new Color(0.96f, 0.74f, 0.12f), 0.22f, 0f);
+            bank.matKenyanFlagBlack  = SaveMat("RW_FlagBlack", urpLit, new Color(0.08f, 0.08f, 0.09f), 0.22f, 0f);
+            bank.matKenyanFlagRed    = SaveMat("RW_FlagRed", urpLit, new Color(0.76f, 0.10f, 0.12f), 0.22f, 0f);
+            bank.matKenyanFlagGreen  = SaveMat("RW_FlagGreen", urpLit, new Color(0.06f, 0.44f, 0.18f), 0.22f, 0f);
 
             // Buildings & Infrastructure GLBs
-            bank.prefabBusTerminal    = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_BusStation_Depot.glb");
-            bank.prefabBusStage       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_BusStage_Terminal.glb");
-            bank.prefabHighwayHotel   = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Highway_Hotel_Eatery.glb");
-            bank.prefabPetrolStation  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_PetrolStation_Modern.glb");
-            bank.prefabPlaza3Story    = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Plaza_3Story.glb");
-            bank.prefabShopDuka       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Shop_Duka_2Story.glb");
-            bank.prefabMarketCluster  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Market_Cluster.glb");
-            bank.prefabSchoolCompound = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_School_Compound.glb");
-            bank.prefabFootbridge     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Pedestrian_Footbridge.glb");
-            bank.prefabGuardrail      = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Highway_Guardrail.glb");
+            bank.prefabBusTerminal        = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_BusStation_Depot.glb");
+            bank.prefabBusStage           = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_BusStage_Terminal.glb");
+            bank.prefabHighwayHotel       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Highway_Hotel_Eatery.glb");
+            bank.prefabPetrolStation      = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_PetrolStation_Modern.glb");
+            bank.prefabPlaza3Story        = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Plaza_3Story.glb");
+            bank.prefabShopDuka           = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Shop_Duka_2Story.glb");
+            bank.prefabMarketCluster      = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Market_Cluster.glb");
+            bank.prefabSchoolCompound     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_School_Compound.glb");
+            bank.prefabFootbridge         = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaMegaPack/Kenya_Pedestrian_Footbridge.glb");
+            bank.prefabGuardrail          = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Highway_Guardrail.glb");
+            bank.prefabRoundaboutMonument = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Roundabout_Monument.glb");
 
             // Real Kenyan Trees
             bank.treeAcacia     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Acacia_Real.glb");
@@ -196,6 +224,55 @@ namespace KenyaStreetSim.Editor
         private static Texture2D LoadTex(string path) => AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         private static GameObject LoadGo(string path) => AssetDatabase.LoadAssetAtPath<GameObject>(path);
 
+        private static Texture2D EnsureCleanAsphaltTexture()
+        {
+            string texPath = $"{RealMatFolder}/RW_Asphalt_Clean.png";
+            var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (existing != null) return existing;
+
+            const int sz = 256;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGB24, true);
+            var rng = new System.Random(25407);
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    // Clean ETS2 dark charcoal asphalt with crisp fine stone aggregate & subtle longitudinal tire polish
+                    float u = (float)x / sz;
+                    float tireTrack = Mathf.Exp(-Mathf.Pow((u - 0.28f) * 9f, 2f)) + Mathf.Exp(-Mathf.Pow((u - 0.72f) * 9f, 2f));
+                    float fine = ((float)rng.NextDouble() - 0.5f) * 0.048f;
+                    float micro = (Mathf.PerlinNoise(x * 0.09f, y * 0.09f) - 0.5f) * 0.025f;
+                    float baseV = 0.215f - tireTrack * 0.018f + fine + micro;
+                    tex.SetPixel(x, y, new Color(
+                        Mathf.Clamp01(baseV * 0.98f),
+                        Mathf.Clamp01(baseV * 1.00f),
+                        Mathf.Clamp01(baseV * 1.04f),
+                        1f));
+                }
+            }
+            tex.Apply();
+            File.WriteAllBytes(texPath, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(texPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.anisoLevel = 8;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+        }
+
+        private static Material SaveEmissiveMat(string name, Shader shader, Color baseCol, Color emissionCol, float smoothness)
+        {
+            var mat = SaveMat(name, shader, baseCol, smoothness, 0.10f);
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", emissionCol);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
         private static Material SaveMat(
             string name, Shader shader, Color color, float smoothness, float metallic,
             Texture2D alb = null, Texture2D nrm = null, Vector2? tiling = null)
@@ -214,13 +291,13 @@ namespace KenyaStreetSim.Editor
             mat.SetColor("_BaseColor", color);
             mat.SetFloat("_Smoothness", smoothness);
             mat.SetFloat("_Metallic", metallic);
-            if (alb != null) mat.SetTexture("_BaseMap", alb);
-            if (nrm != null)
-            {
-                mat.SetTexture("_BumpMap", nrm);
-                mat.EnableKeyword("_NORMALMAP");
-            }
-            if (tiling.HasValue) mat.SetTextureScale("_BaseMap", tiling.Value);
+            mat.SetTexture("_BaseMap", alb);
+            mat.SetTexture("_BumpMap", nrm);
+            if (nrm != null) mat.EnableKeyword("_NORMALMAP");
+            else mat.DisableKeyword("_NORMALMAP");
+            mat.DisableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", Color.black);
+            mat.SetTextureScale("_BaseMap", tiling ?? Vector2.one);
             EditorUtility.SetDirty(mat);
             return mat;
         }

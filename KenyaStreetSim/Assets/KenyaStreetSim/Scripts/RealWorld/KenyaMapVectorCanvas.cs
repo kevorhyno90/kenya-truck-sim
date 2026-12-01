@@ -23,11 +23,13 @@ namespace KenyaStreetSim.RealWorld
         public bool ShowSecondaryRoads { get; set; } = true;
 
         // ETS2-inspired dark cartographic palette
-        private static readonly Color ColKenyaLand = new Color(0.105f, 0.130f, 0.155f, 1.00f);
-        private static readonly Color ColBorder = new Color(0.86f, 0.78f, 0.56f, 0.78f);
-        private static readonly Color ColCoast = new Color(0.24f, 0.64f, 0.88f, 0.92f);
-        private static readonly Color ColLakeEdge = new Color(0.18f, 0.58f, 0.84f, 0.95f);
-        private static readonly Color ColLakeFill = new Color(0.08f, 0.28f, 0.44f, 0.78f);
+        private static readonly Color ColKenyaLand = new Color(0.115f, 0.145f, 0.175f, 1.00f);
+        private static readonly Color ColIndianOcean = new Color(0.055f, 0.255f, 0.435f, 0.96f);
+        private static readonly Color ColOceanShelf = new Color(0.095f, 0.380f, 0.600f, 0.72f);
+        private static readonly Color ColBorder = new Color(0.88f, 0.80f, 0.58f, 0.84f);
+        private static readonly Color ColCoast = new Color(0.32f, 0.76f, 0.98f, 0.96f);
+        private static readonly Color ColLakeEdge = new Color(0.24f, 0.68f, 0.94f, 0.96f);
+        private static readonly Color ColLakeFill = new Color(0.075f, 0.325f, 0.535f, 0.92f);
         private static readonly Color ColParkEdge = new Color(0.26f, 0.64f, 0.34f, 0.72f);
         private static readonly Color ColParkFill = new Color(0.14f, 0.36f, 0.20f, 0.32f);
         private static readonly Color ColSgrRail = new Color(0.70f, 0.88f, 0.98f, 0.72f);
@@ -75,14 +77,17 @@ namespace KenyaStreetSim.RealWorld
 
             float zoom = PixelsPerWorldMeter;
 
-            // 0. Kenya landmass fill (so the Indian Ocean & neighboring territory read cleanly like ETS2's atlas)
+            // 0. Kenya landmass fill first, then Indian Ocean drawn ON TOP of the 12nm maritime border strip so sapphire ocean hugs Mombasa/Kilifi/Malindi/Lamu beaches cleanly!
             if (World.BorderPolylines != null)
             {
                 for (int i = 0; i < World.BorderPolylines.Length; i++)
                 {
-                    AddClosedPolygon(vh, World.BorderPolylines[i], ColKenyaLand, ColBorder, 2.2f, rect);
+                    AddClosedPolygon(vh, World.BorderPolylines[i], ColKenyaLand, ColBorder, 2.2f, rect, 8f);
                 }
             }
+
+            // 0b. INDIAN OCEAN maritime water fill hugging Kenya's entire eastern coast (Somalia/Kiunga -> Lamu -> Malindi -> Kilifi -> Mombasa -> Diani -> Vanga -> Tanzania!)
+            EmitIndianOceanPolygon(vh, rect);
 
             // 1. National Parks (budget-capped & screen-size filtered so major highways ALWAYS get full vertex budget!)
             if (ShowParks && World.Parks != null)
@@ -163,6 +168,23 @@ namespace KenyaStreetSim.RealWorld
 
                     Color col = edge.IsUnpaved && rc >= RealRoadClass.Secondary ? ColUnpavedTint : baseCol;
                     AddPolyline(vh, edge.points, col, widthPx, rect, minPixelStepSq);
+                }
+            }
+
+            // 5b. Crisp Roundabout Islands when zoomed into city street level (matches 3D world 1:1!)
+            if (zoom >= 0.14f && World.Roundabouts != null)
+            {
+                Color rbtRing = new Color(0.96f, 0.62f, 0.24f, 0.95f);
+                Color rbtGreen = new Color(0.20f, 0.64f, 0.30f, 0.92f);
+                for (int i = 0; i < World.Roundabouts.Length && vh.currentVertCount < 60500; i++)
+                {
+                    var r = World.Roundabouts[i];
+                    if (r.centerXZ.x < viewMin.x || r.centerXZ.x > viewMax.x || r.centerXZ.y < viewMin.y || r.centerXZ.y > viewMax.y) continue;
+                    Vector2 cPx = WorldToLocal(r.centerXZ);
+                    float rPx = Mathf.Max(3.5f, r.ringRadius * zoom);
+                    float inPx = Mathf.Max(2.0f, r.InnerRadius * zoom);
+                    AddCircleRing(vh, cPx, rPx, Mathf.Clamp(r.roadWidth * zoom * 0.45f, 1.8f, 4.5f), rbtRing);
+                    AddFilledCircle(vh, cPx, inPx, rbtGreen);
                 }
             }
 
@@ -250,19 +272,64 @@ namespace KenyaStreetSim.RealWorld
             }
         }
 
+        private Vector2[] cachedOceanWorldPoly;
+        private Vector2[] cachedShelfWorldPoly;
+
+        private void EmitIndianOceanPolygon(VertexHelper vh, Rect clip)
+        {
+            if (World == null || World.Projection == null) return;
+            if (cachedOceanWorldPoly == null)
+            {
+                // Exact East African Indian Ocean coastline from Somalia -> Kiunga -> Lamu -> Malindi -> Kilifi -> Mombasa -> Diani -> Vanga -> Tanga, extending deep east into the Indian Ocean!
+                (double lat, double lon)[] coastLL =
+                {
+                    ( 6.50, 49.00), ( 2.00, 45.30), ( 0.40, 43.30), (-0.40, 42.60),
+                    (-1.45, 41.72), (-1.67, 41.56), (-1.82, 41.44),
+                    (-2.08, 41.15), (-2.27, 40.91), (-2.55, 40.58), (-2.75, 40.30),
+                    (-3.00, 40.16), (-3.22, 40.13), (-3.39, 39.99), (-3.63, 39.85),
+                    (-3.93, 39.75), (-4.06, 39.68), (-4.28, 39.59), (-4.52, 39.42),
+                    (-4.67, 39.22), (-5.20, 39.06), (-7.00, 39.35), (-11.00, 40.20),
+                    (-11.00, 56.00), ( 6.50, 56.00),
+                };
+                cachedOceanWorldPoly = new Vector2[coastLL.Length];
+                for (int i = 0; i < coastLL.Length; i++)
+                    cachedOceanWorldPoly[i] = World.Projection.LatLonToWorld(coastLL[i].lat, coastLL[i].lon);
+
+                // Coastal shallow-water turquoise shelf band (~35 km offshore)
+                (double lat, double lon)[] shelfLL =
+                {
+                    (-1.45, 41.72), (-1.67, 41.56), (-2.08, 41.15), (-2.27, 40.91),
+                    (-2.55, 40.58), (-3.00, 40.16), (-3.22, 40.13), (-3.63, 39.85),
+                    (-4.06, 39.68), (-4.28, 39.59), (-4.67, 39.22), (-5.20, 39.06),
+                    (-5.30, 39.48), (-4.75, 39.64), (-4.12, 40.06), (-3.25, 40.52),
+                    (-2.30, 41.32), (-1.55, 42.10),
+                };
+                cachedShelfWorldPoly = new Vector2[shelfLL.Length];
+                for (int i = 0; i < shelfLL.Length; i++)
+                    cachedShelfWorldPoly[i] = World.Projection.LatLonToWorld(shelfLL[i].lat, shelfLL[i].lon);
+            }
+
+            AddClosedPolygon(vh, cachedOceanWorldPoly, ColIndianOcean, ColCoast, 1.2f, clip, 6f);
+            AddClosedPolygon(vh, cachedShelfWorldPoly, ColOceanShelf, Color.clear, 0f, clip, 6f);
+        }
+
         private readonly List<Vector2> polyScreenBuf = new List<Vector2>(256);
         private readonly List<int> earIdxBuf = new List<int>(256);
 
         private void AddClosedPolygon(VertexHelper vh, Vector2[] ring, Color fillCol, Color edgeCol, float edgePx, Rect clip, float decimateStepSq = 12f)
         {
             if (ring == null || ring.Length < 3) return;
-            AddPolyline(vh, ring, edgeCol, edgePx, clip, decimateStepSq);
+            if (edgePx > 0.05f && edgeCol.a > 0.01f)
+            {
+                AddPolyline(vh, ring, edgeCol, edgePx, clip, decimateStepSq);
+            }
 
-            // Screen-space decimate ring for fast, exact concave ear-clipping fill
+            // Adaptive stride ensures huge lakes like Lake Victoria ALWAYS stay <= 180 verts and fill cleanly!
+            int stride = Mathf.Max(1, ring.Length / 180);
             polyScreenBuf.Clear();
             Vector2 prev = WorldToLocal(ring[0]);
             polyScreenBuf.Add(prev);
-            for (int i = 1; i < ring.Length; i++)
+            for (int i = stride; i < ring.Length; i += stride)
             {
                 Vector2 p = WorldToLocal(ring[i]);
                 if ((p - prev).sqrMagnitude >= decimateStepSq)
@@ -367,6 +434,41 @@ namespace KenyaStreetSim.RealWorld
 
             vh.AddTriangle(idx, idx + 1, idx + 2);
             vh.AddTriangle(idx, idx + 2, idx + 3);
+        }
+
+        private static void AddCircleRing(VertexHelper vh, Vector2 c, float radius, float halfW, Color col)
+        {
+            const int segs = 14;
+            if (vh.currentVertCount + segs * 4 >= 64000) return;
+            Vector2 prev = c + new Vector2(radius, 0f);
+            for (int i = 1; i <= segs; i++)
+            {
+                float a = (i / (float)segs) * Mathf.PI * 2f;
+                Vector2 cur = c + new Vector2(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius);
+                AddSegment(vh, prev, cur, halfW, col);
+                prev = cur;
+            }
+        }
+
+        private static void AddFilledCircle(VertexHelper vh, Vector2 c, float radius, Color col)
+        {
+            const int segs = 12;
+            if (vh.currentVertCount + segs + 2 >= 64000) return;
+            int baseV = vh.currentVertCount;
+            UIVertex v = UIVertex.simpleVert;
+            v.color = col;
+            v.position = c;
+            vh.AddVert(v);
+            for (int i = 0; i < segs; i++)
+            {
+                float a = (i / (float)segs) * Mathf.PI * 2f;
+                v.position = c + new Vector2(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius);
+                vh.AddVert(v);
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                vh.AddTriangle(baseV, baseV + 1 + i, baseV + 1 + ((i + 1) % segs));
+            }
         }
     }
 }

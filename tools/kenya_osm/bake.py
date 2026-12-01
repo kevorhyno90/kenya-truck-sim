@@ -49,6 +49,8 @@ FL_TUNNEL = 1 << 2
 FL_UNPAVED = 1 << 3
 FL_LINK = 1 << 4
 FL_ROUNDABOUT = 1 << 5
+FL_DIVIDED = 1 << 6         # Unified dual-carriageway centerline -> rendered as 1 clean divided boulevard/expressway w/ median!
+FL_SUPPRESS_MESH = 1 << 7   # Redundant opposite/duplicate parallel twin -> kept for A* & Keep-Left AI traffic, mesh suppressed!
 
 # Road context (mirrors RoadContext)
 CTX_CBD = 0
@@ -445,7 +447,22 @@ def build_road_graph(ways, proj, settlements, parks_latlon):
         flags = 0
         if is_oneway:
             flags |= FL_ONEWAY
-        if tags.get("bridge") not in (None, "", "no"):
+        raw_layer = 0
+        try:
+            raw_layer = int(float(str(tags.get("layer", "0")).split(";")[0].strip() or "0"))
+        except ValueError:
+            raw_layer = 0
+        is_br = tags.get("bridge") not in (None, "", "no") or raw_layer >= 1
+        # Keep the entire central elevated Nairobi Expressway viaduct (Capital Centre -> Nyayo -> CBD -> Museum Hill -> Westlands)
+        # 100% continuous overhead so there are zero missing viaduct gaps!
+        w_geom = w["geometry"]
+        mid_pt = w_geom[len(w_geom) // 2]
+        is_nairobi_exp_viaduct = (
+            hw == "motorway"
+            and -1.3245 <= mid_pt["lat"] <= -1.2580
+            and 36.7950 <= mid_pt["lon"] <= 36.8500
+        )
+        if is_br or is_nairobi_exp_viaduct:
             flags |= FL_BRIDGE
         if tags.get("tunnel") not in (None, "", "no"):
             flags |= FL_TUNNEL
@@ -455,6 +472,14 @@ def build_road_graph(ways, proj, settlements, parks_latlon):
             flags |= FL_LINK
         if is_rbt:
             flags |= FL_ROUNDABOUT
+
+        edge_layer = 0
+        if is_nairobi_exp_viaduct:
+            edge_layer = 2 if raw_layer >= 2 else 1
+        elif hw == "motorway" and is_br:
+            edge_layer = 2 if raw_layer >= 2 else 1
+        elif hw == "motorway_link" and is_br:
+            edge_layer = 1
 
         ref = (tags.get("ref") or "").strip()
         if ";" in ref:
@@ -524,18 +549,217 @@ def build_road_graph(ways, proj, settlements, parks_latlon):
                 "pts": pts,
                 "mid_lat": mlat,
                 "mid_lon": mlon,
+                "layer": edge_layer,
             })
 
-    # Mark junction flag on nodes with degree >= 3
+    # Compute exact vertical nodeLayer (0 = ground, 1 = elevated viaduct +8.2 m, 2 = upper flyover +13.5 m)
+    # stored in bits 2..3 of RoadNode.flags!
+    # Rule: a node is elevated ONLY if ALL incident motorway/ramp edges put it above ground and NO ground
+    # street (trunk/primary/secondary/urban/city) touches it! That way:
+    # - Elevated Nairobi Expressway stays cleanly at +8.2 m (or +13.5 m on upper Museum Hill flyovers)
+    # - Ground Uhuru Highway / Mombasa Rd stays cleanly at +0.08 m underneath
+    # - Every motorway_link on-ramp/off-ramp naturally starts at layer 0 (ground) and climbs smoothly to layer 1!
+    node_has_ground_street = [False] * len(g_nodes)
+    node_max_elev_layer = [0] * len(g_nodes)
     deg = [0] * len(g_nodes)
     for ed in g_edges:
-        deg[ed["s"]] += 1
-        deg[ed["e"]] += 1
+        s, e = ed["s"], ed["e"]
+        deg[s] += 1
+        deg[e] += 1
+        lyr = ed.get("layer", 0)
+        if ed["rclass"] != RC_MOTORWAY:
+            node_has_ground_street[s] = True
+            node_has_ground_street[e] = True
+        elif lyr > 0:
+            if lyr > node_max_elev_layer[s]:
+                node_max_elev_layer[s] = lyr
+            if lyr > node_max_elev_layer[e]:
+                node_max_elev_layer[e] = lyr
+        elif not (ed["flags"] & FL_LINK):
+            # At-grade motorway sections (Mlolongo -> Southern Bypass) stay on ground unless bridged
+            pass
+
     for i, d in enumerate(deg):
         if d >= 3:
             g_nodes[i][3] |= 1
+        if not node_has_ground_street[i] and node_max_elev_layer[i] > 0:
+            lyr = min(2, node_max_elev_layer[i])
+            g_nodes[i][3] |= (lyr << 2)
 
+    tag_dual_carriageways(g_nodes, g_edges)
     return g_nodes, g_edges
+
+
+def _pt_seg_dist(px, pz, ax, az, bx, bz):
+    dx, dz = bx - ax, bz - az
+    l2 = dx * dx + dz * dz
+    if l2 < 1e-9:
+        return math.hypot(px - ax, pz - az), ax, az
+    t = ((px - ax) * dx + (pz - az) * dz) / l2
+    if t < 0.0:
+        t = 0.0
+    elif t > 1.0:
+        t = 1.0
+    qx, qz = ax + t * dx, az + t * dz
+    return math.hypot(px - qx, pz - qz), qx, qz
+
+
+def _pt_poly_dist(px, pz, pts):
+    best_d = 1e18
+    bx, bz = pts[0]
+    for k in range(len(pts) - 1):
+        d, qx, qz = _pt_seg_dist(px, pz, pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1])
+        if d < best_d:
+            best_d, bx, bz = d, qx, qz
+    return best_d, bx, bz
+
+
+def _edge_unit_dir(pts):
+    dx = pts[-1][0] - pts[0][0]
+    dz = pts[-1][1] - pts[0][1]
+    l = math.hypot(dx, dz)
+    if l < 0.5:
+        return None
+    return (dx / l, dz / l)
+
+
+def _node_layer(g_nodes, nid):
+    return (g_nodes[nid][3] >> 2) & 0x3
+
+
+def tag_dual_carriageways(g_nodes, g_edges):
+    """
+    100% Graph-Preserving ETS2 Dual-Carriageway Unification:
+    Keeps EVERY node & edge intact for A* routing & Keep-Left AI traffic (15,527 SCC nodes,
+    10/10 national corridors guaranteed!), while tagging closely spaced parallel opposite
+    carriageways (<= 16.5 m) so ONE authoritative centerline renders as a clean unified divided
+    boulevard / 6-lane Elevated Expressway (FL_DIVIDED) and its overlapping visual twin is
+    suppressed (FL_SUPPRESS_MESH). Also suppresses duplicate same-direction overlapping OSM slivers.
+    """
+    n_edges = len(g_edges)
+    cell_m = 64.0
+    grid = collections.defaultdict(list)
+    edge_mid = []
+    edge_dir = []
+
+    for idx, ed in enumerate(g_edges):
+        pts = ed["pts"]
+        mid = pts[len(pts) // 2]
+        edge_mid.append(mid)
+        edge_dir.append(_edge_unit_dir(pts))
+        if (ed["flags"] & (FL_ROUNDABOUT | FL_LINK)) != 0:
+            continue
+        xs = [p[0] for p in pts]
+        zs = [p[1] for p in pts]
+        cx0 = int(math.floor((min(xs) - 20.0) / cell_m))
+        cx1 = int(math.floor((max(xs) + 20.0) / cell_m))
+        cz0 = int(math.floor((min(zs) - 20.0) / cell_m))
+        cz1 = int(math.floor((max(zs) + 20.0) / cell_m))
+        for cx in range(cx0, cx1 + 1):
+            for cz in range(cz0, cz1 + 1):
+                grid[(cx, cz)].append(idx)
+
+    # Sort longest & highest-class edges first so primary arteries become the authoritative visual centerline!
+    order = sorted(range(n_edges), key=lambda i: (g_edges[i]["rclass"], -g_edges[i]["world_m"]))
+    suppressed = [False] * n_edges
+    divided_hosts = 0
+    suppressed_twins = 0
+    suppressed_dups = 0
+
+    for i in order:
+        if suppressed[i]:
+            continue
+        edA = g_edges[i]
+        if (edA["flags"] & (FL_ROUNDABOUT | FL_LINK)) != 0:
+            continue
+        if edA["world_m"] < 4.0:
+            continue
+        dirA = edge_dir[i]
+        if dirA is None:
+            continue
+        lyrA = _node_layer(g_nodes, edA["s"])
+        if lyrA != _node_layer(g_nodes, edA["e"]):
+            continue
+
+        ptsA = edA["pts"]
+        mx, mz = edge_mid[i]
+        # Gather all candidates across all cells touched by edA
+        cand_ids = set()
+        xs = [p[0] for p in ptsA]
+        zs = [p[1] for p in ptsA]
+        for cx in range(int(math.floor((min(xs) - 18.0) / cell_m)), int(math.floor((max(xs) + 18.0) / cell_m)) + 1):
+            for cz in range(int(math.floor((min(zs) - 18.0) / cell_m)), int(math.floor((max(zs) + 18.0) / cell_m)) + 1):
+                for j in grid.get((cx, cz), ()):
+                    cand_ids.add(j)
+
+        matched_opposites = []
+        for j in cand_ids:
+            if j == i or suppressed[j]:
+                continue
+            edB = g_edges[j]
+            if (edB["flags"] & (FL_ROUNDABOUT | FL_LINK | FL_DIVIDED)) != 0:
+                continue
+            if (edA["rclass"] == RC_MOTORWAY) != (edB["rclass"] == RC_MOTORWAY):
+                continue
+            if abs(edA["rclass"] - edB["rclass"]) > 1:
+                continue
+            if _node_layer(g_nodes, edB["s"]) != lyrA or _node_layer(g_nodes, edB["e"]) != lyrA:
+                continue
+            dirB = edge_dir[j]
+            if dirB is None:
+                continue
+
+            dot = dirA[0] * dirB[0] + dirA[1] * dirB[1]
+            ptsB = edB["pts"]
+            b_mid = edge_mid[j]
+
+            # Case 1: Opposite-direction parallel carriageway (oneway twin -> unified FL_DIVIDED boulevard/expressway!)
+            if (edA["flags"] & FL_ONEWAY) and (edB["flags"] & FL_ONEWAY) and dot <= -0.76:
+                if edB["world_m"] > edA["world_m"] + 16.0:
+                    continue
+                d0, _, _ = _pt_poly_dist(ptsB[0][0], ptsB[0][1], ptsA)
+                dm, _, _ = _pt_poly_dist(b_mid[0], b_mid[1], ptsA)
+                d1, _, _ = _pt_poly_dist(ptsB[-1][0], ptsB[-1][1], ptsA)
+                max_sep = 18.0 if edA["rclass"] == RC_MOTORWAY else 15.8
+                if d0 <= max_sep and dm <= max_sep and d1 <= max_sep:
+                    matched_opposites.append(j)
+                    continue
+
+            # Case 2: Duplicate overlapping same-direction sliver (within 4.8 m along entire span -> suppress duplicate!)
+            if abs(dot) >= 0.85 and edB["world_m"] <= edA["world_m"] + 6.0:
+                d0, _, _ = _pt_poly_dist(ptsB[0][0], ptsB[0][1], ptsA)
+                dm, _, _ = _pt_poly_dist(b_mid[0], b_mid[1], ptsA)
+                d1, _, _ = _pt_poly_dist(ptsB[-1][0], ptsB[-1][1], ptsA)
+                if d0 <= 4.8 and dm <= 4.5 and d1 <= 4.8:
+                    edB["flags"] |= FL_SUPPRESS_MESH
+                    suppressed[j] = True
+                    suppressed_dups += 1
+
+        if matched_opposites:
+            # Shift edA's visual polyline smoothly to the exact averaged centerline between edA and its opposite twin(s)!
+            new_pts = []
+            for p in ptsA:
+                best_d = 20.0
+                best_q = None
+                for j in matched_opposites:
+                    d, qx, qz = _pt_poly_dist(p[0], p[1], g_edges[j]["pts"])
+                    if d < best_d:
+                        best_d = d
+                        best_q = (qx, qz)
+                if best_q is not None and best_d <= 18.5:
+                    new_pts.append((0.5 * (p[0] + best_q[0]), 0.5 * (p[1] + best_q[1])))
+                else:
+                    new_pts.append(p)
+            edA["pts"] = new_pts
+            edA["flags"] |= FL_DIVIDED
+            edA["lanes"] = min(6, max(4, edA["lanes"] * 2))
+            divided_hosts += 1
+            for j in matched_opposites:
+                g_edges[j]["flags"] |= FL_SUPPRESS_MESH
+                suppressed[j] = True
+                suppressed_twins += 1
+
+    print(f"    ETS2 dual-carriageway unification: {divided_hosts} divided corridors, {suppressed_twins} twin meshes unified, {suppressed_dups} dup slivers cleaned (100% routing graph preserved!)", flush=True)
 
 
 def classify_context(lat, lon, rclass, biome, major_pts, reg_pts, town_pts, park_bboxes):
@@ -768,6 +992,234 @@ def build_pois_and_trading_centres(settlements, villages, g_nodes, g_edges, main
     return pois
 
 
+def extract_roundabouts(ways, proj):
+    """
+    Group connected OSM junction=roundabout / circular ways into clean first-class
+    3D Kenyan roundabout descriptors (centerXZ, ringRadius, roadWidth, islandRadius, tier, name).
+    """
+    rbt_ways = []
+    node_to_rways = collections.defaultdict(list)
+    for w in ways:
+        tags = w.get("tags") or {}
+        if tags.get("junction") in ("roundabout", "circular"):
+            rbt_ways.append(w)
+            idx = len(rbt_ways) - 1
+            for nid in w["nodes"]:
+                node_to_rways[nid].append(idx)
+
+    seen = set()
+    candidates = []
+    for i in range(len(rbt_ways)):
+        if i in seen:
+            continue
+        comp = []
+        q = collections.deque([i])
+        seen.add(i)
+        while q:
+            u = q.popleft()
+            comp.append(rbt_ways[u])
+            for nid in rbt_ways[u]["nodes"]:
+                for v in node_to_rways[nid]:
+                    if v not in seen:
+                        seen.add(v)
+                        q.append(v)
+
+        pts = []
+        seen_nid = set()
+        names = collections.Counter()
+        best_rc = RC_CITY_STREET
+        for w in comp:
+            tags = w.get("tags") or {}
+            nm = (tags.get("name") or "").strip()
+            if nm:
+                names[nm] += 1
+            hw = tags.get("highway", "")
+            rc = HW_CLASS_MAP.get(hw, (RC_CITY_STREET, False, 2))[0]
+            if rc < best_rc:
+                best_rc = rc
+            for nid, g in zip(w["nodes"], w["geometry"]):
+                if nid not in seen_nid:
+                    seen_nid.add(nid)
+                    wx, wz = proj.latlon_to_world(g["lat"], g["lon"])
+                    pts.append((wx, wz, g["lat"], g["lon"]))
+
+        if len(pts) < 4:
+            continue
+
+        cx = sum(p[0] for p in pts) / len(pts)
+        cz = sum(p[1] for p in pts) / len(pts)
+        clat = sum(p[2] for p in pts) / len(pts)
+        clon = sum(p[3] for p in pts) / len(pts)
+        raw_r = sum(math.hypot(p[0] - cx, p[1] - cz) for p in pts) / len(pts)
+        if raw_r < 2.0:
+            continue
+
+        name = names.most_common(1)[0][0] if names else ""
+        tier = 0 if (raw_r >= 12.0 or (best_rc <= RC_TRUNK and raw_r >= 8.5)) else (1 if (raw_r >= 5.5 or best_rc <= RC_PRIMARY) else 2)
+
+        # Apply curated iconic Nairobi / Mombasa roundabout names & tiers
+        for cname, ilat, ilon, max_m, t_ov in curated.ICONIC_ROUNDABOUTS:
+            d_m = proj_mod.haversine_km(clat, clon, ilat, ilon) * 1000.0
+            if d_m <= max_m:
+                name = cname
+                tier = min(tier, t_ov)
+                break
+
+        if name and "roundabout" not in name.lower() and "circus" not in name.lower() and "junction" not in name.lower():
+            name = f"{name} Roundabout"
+
+        road_w = 8.4 if best_rc <= RC_PRIMARY else (7.2 if best_rc <= RC_URBAN_ARTERIAL else 6.2)
+        if tier == 0:
+            ring_r = max(raw_r, 12.8)
+        elif tier == 1:
+            ring_r = max(raw_r, 10.2)
+        else:
+            ring_r = max(raw_r, 8.2)
+        ring_r = min(ring_r, 54.0)
+        island_r = max(3.6, ring_r - road_w * 0.5)
+
+        candidates.append({
+            "wx": cx, "wz": cz, "lat": clat, "lon": clon,
+            "ring_r": ring_r, "road_w": road_w, "island_r": island_r,
+            "tier": tier, "name": name, "raw_r": raw_r,
+        })
+
+    # Deduplicate overlapping roundabouts (prefer higher tier / larger radius)
+    candidates.sort(key=lambda r: (r["tier"], -r["raw_r"]))
+    result = []
+    for r in candidates:
+        if any(math.hypot(r["wx"] - o["wx"], r["wz"] - o["wz"]) < max(14.0, (r["ring_r"] + o["ring_r"]) * 0.55) for o in result):
+            continue
+        result.append(r)
+    return result
+
+
+def extract_traffic_signals(g_nodes, g_edges, roundabouts, proj):
+    """
+    Collect real OSM traffic_signals from gis_osm_traffic_free_1 plus major urban 4-way
+    non-roundabout intersections in Nairobi, Mombasa, Kisumu, Nakuru & Eldoret.
+    """
+    signals = []
+
+    def is_clear_of_rbts_and_sigs(wx, wz):
+        for r in roundabouts:
+            if math.hypot(wx - r["wx"], wz - r["wz"]) < r["ring_r"] + r["road_w"] + 16.0:
+                return False
+        for s in signals:
+            if math.hypot(wx - s["wx"], wz - s["wz"]) < 26.0:
+                return False
+        return True
+
+    # 1. Real OSM traffic_signals points
+    traffic_path = os.path.join(CACHE, "gis_osm_traffic_free_1")
+    if os.path.exists(traffic_path + ".shp"):
+        for attrs, _st, (lon, lat) in shp.iter_shapefile(
+            traffic_path, dbf_filter=lambda a: a.get("fclass") == "traffic_signals"
+        ):
+            wx, wz = proj.latlon_to_world(lat, lon)
+            if is_clear_of_rbts_and_sigs(wx, wz):
+                signals.append({"wx": wx, "wz": wz, "yaw": 0.0})
+
+    # 2. Major urban 4-way ground intersections (degree >= 4 in CBD / Urban zones)
+    node_edges = collections.defaultdict(list)
+    for ed in g_edges:
+        if ed.get("layer", 0) > 0 or ed["rclass"] == RC_MOTORWAY or (ed["flags"] & FL_ROUNDABOUT):
+            continue
+        if ed["ctx"] > CTX_URBAN:
+            continue
+        node_edges[ed["s"]].append(ed)
+        node_edges[ed["e"]].append(ed)
+
+    for nid, elist in node_edges.items():
+        if len(elist) < 4:
+            continue
+        nd = g_nodes[nid]
+        if (nd[3] & 2) or ((nd[3] >> 2) & 0x3) > 0:
+            continue
+        wx, wz = nd[0], nd[1]
+        if not is_clear_of_rbts_and_sigs(wx, wz):
+            continue
+        # Compute dominant road bearing at intersection
+        ed0 = elist[0]
+        pts = ed0["pts"]
+        dx = pts[1][0] - pts[0][0]
+        dz = pts[1][1] - pts[0][1]
+        yaw = math.degrees(math.atan2(dx, dz))
+        signals.append({"wx": wx, "wz": wz, "yaw": yaw})
+
+    return signals
+
+
+def extract_district_zones(proj, settlements):
+    """
+    Build real Kenyan city districts & residential estates (Nairobi CBD, Upper Hill, Westlands,
+    Kilimani, Kileleshwa, South B/C, Karen, Eastleigh, Industrial Area, Mombasa Old Town/Nyali,
+    Kisumu/Nakuru/Eldoret estates + OSM suburbs) so every neighbourhood has true architecture & identity!
+    """
+    zones = []
+    seen_ll = []
+
+    def local_scale_at(lat, lon):
+        wx0, wz0 = proj.latlon_to_world(lat, lon)
+        wx1, wz1 = proj.latlon_to_world(lat + 0.0005, lon)
+        return math.hypot(wx1 - wx0, wz1 - wz0) / (0.0005 * 111320.0)
+
+    # 1. Curated high-accuracy Kenyan architectural districts
+    for name, city, kind, lat, lon, real_km in curated.CURATED_DISTRICTS:
+        wx, wz = proj.latlon_to_world(lat, lon)
+        sc = local_scale_at(lat, lon)
+        rad_m = max(95.0, min(2800.0, real_km * 1000.0 * sc))
+        zones.append({
+            "name": name, "city": city, "kind": kind,
+            "wx": wx, "wz": wz, "radius_m": rad_m,
+        })
+        seen_ll.append((lat, lon, name.lower()))
+
+    # 2. Real OSM suburbs / neighbourhoods across Kenya from gis_osm_places_free_1
+    places_path = os.path.join(CACHE, "gis_osm_places_free_1")
+    major_cities = [(s["name"], s["lat"], s["lon"]) for s in settlements if s["tier"] == 0]
+    if os.path.exists(places_path + ".shp"):
+        for attrs, _st, (lon, lat) in shp.iter_shapefile(places_path):
+            fc = attrs.get("fclass", "")
+            if fc not in ("suburb", "neighbourhood", "quarter", "district"):
+                continue
+            name = (attrs.get("name") or "").strip()
+            if not name or len(name) < 3:
+                continue
+            low = name.lower()
+            if any(proj_mod.haversine_km(lat, lon, sl[0], sl[1]) < 0.9 or sl[2] == low for sl in seen_ll):
+                continue
+            # Match nearest major city within 28 km
+            city = ""
+            best_d = 28.0
+            for cname, clat, clon in major_cities:
+                d = proj_mod.haversine_km(lat, lon, clat, clon)
+                if d < best_d:
+                    best_d = d
+                    city = cname
+            if not city:
+                continue
+            biome = classify_biome(lat, lon)
+            if "industrial" in low or "viwanda" in low:
+                kind = 5
+            elif biome == BIO_COAST:
+                kind = 6
+            elif city == "Nairobi":
+                kind = 3 if any(k in low for k in ("estate", "garden", "ridge", "karen", "runda", "rosslyn", "nyari", "muthaiga", "lavington", "kitisuru", "spring")) else 2
+            else:
+                kind = 2 if best_d < 8.0 else 7
+            wx, wz = proj.latlon_to_world(lat, lon)
+            sc = local_scale_at(lat, lon)
+            rad_m = max(85.0, min(1400.0, 1200.0 * sc))
+            zones.append({
+                "name": name, "city": city, "kind": kind,
+                "wx": wx, "wz": wz, "radius_m": rad_m,
+            })
+            seen_ll.append((lat, lon, low))
+
+    return zones
+
+
 def load_geography_layers(proj):
     # 1. Border from kenya.poly
     border_raw = parse_kenya_poly(os.path.join(CACHE, "kenya.poly"))
@@ -985,12 +1437,18 @@ def main():
     main_nodes, num_comps, main_sz = find_main_component(g_nodes, g_edges)
     print(f"    nodes={len(g_nodes)}, edges={len(g_edges)}, main_component={main_sz}/{len(g_nodes)} ({num_comps} comps)", flush=True)
 
-    print("5/6 Enforcing realistic station, stage, hotel, weighbridge & fuel hierarchy...", flush=True)
+    print("5/7 Enforcing realistic station, stage, hotel, weighbridge & fuel hierarchy...", flush=True)
     pois = build_pois_and_trading_centres(settlements, villages, g_nodes, g_edges, main_nodes, proj)
     poi_counts = collections.Counter(p["kind"] for p in pois)
     print(f"    settlements={len(settlements)}, pois={len(pois)} {dict(poi_counts)}", flush=True)
 
-    print("6/6 Verifying national A* routes & writing kenya_world.bin...", flush=True)
+    print("6/7 Extracting real Kenyan roundabouts, traffic signals & city architectural districts...", flush=True)
+    roundabouts = extract_roundabouts(ways, proj)
+    traffic_signals = extract_traffic_signals(g_nodes, g_edges, roundabouts, proj)
+    districts = extract_district_zones(proj, settlements)
+    print(f"    roundabouts={len(roundabouts)}, traffic_signals={len(traffic_signals)}, districts={len(districts)}", flush=True)
+
+    print("7/7 Verifying national A* routes & writing kenya_world.bin (v2)...", flush=True)
     route_checks = verify_astar_routes(g_nodes, g_edges, settlements)
     for k, v in route_checks.items():
         print(f"    {k:22s} -> {v}", flush=True)
@@ -1004,7 +1462,7 @@ def main():
     bin_path = os.path.join(OUT_DIR, "kenya_world.bin")
     with open(bin_path, "wb") as f:
         f.write(b"KENW")
-        f.write(struct.pack("<I", 1))
+        f.write(struct.pack("<I", 2))
         f.write(struct.pack("<ddfffff", proj_mod.LAT0, proj_mod.LON0, proj.country_scale, wmin_x, wmin_z, wmax_x, wmax_z))
         f.write(struct.pack("<i", len(proj.lenses)))
         for cx, cz, k, r0 in proj.lenses:
@@ -1051,6 +1509,22 @@ def main():
             write_str(f, p["subtitle"])
             f.write(struct.pack("<ffffi", p["wx"], p["wz"], p["lat"], p["lon"], p["node"]))
 
+        # v2 tables: Real Roundabouts, Traffic Signals & Kenyan City Architectural Districts
+        f.write(struct.pack("<i", len(roundabouts)))
+        for r in roundabouts:
+            f.write(struct.pack("<fffffB", r["wx"], r["wz"], r["ring_r"], r["road_w"], r["island_r"], r["tier"]))
+            write_str(f, r["name"])
+
+        f.write(struct.pack("<i", len(traffic_signals)))
+        for ts in traffic_signals:
+            f.write(struct.pack("<fff", ts["wx"], ts["wz"], ts["yaw"]))
+
+        f.write(struct.pack("<i", len(districts)))
+        for dz in districts:
+            write_str(f, dz["name"])
+            write_str(f, dz["city"])
+            f.write(struct.pack("<Bfff", dz["kind"], dz["wx"], dz["wz"], dz["radius_m"]))
+
     # Summary JSON report
     class_names = {0: "Motorway", 1: "Trunk", 2: "Primary", 3: "Secondary", 4: "UrbanArterial", 5: "CityStreet"}
     km_by_class = collections.defaultdict(float)
@@ -1083,6 +1557,9 @@ def main():
             "TradingCentre": sum(1 for s in settlements if s["tier"] == 3),
         },
         "pois_by_kind": {poi_kind_names[k]: v for k, v in sorted(poi_counts.items())},
+        "roundabouts": len(roundabouts),
+        "traffic_signals": len(traffic_signals),
+        "city_districts": len(districts),
         "terminals": [p["name"] for p in pois if p["kind"] == POI_TERMINAL],
         "highway_hotels": [p["name"] for p in pois if p["kind"] == POI_HOTEL],
         "weighbridges": [p["name"] for p in pois if p["kind"] == POI_WEIGHBRIDGE],

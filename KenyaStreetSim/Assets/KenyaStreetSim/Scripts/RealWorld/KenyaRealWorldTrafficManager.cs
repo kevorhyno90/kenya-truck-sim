@@ -109,7 +109,11 @@ namespace KenyaStreetSim.RealWorld
                 v.speedMs = Mathf.MoveTowards(v.speedMs, targetSpeed, dt * 11f);
                 AdvanceAlongGraph(v, v.speedMs * dt);
 
-                float y = KenyaRealWorldElevation.SampleElevationAtWorld(world, v.worldXZ) + 0.10f;
+                var ed = world.Edges[v.edgeIndex];
+                float deckLift = (ed.startNode >= 0 && ed.endNode >= 0)
+                    ? Mathf.Lerp(world.Nodes[ed.startNode].DeckLiftMeters(), world.Nodes[ed.endNode].DeckLiftMeters(), v.forward ? ((v.segIndex + v.segT) / Mathf.Max(1, ed.points.Length - 1)) : (1f - (v.segIndex + v.segT) / Mathf.Max(1, ed.points.Length - 1)))
+                    : 0.08f;
+                float y = KenyaRealWorldElevation.SampleElevationAtWorld(world, v.worldXZ) + deckLift + 0.04f;
                 v.go.transform.position = floatingOrigin.WorldToScene(v.worldXZ, y);
                 if (v.heading2.sqrMagnitude > 0.001f)
                 {

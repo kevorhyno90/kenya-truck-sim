@@ -53,6 +53,7 @@ namespace KenyaStreetSim.RealWorld
         private float toastTimer;
         private float nextContextPoll;
         private string lastAnnouncedTown = "";
+        private string lastAnnouncedPoi = "";
 
         private Sprite solidSprite;
         private Sprite circleSprite;
@@ -96,10 +97,11 @@ namespace KenyaStreetSim.RealWorld
 
             tileStreamer.Initialize(World, assetBank, floatingOrigin);
 
-            // Spawn at Nairobi CBD on Uhuru Highway / Mombasa Road departure heading toward Mombasa!
-            var nairobi = World.FindSettlementByName("Nairobi");
-            Vector2 startWorldXZ = nairobi != null ? nairobi.xz : Vector2.zero;
-            SnapToNearestRoadPose(startWorldXZ, out Vector2 roadW, out float roadYaw);
+            // Spawn right on Nairobi CBD's stately divided Uhuru Highway / Kenyatta Ave boulevard (beside Parliament, KICC, Uhuru Park & the Elevated Expressway!)
+            Vector2 startWorldXZ = World.Projection != null
+                ? World.Projection.LatLonToWorld(-1.2896, 36.8180)
+                : Vector2.zero;
+            SnapToNearestRoadPose(startWorldXZ, out Vector2 roadW, out float roadYaw, preferGround: true);
 
             floatingOrigin.SetOriginImmediate(roadW);
             tileStreamer.StreamImmediateAround(roadW, immediateRadius: 1);
@@ -201,6 +203,13 @@ namespace KenyaStreetSim.RealWorld
             if (s != null) HandleFastTravel(s.xz, s.name);
         }
 
+        public void FastTravelToLatLon(double lat, double lon, string label)
+        {
+            if (World == null || World.Projection == null) return;
+            Vector2 targetW = World.Projection.LatLonToWorld(lat, lon);
+            HandleFastTravel(targetW, label);
+        }
+
         private void HandleMapVisibilityChanged(bool mapOpen)
         {
             Time.timeScale = mapOpen ? 0f : 1f;
@@ -220,9 +229,46 @@ namespace KenyaStreetSim.RealWorld
             }
         }
 
+        public void FastTravelToElevatedExpressway()
+        {
+            if (World == null || World.Projection == null) return;
+            Vector2 targetW = World.Projection.LatLonToWorld(-1.2888, 36.8172);
+            // Snap strictly onto a clean non-ramp, non-suppressed elevated Nairobi Expressway main viaduct segment (Layer >= 1)!
+            int bestEdge = -1;
+            int bestSeg = 0;
+            float bestD = float.MaxValue;
+            for (int i = 0; i < World.Edges.Length; i++)
+            {
+                var e = World.Edges[i];
+                if (e.roadClass != RealRoadClass.Motorway || e.IsLinkRamp || e.IsMeshSuppressed || e.points == null || e.points.Length < 2) continue;
+                if (World.Nodes[e.startNode].Layer <= 0 || World.Nodes[e.endNode].Layer <= 0) continue;
+                for (int k = 0; k < e.points.Length - 1; k++)
+                {
+                    Vector2 mid = (e.points[k] + e.points[k + 1]) * 0.5f;
+                    float d = Vector2.Distance(targetW, mid);
+                    if (d < bestD) { bestD = d; bestEdge = i; bestSeg = k; }
+                }
+            }
+            if (bestEdge < 0) return;
+            var ed = World.Edges[bestEdge];
+            Vector2 dir = (ed.points[bestSeg + 1] - ed.points[bestSeg]).normalized;
+            Vector2 left = new Vector2(-dir.y, dir.x); // Keep-Left on unified 6-lane divided Expressway!
+            float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+            float medW = ed.MedianHalfWidthMeters();
+            float laneOff = ed.IsDivided ? (medW + (ed.HalfWidthMeters() - medW) * 0.45f) : 0f;
+            Vector2 posW = Vector2.Lerp(ed.points[bestSeg], ed.points[bestSeg + 1], 0.5f) + left * laneOff;
+            float deckLift = World.Nodes[ed.startNode].DeckLiftMeters();
+            trafficManager?.ClearAll();
+            floatingOrigin.SetOriginImmediate(posW);
+            tileStreamer.StreamImmediateAround(posW, immediateRadius: 1);
+            PlaceVehicleAt(ActiveVehicle, posW, yaw, deckLift + 0.65f);
+            if (streetCamera != null) streetCamera.SnapToTarget();
+            ShowToast("ON ELEVATED NAIROBI EXPRESSWAY VIADUCT — CRUISING ABOVE UHURU HIGHWAY & NAIROBI CBD!");
+        }
+
         private void HandleFastTravel(Vector2 targetWorldXZ, string label)
         {
-            SnapToNearestRoadPose(targetWorldXZ, out Vector2 roadW, out float roadYaw);
+            SnapToNearestRoadPose(targetWorldXZ, out Vector2 roadW, out float roadYaw, preferGround: true);
             trafficManager?.ClearAll();
             floatingOrigin.SetOriginImmediate(roadW);
             tileStreamer.StreamImmediateAround(roadW, immediateRadius: 1);
@@ -260,10 +306,10 @@ namespace KenyaStreetSim.RealWorld
             trafficManager?.SetPlayerTransform(veh != null ? veh.transform : null);
         }
 
-        private void PlaceVehicleAt(KenyaStreetVehicle veh, Vector2 worldXZ, float yawDeg)
+        private void PlaceVehicleAt(KenyaStreetVehicle veh, Vector2 worldXZ, float yawDeg, float extraLift = 0.55f)
         {
             if (veh == null) return;
-            float y = KenyaRealWorldElevation.SampleElevationAtWorld(World, worldXZ) + 0.55f;
+            float y = KenyaRealWorldElevation.SampleElevationAtWorld(World, worldXZ) + extraLift;
             Vector3 scenePos = floatingOrigin.WorldToScene(worldXZ, y);
             Quaternion rot = Quaternion.Euler(0f, yawDeg, 0f);
             veh.transform.SetPositionAndRotation(scenePos, rot);
@@ -277,37 +323,71 @@ namespace KenyaStreetSim.RealWorld
             }
         }
 
-        private void SnapToNearestRoadPose(Vector2 targetW, out Vector2 roadW, out float roadYaw)
+        private void SnapToNearestRoadPose(Vector2 targetW, out Vector2 roadW, out float roadYaw, bool preferGround = true)
         {
             roadW = targetW;
-            roadYaw = 125f;
-            int nid = World.FindNearestNode(targetW, 12000f);
-            if (nid < 0) return;
+            roadYaw = 152f;
+            int cx0 = Mathf.FloorToInt(targetW.x / KenyaWorldData.SpatialCellSize);
+            int cz0 = Mathf.FloorToInt(targetW.y / KenyaWorldData.SpatialCellSize);
 
-            var adj = World.Adjacency[nid];
-            // Prefer Trunk / Motorway / Primary edge near the city!
             int bestEdge = -1;
-            bool bestFwd = true;
-            int bestClass = 99;
-            for (int i = 0; i < adj.Count; i++)
+            int bestSeg = 0;
+            float bestScore = float.MaxValue;
+
+            for (int dx = -1; dx <= 1; dx++)
             {
-                var e = World.Edges[adj[i].edgeIndex];
-                if ((int)e.roadClass < bestClass && e.points != null && e.points.Length >= 2)
+                for (int dz = -1; dz <= 1; dz++)
                 {
-                    bestClass = (int)e.roadClass;
-                    bestEdge = adj[i].edgeIndex;
-                    bestFwd = adj[i].forward;
+                    var cellEdges = World.GetEdgesInCell(cx0 + dx, cz0 + dz);
+                    for (int i = 0; i < cellEdges.Count; i++)
+                    {
+                        var e = World.Edges[cellEdges[i]];
+                        if (e.points == null || e.points.Length < 2 || e.IsRoundabout || e.IsMeshSuppressed) continue;
+                        bool isElev = World.Nodes[e.startNode].Layer > 0 || World.Nodes[e.endNode].Layer > 0;
+                        if (preferGround && isElev) continue;
+                        if (preferGround && e.roadClass == RealRoadClass.Motorway) continue;
+
+                        for (int k = 0; k < e.points.Length - 1; k++)
+                        {
+                            Vector2 mid = (e.points[k] + e.points[k + 1]) * 0.5f;
+                            if (World.FindContainingRoundabout(mid, 6f) != null) continue;
+                            float d = Vector2.Distance(targetW, mid);
+                            // Prefer Trunk / Primary wide boulevards cleanly near target
+                            float classPenalty = e.roadClass <= RealRoadClass.Primary ? 0f : 35f;
+                            float score = d + classPenalty;
+                            if (score < bestScore)
+                            {
+                                bestScore = score;
+                                bestEdge = cellEdges[i];
+                                bestSeg = k;
+                            }
+                        }
+                    }
                 }
             }
-            if (bestEdge < 0) { roadW = World.Nodes[nid].xz; return; }
+
+            if (bestEdge < 0)
+            {
+                int nid = World.FindNearestNode(targetW, 12000f);
+                if (nid >= 0) roadW = World.Nodes[nid].xz;
+                return;
+            }
 
             var edge = World.Edges[bestEdge];
-            Vector2 p0 = bestFwd ? edge.points[0] : edge.points[edge.points.Length - 1];
-            Vector2 p1 = bestFwd ? edge.points[1] : edge.points[edge.points.Length - 2];
+            Vector2 p0 = edge.points[bestSeg];
+            Vector2 p1 = edge.points[bestSeg + 1];
             Vector2 dir = (p1 - p0).normalized;
             Vector2 left = new Vector2(-dir.y, dir.x); // Keep-Left (Kenya LHT!)
-            float laneOff = edge.IsOneWay ? 0f : Mathf.Clamp(edge.HalfWidthMeters() * 0.42f, 1.8f, 3.2f);
-            roadW = Vector2.Lerp(p0, p1, 0.25f) + left * laneOff;
+            int lanes = edge.EffectiveLaneCount();
+            float hw = edge.HalfWidthMeters();
+            float medW = edge.MedianHalfWidthMeters();
+            float maxSafeOff = Mathf.Max(0.4f, hw - 1.75f);
+            float laneOff = edge.IsDivided
+                ? Mathf.Min(maxSafeOff, medW + (hw - medW) * 0.44f)
+                : (edge.IsOneWay
+                    ? (lanes == 2 ? Mathf.Min(maxSafeOff, hw * 0.36f) : 0f)
+                    : Mathf.Min(maxSafeOff, Mathf.Clamp(hw * 0.44f, 1.45f, 2.85f)));
+            roadW = Vector2.Lerp(p0, p1, 0.48f) + left * laneOff;
             roadYaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
         }
 
@@ -351,29 +431,52 @@ namespace KenyaStreetSim.RealWorld
                 if (d < bestTownD) { bestTownD = d; nearestTown = World.Settlements[i]; }
             }
 
-            // Nearest road in current cell
+            // Nearest road in current cell + check if elevated Nairobi Expressway is directly overhead / under our wheels!
             int cx = Mathf.FloorToInt(playerW.x / KenyaWorldData.SpatialCellSize);
             int cz = Mathf.FloorToInt(playerW.y / KenyaWorldData.SpatialCellSize);
             RoadEdge nearEdge = null;
             float bestEdgeD = float.MaxValue;
+            bool underExpressway = false;
+            float busHeightAboveGround = ActiveVehicle != null
+                ? ActiveVehicle.transform.position.y - KenyaRealWorldElevation.SampleElevationAtWorld(World, playerW)
+                : 0f;
+            bool onElevatedDeck = busHeightAboveGround > 4.2f;
+
             var cellEdges = World.GetEdgesInCell(cx, cz);
             for (int i = 0; i < cellEdges.Count; i++)
             {
                 var e = World.Edges[cellEdges[i]];
+                bool eElev = World.Nodes[e.startNode].Layer > 0 || World.Nodes[e.endNode].Layer > 0;
                 for (int k = 0; k < e.points.Length; k++)
                 {
                     float d = Vector2.Distance(playerW, e.points[k]);
+                    if (eElev && !onElevatedDeck && d < 24f) underExpressway = true;
+                    if (eElev != onElevatedDeck && bestEdgeD < 45f) continue;
                     if (d < bestEdgeD) { bestEdgeD = d; nearEdge = e; }
                 }
+            }
+
+            // Nearest recognisable Kenyan Landmark / Terminal / Hotel / District for clear place identity!
+            KenyaPoi nearPoi = null;
+            float bestPoiD = 420f;
+            for (int i = 0; i < World.Pois.Length; i++)
+            {
+                var p = World.Pois[i];
+                if (p.kind == KenyaPoiKind.RoadsidePickup) continue;
+                float d = Vector2.Distance(playerW, p.xz);
+                if (d < bestPoiD) { bestPoiD = d; nearPoi = p; }
             }
 
             if (roadBadgeText != null)
             {
                 if (nearEdge != null)
                 {
-                    string code = string.IsNullOrEmpty(nearEdge.routeRef) ? nearEdge.roadClass.ToString().ToUpperInvariant() : nearEdge.routeRef;
+                    string code = onElevatedDeck ? "EXP"
+                                : (string.IsNullOrEmpty(nearEdge.routeRef) ? nearEdge.roadClass.ToString().ToUpperInvariant() : nearEdge.routeRef);
                     string rname = string.IsNullOrEmpty(nearEdge.name) ? "Kenya Highway" : nearEdge.name;
-                    roadBadgeText.text = $"<color=#4EE870>[{code}]</color>  {rname.ToUpperInvariant()}";
+                    string elevTag = onElevatedDeck ? " <color=#FFD644>(ELEVATED)</color>"
+                                   : (underExpressway ? " <color=#6AE4FF>(UNDER EXPRESSWAY)</color>" : "");
+                    roadBadgeText.text = $"<color=#4EE870>[{code}]</color>  {rname.ToUpperInvariant()}{elevTag}";
                 }
                 else
                 {
@@ -385,9 +488,22 @@ namespace KenyaStreetSim.RealWorld
             {
                 World.Projection.WorldToLatLon(playerW, out double lat, out double lon);
                 float approxRealKm = bestTownD / Mathf.Max(0.01f, World.Projection.LocalScaleAtWorld(playerW)) / 1000f;
-                locationText.text = $"{nearestTown.name.ToUpperInvariant()} ({approxRealKm:F1} km) • {nearestTown.biome}  |  GPS {lat:F3}°, {lon:F3}°";
+                var district = World.FindDistrictAt(playerW);
+                var nearRbt = World.FindContainingRoundabout(playerW, 42f);
+                string placePrefix = district != null
+                    ? $"{district.city.ToUpperInvariant()} — {district.name.ToUpperInvariant()}"
+                    : $"{nearestTown.name.ToUpperInvariant()} ({approxRealKm:F1} km)";
+                string landmarkTag = (nearRbt != null && !string.IsNullOrEmpty(nearRbt.name))
+                    ? $"  •  AT {nearRbt.name.ToUpperInvariant()}"
+                    : (nearPoi != null ? $"  •  NEAR {nearPoi.name.ToUpperInvariant()}" : "");
+                locationText.text = $"{placePrefix}{landmarkTag}  |  {nearestTown.biome}";
 
-                if (bestTownD < 420f && nearestTown.name != lastAnnouncedTown)
+                if (nearPoi != null && bestPoiD < 135f && nearPoi.name != lastAnnouncedPoi)
+                {
+                    lastAnnouncedPoi = nearPoi.name;
+                    ShowToast($"{nearPoi.name.ToUpperInvariant()}  —  {nearPoi.subtitle.ToUpperInvariant()}");
+                }
+                else if (bestTownD < 420f && nearestTown.name != lastAnnouncedTown)
                 {
                     lastAnnouncedTown = nearestTown.name;
                     ShowToast($"ENTERING {nearestTown.name.ToUpperInvariant()} ({nearestTown.tier})");
@@ -468,8 +584,8 @@ namespace KenyaStreetSim.RealWorld
             toastText = CreateText("ToastTxt", tPanel.transform, "", 16f, FontStyles.Bold, new Color(1f, 0.90f, 0.35f, 1f), TextAlignmentOptions.Center);
             Stretch(toastText.rectTransform, 10f, 4f);
 
-            // TOP-LEFT LOCATION & ROAD SHIELD STRIP
-            var locCard = CreatePanel("RoadBanner", driveHudRoot.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -84f), new Vector2(540f, -18f), new Color(0.05f, 0.08f, 0.13f, 0.86f));
+            // TOP-LEFT LOCATION & ROAD SHIELD STRIP (wider for Expressway & Landmark Identity!)
+            var locCard = CreatePanel("RoadBanner", driveHudRoot.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -86f), new Vector2(680f, -18f), new Color(0.05f, 0.08f, 0.13f, 0.88f));
             roadBadgeText = CreateText("RoadBadge", locCard.transform, "[A8] MOMBASA ROAD", 18f, FontStyles.Bold, Color.white, TextAlignmentOptions.MidlineLeft);
             roadBadgeText.rectTransform.anchorMin = new Vector2(0f, 0.5f);
             roadBadgeText.rectTransform.anchorMax = new Vector2(1f, 1f);
@@ -524,7 +640,7 @@ namespace KenyaStreetSim.RealWorld
 
             AddHudButton(actRow.transform, "FULL MAP [M]", new Color(0.10f, 0.50f, 0.34f, 1f), OpenFullMap);
             AddHudButton(actRow.transform, "CAMERA [C]", new Color(0.18f, 0.28f, 0.42f, 1f), () => streetCamera?.CycleMode());
-            AddHudButton(actRow.transform, "NEXT BUS [V]", new Color(0.18f, 0.28f, 0.42f, 1f), CycleNextCoach);
+            AddHudButton(actRow.transform, "EXPWAY", new Color(0.10f, 0.36f, 0.64f, 1f), FastTravelToElevatedExpressway);
             AddHudButton(actRow.transform, "MOMBASA", new Color(0.56f, 0.32f, 0.12f, 1f), () => FastTravelToCity("Mombasa"));
 
             // BOTTOM-RIGHT ETS2 ROUTE ADVISOR + LIVE REAL-KENYA GPS MINIMAP

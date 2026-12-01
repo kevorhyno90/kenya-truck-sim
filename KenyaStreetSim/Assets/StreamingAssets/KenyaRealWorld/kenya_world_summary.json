@@ -5,7 +5,7 @@
     "width_ew": 53.86,
     "height_ns": 61.4
   },
-  "binary_size_mb": 1.91,
+  "binary_size_mb": 1.92,
   "road_graph": {
     "nodes": 16091,
     "edges": 19948,
@@ -35,9 +35,12 @@
     "TruckStop": 6,
     "FuelStation": 164,
     "Airport": 11,
-    "Landmark": 38,
+    "Landmark": 63,
     "Viewpoint": 1
   },
+  "roundabouts": 153,
+  "traffic_signals": 399,
+  "city_districts": 187,
   "terminals": [
     "Machakos Country Bus Station",
     "River Road / Accra Road Coach Offices",

@@ -410,6 +410,30 @@ namespace KenyaStreetSim.RealWorld
                 playerArrowRt.localRotation = Quaternion.Euler(0f, 0f, -playerHeadingDeg);
             }
 
+            // 1b. Maritime & East Africa Cartographic Labels (INDIAN OCEAN, LAKE VICTORIA, LAKE TURKANA, neighboring nations!)
+            if (World.Projection != null)
+            {
+                var waterLabels = new (double lat, double lon, string txt, float sz, Color col)[]
+                {
+                    (-3.45, 41.35, "I N D I A N   O C E A N", 17f, new Color(0.55f, 0.86f, 1.00f, 0.92f)),
+                    (-1.10, 33.40, "LAKE VICTORIA",           14f, new Color(0.55f, 0.86f, 1.00f, 0.92f)),
+                    ( 3.55, 36.05, "LAKE TURKANA",            11f, new Color(0.55f, 0.86f, 1.00f, 0.88f)),
+                    (-3.55, 36.20, "TANZANIA",                13f, new Color(0.58f, 0.66f, 0.74f, 0.55f)),
+                    ( 1.25, 33.45, "UGANDA",                  13f, new Color(0.58f, 0.66f, 0.74f, 0.55f)),
+                    ( 4.65, 39.20, "ETHIOPIA",                13f, new Color(0.58f, 0.66f, 0.74f, 0.55f)),
+                    ( 1.50, 41.80, "SOMALIA",                 12f, new Color(0.58f, 0.66f, 0.74f, 0.55f)),
+                    ( 4.85, 34.45, "SOUTH SUDAN",             12f, new Color(0.58f, 0.66f, 0.74f, 0.55f)),
+                };
+                for (int i = 0; i < waterLabels.Length; i++)
+                {
+                    var wl = waterLabels[i];
+                    Vector2 wPos = World.Projection.LatLonToWorld(wl.lat, wl.lon);
+                    Vector2 lp = vectorCanvas.WorldToLocal(wPos);
+                    if (Mathf.Abs(lp.x) > halfW || Mathf.Abs(lp.y) > halfH) continue;
+                    TryPlaceDeclutteredLabel(ref usedLabels, lp, wl.txt, wl.sz, wl.col, new Color(0f, 0f, 0f, 0f), bold: true, force: i < 2);
+                }
+            }
+
             // 2. Settlements (tiered by zoom so full-Kenya stays super clean and cities expand smoothly!)
             SettlementTier maxTier = SettlementTier.RegionalTown;
             if (zoomPxPerM >= 0.14f) maxTier = SettlementTier.TradingCentre;

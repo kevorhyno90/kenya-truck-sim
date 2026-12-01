@@ -12,6 +12,8 @@ namespace KenyaStreetSim.RealWorld
         [Header("Road & Terrain Materials")]
         public Material matTarmac;
         public Material matMurram;
+        public Material matCabroSidewalk;
+        public Material matViaductConcrete;
         public Material matWhiteLine;
         public Material matYellowLine;
         public Material matCurb;
@@ -19,18 +21,40 @@ namespace KenyaStreetSim.RealWorld
         public Material matWater;
         public Material matSgrRail;
         public Material matSignGreen;
+        public Material matStreetSignBlue;
+        public Material matExpresswayCanopy;
         public Material matSteel;
 
         [Header("City Architecture Materials")]
         public Material matSkyscraperGlass;
+        public Material matDarkGlassTower;
         public Material matOfficeFacade;
         public Material matStationConcrete;
         public Material matPlasterWarm;
         public Material matPlasterCream;
+        public Material matPlasterTerracotta;
         public Material matMabatiRoof;
+        public Material matMabatiBlueGreen;
+        public Material matRoofTileRed;
+        public Material matDarkMetalTrim;
+        public Material matGlassEmissive;
+        public Material matCanopyAccent;
         public Material matCoralStone;
         public Material matTusksWhite;
         public Material matCraneRed;
+
+        [Header("Streetlights, Traffic Signals & Roundabout Decorations")]
+        public Material matLampGlowWarm;
+        public Material matSignalRed;
+        public Material matSignalAmber;
+        public Material matSignalGreen;
+        public Material matRoundaboutGrass;
+        public Material matBlackKerb;
+        public Material matFlowerMagenta;
+        public Material matFlowerGold;
+        public Material matKenyanFlagBlack;
+        public Material matKenyanFlagRed;
+        public Material matKenyanFlagGreen;
 
         [Header("Kenyan Buildings & Infrastructure Prefabs")]
         public GameObject prefabBusTerminal;
@@ -43,6 +67,7 @@ namespace KenyaStreetSim.RealWorld
         public GameObject prefabSchoolCompound;
         public GameObject prefabFootbridge;
         public GameObject prefabGuardrail;
+        public GameObject prefabRoundaboutMonument;
 
         [Header("Real Kenyan Trees")]
         public GameObject treeAcacia;
