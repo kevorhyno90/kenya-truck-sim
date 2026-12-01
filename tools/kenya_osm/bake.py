@@ -27,10 +27,12 @@ OUT_DIR = os.path.join(
     REPO_ROOT, "KenyaStreetSim", "Assets", "StreamingAssets", "KenyaRealWorld"
 )
 
-sys.path.insert(0, HERE)
-import curated
-import projection as proj_mod
-import shp
+if __package__:
+    from . import curated, projection as proj_mod, shp
+else:
+    if REPO_ROOT not in sys.path:
+        sys.path.insert(0, REPO_ROOT)
+    from tools.kenya_osm import curated, projection as proj_mod, shp  # type: ignore[no-redef]
 
 # Road class enum (mirrors RealRoadClass in KenyaWorldData.cs)
 RC_MOTORWAY = 0
