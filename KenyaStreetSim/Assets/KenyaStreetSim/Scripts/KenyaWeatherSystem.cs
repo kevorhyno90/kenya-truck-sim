@@ -45,6 +45,22 @@ namespace KenyaStreetSim
         private Color dryTarmacColor = new Color(0.533f, 0.549f, 0.580f, 1f);
         private float dryTarmacSmooth = 0.24f;
         private Color clearFogColor = new Color(0.76f, 0.84f, 0.92f, 1f);
+        private bool probeRefreshedForRain;
+
+        // Cockpit Windshield Raindrops & Wiper-Clear Sweep System
+        private struct WindshieldDrop
+        {
+            public float x01;
+            public float y01;
+            public float sizePx;
+            public float speedY;
+            public float alpha;
+            public float streakLen;
+        }
+        private WindshieldDrop[] windshieldDrops;
+        private Texture2D dropDotTex;
+        private float wiperClearFlash01;
+        private float prevWiperSin;
 
         private void Awake()
         {
@@ -65,6 +81,7 @@ namespace KenyaStreetSim
             CreateVolumetricCloudDeck();
             CreateRealRainParticles();
             CreateGroundSplashParticles();
+            InitWindshieldDrops();
         }
 
         private void OnDestroy()
@@ -81,6 +98,7 @@ namespace KenyaStreetSim
             if (softCloudTex != null) Destroy(softCloudTex);
             if (rainStreakTex != null) Destroy(rainStreakTex);
             if (splashRingTex != null) Destroy(splashRingTex);
+            if (dropDotTex != null) Destroy(dropDotTex);
         }
 
         public void SetRaining(bool raining, bool showToast = true)
@@ -92,8 +110,8 @@ namespace KenyaStreetSim
             if (showToast && StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
             {
                 StreetGameLoop.Instance.hud.ShowToast(raining
-                    ? "WEATHER: KENYAN RAIN & THUNDERSTORM [R]  •  TAP WIPER [K] TO CLEAR GLASS"
-                    : "WEATHER: CLEAR KENYAN SKIES [R]");
+                    ? "WEATHER: KENYAN HIGHLAND STORM [F8]  •  TAP WIPER [K] TO CLEAR WINDSHIELD"
+                    : "WEATHER: CLEAR KENYAN SKIES [F8]");
             }
         }
 
@@ -300,27 +318,36 @@ namespace KenyaStreetSim
                 em.rateOverTime = RainIntensity * 1950f;
             }
 
-            // Subtle wet tarmac raindrop splashes around the vehicle
+            // Elevation-accurate wet tarmac raindrop splashes around the vehicle (works across Rift Valley highlands!)
             if (groundSplashParticles != null && splashAnchor != null)
             {
-                splashAnchor.position = new Vector3(anchorCenter.x + fwd.x * 11f, 0.08f, anchorCenter.z + fwd.z * 11f);
+                float sx = anchorCenter.x + fwd.x * 11f;
+                float sz = anchorCenter.z + fwd.z * 11f;
+                float groundY = KenyaNetworkData.GetElevationAt(sx, sz);
+                splashAnchor.position = new Vector3(sx, groundY + 0.08f, sz);
                 var em = groundSplashParticles.emission;
-                em.rateOverTime = RainIntensity * 420f;
+                em.rateOverTime = RainIntensity * 480f;
             }
 
-            // Dynamic glossy wet highway tarmac sheen during rain
+            // Dynamic glossy wet highway tarmac sheen & reflective puddle look during rain
             if (highwayTarmacMaterial != null)
             {
                 if (highwayTarmacMaterial.HasProperty("_Smoothness"))
                 {
-                    highwayTarmacMaterial.SetFloat("_Smoothness", Mathf.Lerp(dryTarmacSmooth, 0.56f, RainIntensity));
+                    highwayTarmacMaterial.SetFloat("_Smoothness", Mathf.Lerp(dryTarmacSmooth, 0.86f, RainIntensity));
                 }
                 if (highwayTarmacMaterial.HasProperty("_BaseColor"))
                 {
-                    Color wetCol = dryTarmacColor * 0.64f;
+                    Color wetCol = dryTarmacColor * 0.44f;
                     wetCol.a = 1f;
                     highwayTarmacMaterial.SetColor("_BaseColor", Color.Lerp(dryTarmacColor, wetCol, RainIntensity));
                 }
+            }
+            bool nowWet = RainIntensity > 0.45f;
+            if (nowWet != probeRefreshedForRain)
+            {
+                probeRefreshedForRain = nowWet;
+                KenyaUltraGraphicsController.Instance?.RefreshSkyReflectionProbe();
             }
 
             // Real Kenyan Highland Thunderstorm: volumetric distant lightning flashes + cabin-muffled low rumble thunder!
@@ -331,7 +358,6 @@ namespace KenyaStreetSim
                 {
                     LightningFlash01 = 1f;
                     nextLightningTimer = Random.Range(9.5f, 22.0f);
-                    // Realistic speed-of-sound delay before soft muffled thunder rolls over the coach roof!
                     pendingThunderDelay = Random.Range(0.9f, 2.4f);
                 }
             }
@@ -349,13 +375,134 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Rain mist fog density boost (continuous skybox & sun lighting handled cleanly by KenyaTimeOfDay!)
-            if (RainIntensity > 0.01f)
-            {
-                RenderSettings.fogDensity = Mathf.Lerp(0.00024f, 0.00145f, RainIntensity);
-            }
+            // Synchronized Fog Tightening (fixes Linear vs ExponentialSquared fog mismatch so storm mist genuinely rolls in!)
+            float clearStart = KenyaWorldPerformanceManager.Instance != null
+                ? Mathf.Max(520f, KenyaWorldPerformanceManager.Instance.cameraFarClip * 0.50f)
+                : 540f;
+            float clearEnd = KenyaWorldPerformanceManager.Instance != null
+                ? KenyaWorldPerformanceManager.Instance.cameraFarClip * 0.98f
+                : 1150f;
+            RenderSettings.fogStartDistance = Mathf.Lerp(clearStart, 95f, RainIntensity);
+            RenderSettings.fogEndDistance   = Mathf.Lerp(clearEnd,  380f, RainIntensity);
+            RenderSettings.fogDensity       = Mathf.Lerp(0.00024f, 0.0022f, RainIntensity);
 
+            UpdateWindshieldDrops(loop, speedKmh);
             KenyaStreetAudio.Instance?.SetRainIntensity(RainIntensity);
+        }
+
+        private void InitWindshieldDrops()
+        {
+            const int count = 135;
+            windshieldDrops = new WindshieldDrop[count];
+            for (int i = 0; i < count; i++)
+            {
+                windshieldDrops[i] = new WindshieldDrop
+                {
+                    x01 = Random.Range(0.03f, 0.97f),
+                    y01 = Random.Range(0.02f, 0.66f),
+                    sizePx = Random.Range(8f, 18f),
+                    speedY = Random.Range(0.035f, 0.15f),
+                    alpha = Random.Range(0.38f, 0.78f),
+                    streakLen = Random.Range(1.5f, 3.6f)
+                };
+            }
+            // High-clarity glossy raindrop bead texture with crisp refractive lower crescent + upper specular highlight!
+            int sz = 32;
+            dropDotTex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            dropDotTex.wrapMode = TextureWrapMode.Clamp;
+            float half = (sz - 1) * 0.5f;
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float inside = Mathf.Clamp01((1f - r) * 3.5f);
+                    float rim = Mathf.Clamp01(1f - Mathf.Abs(r - 0.78f) * 5.2f) * 0.65f;
+                    float bottomGlow = Mathf.Clamp01(-dy) * inside * 0.48f;
+                    float spec = Mathf.Clamp01(1f - Mathf.Sqrt((dx + 0.25f) * (dx + 0.25f) + (dy - 0.30f) * (dy - 0.30f)) * 2.5f) * 0.95f;
+                    float a = Mathf.Clamp01(inside * (0.22f + rim + bottomGlow + spec));
+                    float lum = Mathf.Clamp01(0.76f + spec * 0.24f);
+                    dropDotTex.SetPixel(x, y, new Color(lum * 0.90f, lum * 0.96f, 1.0f, a));
+                }
+            }
+            dropDotTex.Apply();
+        }
+
+        private void UpdateWindshieldDrops(StreetGameLoop loop, float speedKmh)
+        {
+            if (windshieldDrops == null || RainIntensity < 0.02f) return;
+            bool inCockpit = loop != null && loop.streetCamera != null && loop.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+            if (!inCockpit) return;
+
+            var dw = loop.ActiveVehicle != null ? loop.ActiveVehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
+            bool wipersOn = dw != null && dw.WipersOn;
+            float wiperSweepX = 0.5f;
+            if (wipersOn)
+            {
+                float s = Mathf.Sin(dw.WiperPhase);
+                wiperSweepX = 0.5f + s * 0.44f;
+                if (Mathf.Sign(s) != Mathf.Sign(prevWiperSin)) wiperClearFlash01 = 1f;
+                prevWiperSin = s;
+            }
+            wiperClearFlash01 = Mathf.MoveTowards(wiperClearFlash01, 0f, Time.deltaTime * 2.2f);
+
+            float speedSlide = 1f + Mathf.Clamp01(speedKmh / 90f) * 2.4f;
+            float dt = Time.deltaTime;
+            for (int i = 0; i < windshieldDrops.Length; i++)
+            {
+                var d = windshieldDrops[i];
+                d.y01 += d.speedY * speedSlide * dt;
+                // Gravity + wind shear pushes drops gently outward at highway speed
+                d.x01 += (d.x01 - 0.5f) * 0.06f * Mathf.Clamp01(speedKmh / 100f) * dt;
+
+                // Wipe droplets clean inside the physical wiper blade arc when wipers are active!
+                if (wipersOn && d.y01 > 0.08f && d.y01 < 0.60f)
+                {
+                    float distFromBladeL = Mathf.Abs(d.x01 - (0.30f + Mathf.Sin(dw.WiperPhase) * 0.24f));
+                    float distFromBladeR = Mathf.Abs(d.x01 - (0.72f + Mathf.Sin(dw.WiperPhase) * 0.22f));
+                    if (distFromBladeL < 0.065f || distFromBladeR < 0.065f)
+                    {
+                        d.alpha = 0.01f;
+                    }
+                }
+                // New raindrops steadily accumulate across the windscreen
+                d.alpha = Mathf.MoveTowards(d.alpha, 0.80f * RainIntensity, dt * (wipersOn ? 0.18f : 0.34f));
+
+                if (d.y01 > 0.66f || d.x01 < 0.02f || d.x01 > 0.98f)
+                {
+                    d.x01 = Random.Range(0.03f, 0.97f);
+                    d.y01 = Random.Range(0.02f, 0.36f);
+                    d.alpha = Random.Range(0.36f, 0.76f) * RainIntensity;
+                }
+                windshieldDrops[i] = d;
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (RainIntensity < 0.05f || windshieldDrops == null || dropDotTex == null) return;
+            var loop = StreetGameLoop.Instance;
+            if (loop == null || loop.State != StreetGameLoop.RunState.Running) return;
+            if (loop.streetCamera == null || loop.streetCamera.CurrentMode != KenyaStreetCamera.CameraMode.CockpitRHD) return;
+            if (KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen) return;
+
+            float w = Screen.width;
+            float h = Screen.height;
+            Color prevCol = GUI.color;
+            for (int i = 0; i < windshieldDrops.Length; i++)
+            {
+                var d = windshieldDrops[i];
+                float a = d.alpha * RainIntensity;
+                if (a < 0.03f) continue;
+                GUI.color = new Color(0.90f, 0.96f, 1.0f, a);
+                float px = d.x01 * w;
+                float py = d.y01 * h;
+                float sz = d.sizePx * (h / 720f);
+                GUI.DrawTexture(new Rect(px - sz * 0.5f, py - sz * 0.5f, sz, sz * d.streakLen), dropDotTex);
+            }
+            GUI.color = prevCol;
         }
 
         private static Texture2D GenerateSoftPaintedCloudTexture(int size)
@@ -426,14 +573,11 @@ namespace KenyaStreetSim
 
         private static bool WasRainTogglePressed()
         {
-            var veh = StreetGameLoop.Instance?.ActiveVehicle;
-            bool manualRevUsesR = veh != null && veh.IsManualTransmission;
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            if (kb == null) return false;
-            return kb.f8Key.wasPressedThisFrame || (!manualRevUsesR && kb.rKey.wasPressedThisFrame);
+            return kb != null && kb.f8Key.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.F8) || (!manualRevUsesR && Input.GetKeyDown(KeyCode.R));
+            return Input.GetKeyDown(KeyCode.F8);
 #endif
         }
     }

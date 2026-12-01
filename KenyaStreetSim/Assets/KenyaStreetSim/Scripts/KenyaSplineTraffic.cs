@@ -118,6 +118,15 @@ namespace KenyaStreetSim
         private float nextLodCheckTime;
         private float farAccumDt;
 
+        // Dynamic AI Brake Lights, Night/Rain Headlights & Passing Doppler Whoosh
+        private static Material sharedAiLampMat;
+        private Renderer aiBrakeL, aiBrakeR, aiHeadL, aiHeadR;
+        private MaterialPropertyBlock aiLampMpb;
+        private bool lastBrakeLit;
+        private bool lastHeadLit;
+        private float prevPlayerFwdDot = 999f;
+        private float lastWhooshTriggerTime = -10f;
+
         public bool IsInRoundabout { get; private set; }
         public int CurrentRoundaboutIndex { get; private set; } = -1;
         public float CurrentSpeedMs => currentSpeed;
@@ -174,6 +183,7 @@ namespace KenyaStreetSim
         private void Start()
         {
             EnsureRoundaboutGraph();
+            AttachDynamicAiLamps();
 
             cachedRenderers = GetComponentsInChildren<Renderer>(true);
             cachedCollider = GetComponent<Collider>();
@@ -749,6 +759,119 @@ namespace KenyaStreetSim
                         wheelVisuals[i].Rotate(axleWorld, deg, Space.World);
                 }
             }
+
+            UpdateAiLampsAndDoppler(targetSpeed, hardHalt);
+        }
+
+        private void AttachDynamicAiLamps()
+        {
+            if (sharedAiLampMat == null)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+                if (sh != null)
+                {
+                    sharedAiLampMat = new Material(sh) { name = "M_SharedAiDynamicLamp" };
+                    sharedAiLampMat.SetColor("_BaseColor", new Color(0.28f, 0.28f, 0.30f, 1f));
+                    sharedAiLampMat.SetFloat("_Smoothness", 0.82f);
+                    sharedAiLampMat.EnableKeyword("_EMISSION");
+                    sharedAiLampMat.SetColor(EmissionColorId, Color.black);
+                }
+            }
+            if (sharedAiLampMat == null) return;
+            aiLampMpb = new MaterialPropertyBlock();
+
+            float halfW = Mathf.Clamp(vehicleHalfWidth * 0.68f, 0.52f, 1.05f);
+            float frontZ = vehicleHalfLength * 0.96f;
+            float rearZ = -vehicleHalfLength * 0.96f;
+            float lampY = vehicleHalfLength > 4.5f ? 0.95f : 0.72f;
+            Vector3 lampScale = vehicleHalfLength > 4.5f ? new Vector3(0.32f, 0.16f, 0.06f) : new Vector3(0.24f, 0.12f, 0.05f);
+
+            aiHeadL  = CreateAiLampQuad("AiHeadL",  new Vector3(-halfW, lampY, frontZ), lampScale);
+            aiHeadR  = CreateAiLampQuad("AiHeadR",  new Vector3( halfW, lampY, frontZ), lampScale);
+            aiBrakeL = CreateAiLampQuad("AiBrakeL", new Vector3(-halfW, lampY + 0.08f, rearZ), lampScale);
+            aiBrakeR = CreateAiLampQuad("AiBrakeR", new Vector3( halfW, lampY + 0.08f, rearZ), lampScale);
+        }
+
+        private Renderer CreateAiLampQuad(string nm, Vector3 localPos, Vector3 scale)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = nm;
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = scale;
+            Destroy(go.GetComponent<Collider>());
+            var r = go.GetComponent<Renderer>();
+            r.sharedMaterial = sharedAiLampMat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            return r;
+        }
+
+        private void UpdateAiLampsAndDoppler(float targetSpeed, bool hardHalt)
+        {
+            if (aiLampMpb != null)
+            {
+                bool braking = hardHalt || targetSpeed < currentSpeed - 0.85f || currentSpeed < 0.8f;
+                bool duskNightOrRain = (KenyaTimeOfDay.Instance != null && KenyaTimeOfDay.Instance.CurrentPreset != KenyaTimeOfDay.TimePreset.Day)
+                                    || (KenyaWeatherSystem.Instance != null && KenyaWeatherSystem.Instance.RainIntensity > 0.25f);
+
+                if (braking != lastBrakeLit || duskNightOrRain != lastHeadLit)
+                {
+                    lastBrakeLit = braking;
+                    lastHeadLit = duskNightOrRain;
+
+                    Color brakeEmis = braking
+                        ? new Color(5.6f, 0.12f, 0.06f)
+                        : (duskNightOrRain ? new Color(1.1f, 0.06f, 0.04f) : Color.black);
+                    Color headEmis = duskNightOrRain ? new Color(5.2f, 4.9f, 4.2f) : Color.black;
+
+                    SetAiLampEmission(aiBrakeL, brakeEmis);
+                    SetAiLampEmission(aiBrakeR, brakeEmis);
+                    SetAiLampEmission(aiHeadL, headEmis);
+                    SetAiLampEmission(aiHeadR, headEmis);
+                }
+            }
+
+            // Passing AI Traffic Stereo Doppler Whoosh when crossing right past the player at highway speeds!
+            var loop = StreetGameLoop.Instance;
+            if (loop == null || loop.State != StreetGameLoop.RunState.Running || loop.ActiveVehicle == null) return;
+            var pVeh = loop.ActiveVehicle;
+            Vector3 rel = transform.position - pVeh.transform.position;
+            rel.y = 0f;
+            float distSqr = rel.sqrMagnitude;
+            if (distSqr > 28f * 28f)
+            {
+                prevPlayerFwdDot = 999f;
+                return;
+            }
+            float fwdDot = Vector3.Dot(rel, pVeh.transform.forward);
+            float latDot = Vector3.Dot(rel, pVeh.transform.right);
+            if (prevPlayerFwdDot < 900f && Mathf.Abs(latDot) < 11.5f && Time.time - lastWhooshTriggerTime > 2.2f)
+            {
+                bool crossedPlane = (prevPlayerFwdDot > 0.5f && fwdDot <= 0.5f) || (prevPlayerFwdDot < -0.5f && fwdDot >= -0.5f);
+                if (crossedPlane)
+                {
+                    Vector3 aiVel = transform.forward * currentSpeed;
+                    Vector3 pVel = pVeh.transform.forward * pVeh.ForwardSpeedMs;
+                    float relSpeedKmh = (aiVel - pVel).magnitude * 3.6f;
+                    if (relSpeedKmh >= 30f)
+                    {
+                        lastWhooshTriggerTime = Time.time;
+                        float panLR = Mathf.Clamp(latDot / 7.5f, -0.85f, 0.85f);
+                        bool isHeavy = vehicleHalfLength >= 4.2f;
+                        KenyaStreetAudio.Instance?.PlayTrafficPassWhoosh(panLR, relSpeedKmh, isHeavy);
+                    }
+                }
+            }
+            prevPlayerFwdDot = fwdDot;
+        }
+
+        private void SetAiLampEmission(Renderer r, Color emis)
+        {
+            if (r == null) return;
+            r.GetPropertyBlock(aiLampMpb);
+            aiLampMpb.SetColor(EmissionColorId, emis);
+            r.SetPropertyBlock(aiLampMpb);
         }
 
         private static float lastGlobalRecycleTime = -10f;

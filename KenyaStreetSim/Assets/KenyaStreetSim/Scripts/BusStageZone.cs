@@ -76,6 +76,7 @@ namespace KenyaStreetSim
             {
                 beaconBaseLocalPos = beaconVisual.localPosition;
                 beaconBaseScale = beaconVisual.localScale;
+                beaconVisual.gameObject.SetActive(false);
             }
             SaveHelperPose();
         }
@@ -207,13 +208,8 @@ namespace KenyaStreetSim
         {
             if (beaconVisual != null)
             {
-                beaconVisual.gameObject.SetActive(IsCurrentActive && !IsCompleted);
-                if (IsCurrentActive && !IsCompleted)
-                {
-                    float bob = Mathf.Sin(Time.time * 3.2f) * 0.35f;
-                    beaconVisual.localPosition = beaconBaseLocalPos + Vector3.up * bob;
-                    beaconVisual.Rotate(Vector3.up, 75f * Time.deltaTime, Space.Self);
-                }
+                // Keep the station skyline photorealistic (hide the floating primitive beacon cube; ground bay brackets + GPS guide the bus cleanly!)
+                if (beaconVisual.gameObject.activeSelf) beaconVisual.gameObject.SetActive(false);
             }
 
             if (doorPromptCooldown > 0f) doorPromptCooldown -= Time.deltaTime;

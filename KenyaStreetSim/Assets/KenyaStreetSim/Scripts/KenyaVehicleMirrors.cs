@@ -25,6 +25,9 @@ namespace KenyaStreetSim
 
         public static RenderTexture ActiveReverseTexture { get; private set; }
         public static bool IsReverseMonitorActive { get; private set; }
+        public static RenderTexture ActiveLeftMirrorTexture { get; private set; }
+        public static RenderTexture ActiveRightMirrorTexture { get; private set; }
+        public static bool VirtualMirrorsRequested { get; set; }
 
         private Camera leftMirrorCam;
         private Camera rightMirrorCam;
@@ -52,6 +55,8 @@ namespace KenyaStreetSim
                 ActiveReverseTexture = null;
                 IsReverseMonitorActive = false;
             }
+            if (ActiveLeftMirrorTexture == leftRt) ActiveLeftMirrorTexture = null;
+            if (ActiveRightMirrorTexture == rightRt) ActiveRightMirrorTexture = null;
             if (leftMirrorCam != null) leftMirrorCam.targetTexture = null;
             if (rightMirrorCam != null) rightMirrorCam.targetTexture = null;
             if (reverseCam != null) reverseCam.targetTexture = null;
@@ -110,7 +115,7 @@ namespace KenyaStreetSim
             mat = null;
             if (camAnchor == null || surfaces == null || surfaces.Length == 0) return;
 
-            rt = new RenderTexture(384, 512, 16, RenderTextureFormat.Default)
+            rt = new RenderTexture(512, 640, 16, RenderTextureFormat.Default)
             {
                 name = $"{name}_{label}_RT",
                 antiAliasing = 2,
@@ -125,12 +130,12 @@ namespace KenyaStreetSim
 
             mirrorCam = camGo.AddComponent<Camera>();
             mirrorCam.targetTexture = rt;
-            mirrorCam.fieldOfView = 42f;
+            mirrorCam.fieldOfView = 46f;
             mirrorCam.nearClipPlane = 0.25f;
-            mirrorCam.farClipPlane = 320f;
+            mirrorCam.farClipPlane = 360f;
             mirrorCam.depth = -5f;
-            mirrorCam.allowHDR = false;
-            mirrorCam.allowMSAA = false;
+            mirrorCam.allowHDR = true;
+            mirrorCam.allowMSAA = true;
             mirrorCam.enabled = false;
 
             var urpData = camGo.AddComponent<UniversalAdditionalCameraData>();
@@ -163,22 +168,29 @@ namespace KenyaStreetSim
         {
             var loop = StreetGameLoop.Instance;
             bool isActiveVehicle = loop != null && loop.ActiveVehicle == vehicle;
+            bool running = loop != null && loop.State == StreetGameLoop.RunState.Running;
             bool inCockpit = isActiveVehicle &&
                              loop.streetCamera != null &&
                              loop.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD &&
-                             loop.State == StreetGameLoop.RunState.Running;
+                             running;
+            bool needMirrors = isActiveVehicle && running && (inCockpit || VirtualMirrorsRequested);
 
             if (cockpitOnlyRig != null && cockpitOnlyRig.activeSelf != inCockpit)
             {
                 cockpitOnlyRig.SetActive(inCockpit);
             }
-            if (leftMirrorCam != null && leftMirrorCam.enabled != inCockpit)
+            if (leftMirrorCam != null && leftMirrorCam.enabled != needMirrors)
             {
-                leftMirrorCam.enabled = inCockpit;
+                leftMirrorCam.enabled = needMirrors;
             }
-            if (rightMirrorCam != null && rightMirrorCam.enabled != inCockpit)
+            if (rightMirrorCam != null && rightMirrorCam.enabled != needMirrors)
             {
-                rightMirrorCam.enabled = inCockpit;
+                rightMirrorCam.enabled = needMirrors;
+            }
+            if (isActiveVehicle)
+            {
+                ActiveLeftMirrorTexture  = needMirrors ? leftRt : null;
+                ActiveRightMirrorTexture = needMirrors ? rightRt : null;
             }
 
             bool reversingNow = isActiveVehicle && vehicle != null && vehicle.IsReversingActive && loop.State == StreetGameLoop.RunState.Running;

@@ -81,17 +81,19 @@ namespace KenyaStreetSim
         {
             var loop = StreetGameLoop.Instance;
             bool garageOpen = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
+            bool cinemaHidden = loop != null && loop.hud != null && loop.hud.CurrentHudMode == KenyaStreetHUD.HudLayoutMode.PureCinema;
             bool playing = loop != null && loop.State == StreetGameLoop.RunState.Running && loop.ActiveVehicle != null && !garageOpen;
             if (advisorCard != null)
             {
-                advisorCard.SetActive(playing && IsAdvisorVisible);
+                advisorCard.SetActive(playing && IsAdvisorVisible && !cinemaHidden);
             }
             if (!playing) return;
 
-            if (WasF1Pressed())
+            if (WasF3Pressed())
             {
                 IsAdvisorVisible = !IsAdvisorVisible;
                 KenyaStreetAudio.Instance?.PlayUiClick();
+                loop.hud?.ShowToast(IsAdvisorVisible ? "ETS2 ROUTE ADVISOR: ON [F3]" : "ETS2 ROUTE ADVISOR: HIDDEN [F3]");
             }
 
             var veh = loop.ActiveVehicle;
@@ -132,20 +134,20 @@ namespace KenyaStreetSim
             }
             prevSpeedKmh = veh.SpeedKmh;
 
-            // 3. Petrol Station / Terminal Driver Rest check
+            // 3. Petrol Station / Terminal Driver Rest check ([R] key — zero conflict with [F] Pass Flash!)
             bool canSleepHere = IsNearRestPoint(veh.transform.position) && veh.SpeedKmh < 8f;
             if (DriverRest01 < 0.28f && Time.time - lastRestHintTime > 25f)
             {
                 lastRestHintTime = Time.time;
-                loop.hud?.ShowToast("DRIVER FATIGUE LOW! PULL INTO ANY PETROL STATION OR TERMINAL & PRESS [F] TO REST");
+                loop.hud?.ShowToast("DRIVER FATIGUE LOW! PULL INTO ANY PETROL STATION OR TERMINAL & PRESS [R] TO REST");
             }
             if (canSleepHere && WasSleepKeyPressed())
             {
                 PerformDriverRest(loop);
             }
 
-            // 4. Refresh ETS2 Route Advisor UI (Journey Ahead + Passengers + Systems!)
-            if (IsAdvisorVisible && advisorCard != null)
+            // 4. Refresh ETS2 Route Advisor UI (Journey Ahead + Passengers + Air Brake + Turbo + Systems!)
+            if (IsAdvisorVisible && !cinemaHidden && advisorCard != null)
             {
                 var gps = KenyaGpsRouteGuide.Instance;
                 int pct = gps != null ? Mathf.RoundToInt(gps.JourneyProgress01 * 100f) : 0;
@@ -175,7 +177,7 @@ namespace KenyaStreetSim
                 }
 
                 string ccStr = veh.CruiseControlOn ? $"CC {veh.CruiseTargetKmh:0}" : "CC OFF [X]";
-                string retStr = veh.RetarderStage == 0 ? "RET OFF [N]" : $"RET {veh.RetarderStage}";
+                string retStr = veh.RetarderStage == 0 ? "RET OFF [J]" : $"RET {veh.RetarderStage}/3";
                 var cabin = veh.GetComponent<KenyaBusPassengerCabin>();
                 string loadStr = cabin != null && cabin.MaxSeatCapacity > 0
                     ? $"PAX {cabin.CurrentOnboardCount}/{cabin.MaxSeatCapacity}"
@@ -188,13 +190,14 @@ namespace KenyaStreetSim
                 if (comfortBarFill != null) comfortBarFill.fillAmount = PassengerComfort01;
                 if (restBarFill != null) restBarFill.fillAmount = DriverRest01;
 
-                string speedWarn = veh.SpeedKmh > speedLimit ? " • NTSA OVERSPEED!" : "";
-                lineFuelRange.text = $"DIESEL {veh.FuelPercent:0}% (~{veh.EstimatedRangeKm:0} KM){speedWarn}";
-                lineFuelRange.color = veh.SpeedKmh > speedLimit ? Palette.UiAccentRed : Palette.UiAccentAmber;
+                string airTag = veh.LowAirWarningActive ? $"AIR {veh.AirPressureBar:0.0}B LOW!" : $"AIR {veh.AirPressureBar:0.0}B";
+                string speedWarn = veh.SpeedKmh > speedLimit ? " • OVERSPEED!" : $" • TURBO {veh.TurboBoostBar:0.0}B";
+                lineFuelRange.text = $"FUEL {veh.FuelPercent:0}%  •  {airTag}{speedWarn}";
+                lineFuelRange.color = (veh.LowAirWarningActive || veh.SpeedKmh > speedLimit) ? Palette.UiAccentRed : Palette.UiAccentAmber;
 
                 linePrompt.text = canSleepHere
-                    ? "PRESS [F] TO REST 6 HRS (+100% ENERGY)"
-                    : "[F1] ADVISOR • [F2] GPS ZOOM • [O] DOOR • [M] MAP";
+                    ? "PARKED AT REST ZONE — PRESS [R] TO REST (+100%)"
+                    : "[F1] HUD • [F2] MIRRORS • [F3] ADVISOR • [TAB] MAP";
                 linePrompt.color = canSleepHere ? Palette.UiAccentGreen : Palette.UiTextMuted;
             }
         }
@@ -249,41 +252,51 @@ namespace KenyaStreetSim
             tex.Apply();
             var sp = Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f));
 
-            // Sits cleanly right ABOVE the bottom-right Speedometer card (zero HUD overlap!)
+            // Sleek dark obsidian ETS2 Route Advisor docked directly above Speedometer card (zero border bleed!)
             var border = new GameObject("Ets2AdvisorBorder", typeof(RectTransform), typeof(Image));
             border.transform.SetParent(cGo.transform, false);
             var brt = border.GetComponent<RectTransform>();
             brt.anchorMin = new Vector2(1f, 0f);
             brt.anchorMax = new Vector2(1f, 0f);
             brt.pivot = new Vector2(1f, 0f);
-            brt.anchoredPosition = new Vector2(-28f, 188f);
-            brt.sizeDelta = new Vector2(368f, 206f);
+            brt.anchoredPosition = new Vector2(-24f, 180f);
+            brt.sizeDelta = new Vector2(368f, 198f);
             var bImg = border.GetComponent<Image>();
             bImg.sprite = sp;
-            bImg.color = Palette.Hex("#14E8FF");
+            bImg.color = new Color(0.050f, 0.072f, 0.115f, 0.88f); // True deep smoked obsidian glass!
 
-            var inner = new GameObject("Inner", typeof(RectTransform), typeof(Image));
-            inner.transform.SetParent(border.transform, false);
-            var irt = inner.GetComponent<RectTransform>();
-            irt.anchorMin = Vector2.zero; irt.anchorMax = Vector2.one;
-            irt.offsetMin = new Vector2(2f, 2f); irt.offsetMax = new Vector2(-2f, -2f);
-            var iImg = inner.GetComponent<Image>();
-            iImg.sprite = sp;
-            iImg.color = Palette.Hex("#141B26");
+            Color hairline = new Color(0.95f, 0.68f, 0.16f, 0.55f);
+            MakeEdge(brt, sp, "E_T", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -1.5f), Vector2.zero, hairline);
+            MakeEdge(brt, sp, "E_B", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 1.5f), hairline);
+            MakeEdge(brt, sp, "E_L", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 1.5f), new Vector2(1.5f, -1.5f), hairline);
+            MakeEdge(brt, sp, "E_R", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-1.5f, 1.5f), new Vector2(0f, -1.5f), hairline);
 
-            lineRouteHeader   = MakeLine(irt, "RouteHeader",   "TO MIGORI  •  STOP 1/13  (0%)",                 14.5f, FontStyles.Bold,   Palette.Hex("#14E8FF"), -8f);
-            journeyBarFill    = MakeBar(irt, sp, "JourneyBar", 12f, -31f, 340f, 8f, Palette.Hex("#14E8FF"));
-            lineJourneyAhead  = MakeLine(irt, "JourneyAhead",  "NEXT 420 m (0:26)  •  LEFT 3.25 km (3:18)",    14.0f, FontStyles.Bold,   Palette.UiTextPrimary,  -45f);
-            lineUpcomingStops = MakeLine(irt, "UpcomingStops", "AHEAD: MAI MAHIU → NAROK → BOMET",             12.0f, FontStyles.Normal, Palette.Hex("#93C5FD"), -68f);
-            linePaxCruise     = MakeLine(irt, "PaxCruise",     "PAX 18/44  |  CC OFF [X]  |  RET OFF [N]",     13.5f, FontStyles.Bold,   Palette.UiTextPrimary,  -94f);
-            lineComfortRest   = MakeLine(irt, "ComfortRest",   "COMFORT 96%   •   REST 100%",                  12.5f, FontStyles.Bold,   Palette.UiAccentGreen,  -118f);
-            comfortBarFill    = MakeBar(irt, sp, "ComfortBar", 12f, -139f, 162f, 6f, Palette.UiAccentGreen);
-            restBarFill       = MakeBar(irt, sp, "RestBar",   190f, -139f, 162f, 6f, Palette.Hex("#38BDF8"));
-            lineFuelRange     = MakeLine(irt, "FuelRange",     "DIESEL 88% (~313 KM)",                         13.5f, FontStyles.Bold,   Palette.UiAccentAmber,  -152f);
-            linePrompt        = MakeLine(irt, "Prompt",        "[F1] ADVISOR • [F2] GPS ZOOM • [O] DOOR • [M] MAP", 11.0f, FontStyles.Normal, Palette.UiTextMuted, -176f);
+            var irt = brt;
+
+            lineRouteHeader   = MakeLine(irt, "RouteHeader",   "TO MOMBASA  •  STOP 1/9  (0%)",                 14.0f, FontStyles.Bold,   Palette.UiAccentAmber, -8f);
+            journeyBarFill    = MakeBar(irt, sp, "JourneyBar", 12f, -30f, 340f, 6f, Palette.UiAccentAmber);
+            lineJourneyAhead  = MakeLine(irt, "JourneyAhead",  "NEXT 420 m (0:26)  •  LEFT 3.25 km (3:18)",    13.5f, FontStyles.Bold,   Palette.UiTextPrimary,  -42f);
+            lineUpcomingStops = MakeLine(irt, "UpcomingStops", "AHEAD: MLOLONGO → EMALI → VOI",                11.5f, FontStyles.Normal, new Color(0.70f, 0.78f, 0.88f), -64f);
+            linePaxCruise     = MakeLine(irt, "PaxCruise",     "PAX 22/44  |  CC OFF [X]  |  RET OFF [J]",     13.0f, FontStyles.Bold,   Palette.UiTextPrimary,  -88f);
+            lineComfortRest   = MakeLine(irt, "ComfortRest",   "COMFORT 96%   •   REST 100%",                  12.0f, FontStyles.Bold,   Palette.UiAccentGreen,  -112f);
+            comfortBarFill    = MakeBar(irt, sp, "ComfortBar", 12f, -132f, 162f, 5f, Palette.UiAccentGreen);
+            restBarFill       = MakeBar(irt, sp, "RestBar",   190f, -132f, 162f, 5f, new Color(0.28f, 0.72f, 0.94f));
+            lineFuelRange     = MakeLine(irt, "FuelRange",     "FUEL 88%  •  AIR 8.6B  •  TURBO 0.0B",         12.5f, FontStyles.Bold,   Palette.UiAccentAmber,  -144f);
+            linePrompt        = MakeLine(irt, "Prompt",        "[F1] HUD • [F2] MIRRORS • [F3] ADVISOR • [TAB] MAP", 10.5f, FontStyles.Normal, Palette.UiTextMuted, -168f);
 
             advisorCard = border;
             advisorCard.SetActive(false);
+        }
+
+        private static void MakeEdge(RectTransform parent, Sprite sp, string nm, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color col)
+        {
+            var go = new GameObject(nm, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = aMin; rt.anchorMax = aMax;
+            rt.offsetMin = oMin; rt.offsetMax = oMax;
+            var img = go.GetComponent<Image>();
+            img.sprite = sp; img.color = col; img.raycastTarget = false;
         }
 
         private static TextMeshProUGUI MakeLine(RectTransform parent, string name, string text, float size, FontStyles style, Color col, float yOff)
@@ -335,21 +348,21 @@ namespace KenyaStreetSim
             return img;
         }
 
-        private static bool WasF1Pressed()
+        private static bool WasF3Pressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame;
+            return Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.F1);
+            return Input.GetKeyDown(KeyCode.F3);
 #endif
         }
 
         private static bool WasSleepKeyPressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame;
+            return Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.F);
+            return Input.GetKeyDown(KeyCode.R);
 #endif
         }
     }

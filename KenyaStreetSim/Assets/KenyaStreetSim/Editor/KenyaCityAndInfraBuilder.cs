@@ -202,7 +202,7 @@ namespace KenyaStreetSim.Editor
         /// </summary>
         public static void BuildPetrolStationSlipLanes(
             Transform stationRoot, Material matTarmac, Material matWhiteLine, Material matSignGreen, Material matSteel,
-            float highwaySideSign = -1f, string inLabel = "IN ▸\nFUEL")
+            float highwaySideSign = -1f, string inLabel = "IN >\nFUEL")
         {
             // Angled ENTRY & EXIT slip-lanes connecting station forecourt cleanly to the adjacent highway!
             var slips = new GameObject("Petrol_IN_OUT_SlipLanes").transform;
@@ -221,9 +221,9 @@ namespace KenyaStreetSim.Editor
             var arrOut = CreatePrimitiveBox("Arrow_OUT", slips, new Vector3(sx * 10.8f, 0.12f, 14.5f), new Vector3(0.45f, 0.02f, 5.2f), matWhiteLine, false);
             arrOut.transform.localRotation = Quaternion.Euler(0f, -sx * 24f, 0f);
 
-            // Reflective roadside "IN ▸" and "OUT ▸" signage posts!
-            BuildSmallDirectionalPost(slips, "Sign_IN",  new Vector3(sx * 12.2f, 0f, -18.5f), signYaw, inLabel,       matSignGreen, matSteel);
-            BuildSmallDirectionalPost(slips, "Sign_OUT", new Vector3(sx * 12.2f, 0f,  18.5f), signYaw, "OUT ▸\nEXIT", matSignGreen, matSteel);
+            // Reflective roadside "IN >" and "OUT >" signage posts!
+            BuildSmallDirectionalPost(slips, "Sign_IN",  new Vector3(sx * 12.2f, 0f, -18.5f), signYaw, inLabel,      matSignGreen, matSteel);
+            BuildSmallDirectionalPost(slips, "Sign_OUT", new Vector3(sx * 12.2f, 0f,  18.5f), signYaw, "OUT >\nEXIT", matSignGreen, matSteel);
         }
 
         private static void BuildSmallDirectionalPost(Transform parent, string name, Vector3 localPos, float yaw, string txt, Material matBoard, Material matSteel)
@@ -555,7 +555,7 @@ namespace KenyaStreetSim.Editor
                 CreateSignTMP("GrillBanner", grill, "NYAMA CHOMA • PILAU • CHAI", new Vector3(-0.96f, 2.35f, 0f), new Vector2(2.3f, 0.42f), 1.45f, Palette.UiAccentAmber, Quaternion.Euler(0f, 90f, 0f));
 
                 // Paved IN & OUT Coach Parking Slip-Lanes into Hotel Forecourt!
-                BuildPetrolStationSlipLanes(hGo.transform, matTarmac, matWhite, matInGreen, matSignDark, highwaySideSign: -1f, inLabel: "IN ▸\nHOTEL");
+                BuildPetrolStationSlipLanes(hGo.transform, matTarmac, matWhite, matInGreen, matSignDark, highwaySideSign: -1f, inLabel: "IN >\nHOTEL");
 
                 // Bright Highway Hotel Signage & Warm Night Lighting facing straight out toward the passing highway (-X)!
                 CreateSignTMP("HotelMainSign", hGo.transform, $"{hotelTitle}\nNYAMA CHOMA • PILAU • CHAI • RESTROOMS • 20s STOP", new Vector3(3.52f, 4.18f, -2.0f), new Vector2(17.8f, 0.78f), 2.75f, Color.white, Quaternion.Euler(0f, 90f, 0f));

@@ -70,23 +70,23 @@ namespace KenyaStreetSim
             if (!prof.TryGet<Tonemapping>(out var tm)) tm = prof.Add<Tonemapping>(true);
             tm.active = true; tm.mode.overrideState = true; tm.mode.value = TonemappingMode.ACES;
             if (!prof.TryGet<Bloom>(out var bl)) bl = prof.Add<Bloom>(true);
-            bl.active = true; bl.threshold.overrideState = true; bl.threshold.value = 1.12f;
-            bl.intensity.overrideState = true; bl.intensity.value = 0.24f;
-            bl.scatter.overrideState = true; bl.scatter.value = 0.56f;
+            bl.active = true; bl.threshold.overrideState = true; bl.threshold.value = 1.05f;
+            bl.intensity.overrideState = true; bl.intensity.value = 0.28f;
+            bl.scatter.overrideState = true; bl.scatter.value = 0.58f;
             if (!prof.TryGet<ColorAdjustments>(out var ca)) ca = prof.Add<ColorAdjustments>(true);
-            ca.active = true; ca.postExposure.overrideState = true; ca.postExposure.value = 0.12f;
-            ca.contrast.overrideState = true; ca.contrast.value = 13f;
-            ca.saturation.overrideState = true; ca.saturation.value = 6f;
+            ca.active = true; ca.postExposure.overrideState = true; ca.postExposure.value = 0.08f;
+            ca.contrast.overrideState = true; ca.contrast.value = 17f;
+            ca.saturation.overrideState = true; ca.saturation.value = 8f;
             if (!prof.TryGet<WhiteBalance>(out var wb)) wb = prof.Add<WhiteBalance>(true);
-            wb.active = true; wb.temperature.overrideState = true; wb.temperature.value = 5f;
+            wb.active = true; wb.temperature.overrideState = true; wb.temperature.value = 7f;
             if (!prof.TryGet<SplitToning>(out var st)) st = prof.Add<SplitToning>(true);
             st.active = true;
-            st.shadows.overrideState = true; st.shadows.value = new Color(0.76f, 0.84f, 0.96f, 1f);
-            st.highlights.overrideState = true; st.highlights.value = new Color(1.00f, 0.96f, 0.88f, 1f);
-            st.balance.overrideState = true; st.balance.value = 8f;
+            st.shadows.overrideState = true; st.shadows.value = new Color(0.70f, 0.80f, 0.96f, 1f);
+            st.highlights.overrideState = true; st.highlights.value = new Color(1.00f, 0.95f, 0.84f, 1f);
+            st.balance.overrideState = true; st.balance.value = 10f;
             if (!prof.TryGet<Vignette>(out var vig)) vig = prof.Add<Vignette>(true);
-            vig.active = true; vig.intensity.overrideState = true; vig.intensity.value = 0.13f;
-            vig.smoothness.overrideState = true; vig.smoothness.value = 0.38f;
+            vig.active = true; vig.intensity.overrideState = true; vig.intensity.value = 0.16f;
+            vig.smoothness.overrideState = true; vig.smoothness.value = 0.42f;
         }
 
         private void OnDestroy()
@@ -120,18 +120,19 @@ namespace KenyaStreetSim
                 switch (tier)
                 {
                     case QualityTier.Ultra4K:
-                        urp.msaaSampleCount = 8;
-                        urp.shadowDistance = 260f;
-                        QualitySettings.lodBias = 2.0f;
+                        // 4x MSAA + High SMAA gives razor-sharp edges at ~2x faster fillrate than 8x MSAA on laptop GPUs!
+                        urp.msaaSampleCount = 4;
+                        urp.shadowDistance = 220f;
+                        QualitySettings.lodBias = 1.8f;
                         break;
                     case QualityTier.HighHD:
-                        urp.msaaSampleCount = 4;
-                        urp.shadowDistance = 190f;
-                        QualitySettings.lodBias = 1.5f;
+                        urp.msaaSampleCount = 2;
+                        urp.shadowDistance = 165f;
+                        QualitySettings.lodBias = 1.4f;
                         break;
                     default:
-                        urp.msaaSampleCount = 2;
-                        urp.shadowDistance = 120f;
+                        urp.msaaSampleCount = 1;
+                        urp.shadowDistance = 110f;
                         QualitySettings.lodBias = 1.0f;
                         break;
                 }
@@ -157,23 +158,14 @@ namespace KenyaStreetSim
 
         public void ToggleCinemaCleanHud()
         {
-            CinemaCleanHud = !CinemaCleanHud;
             var hud = StreetGameLoop.Instance?.hud;
             if (hud != null)
             {
-                // Toggle non-essential HUD container smoothly via CanvasGroup on gameplayRoot
-                var gr = hud.transform.Find("GameplayRoot");
-                if (gr != null)
-                {
-                    var cg = gr.GetComponent<CanvasGroup>() ?? gr.gameObject.AddComponent<CanvasGroup>();
-                    cg.alpha = CinemaCleanHud ? 0f : 1f;
-                    cg.blocksRaycasts = !CinemaCleanHud;
-                }
-                if (!CinemaCleanHud)
-                {
-                    hud.ShowToast("HUD RESTORED — PRESS [F1] FOR 4K CINEMA VIEW");
-                }
+                hud.CycleHudLayoutMode();
+                CinemaCleanHud = hud.CurrentHudMode == KenyaStreetHUD.HudLayoutMode.PureCinema;
+                return;
             }
+            CinemaCleanHud = !CinemaCleanHud;
         }
 
         public void RefreshSkyReflectionProbe()

@@ -48,6 +48,17 @@ namespace KenyaStreetSim
         private bool userManuallyOrbitingDuringDoor;
         private float reverseCamBlend;
 
+        // ETS2 Pneumatic Air-Ride Driver Seat Suspension + Look-Into-Turn State
+        private float seatBounceY;
+        private float seatBounceVel;
+        private float seatNodPitch;
+        private float seatLeanRoll;
+        private float seatSwayX;
+        private float seatSurgeZ;
+        private float steeringLookYaw;
+        private float roadWavePhase;
+        private readonly RaycastHit[] deoccludeHits = new RaycastHit[12];
+
         private void Awake()
         {
             cam = GetComponent<Camera>();
@@ -107,7 +118,34 @@ namespace KenyaStreetSim
         {
             orbitYawOffset = 0f;
             orbitPitchOffset = 8f;
+            cockpitLookYaw = 0f;
+            cockpitLookPitch = 0f;
             userManuallyOrbitingDuringDoor = false;
+        }
+
+        private void SelectCameraDirect(CameraMode mode)
+        {
+            if (CurrentMode == mode)
+            {
+                RecenterOrbit();
+                return;
+            }
+            CurrentMode = mode;
+            RecenterOrbit();
+            KenyaStreetAudio.Instance?.PlayUiClick();
+            if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
+            {
+                string label = CurrentMode switch
+                {
+                    CameraMode.CockpitRHD     => "[1] ETS2 Driver Cockpit (Air-Ride Seat & Live Gauges)",
+                    CameraMode.ChaseOrbit     => "[2] 360° Free Orbit Chase Camera",
+                    CameraMode.FrontShowcase  => "[3] Bus Front Showcase Cam",
+                    CameraMode.DashcamBumper  => "[4] Highway Dashcam Bumper View",
+                    CameraMode.PassengerCabin => "[5] Passenger Cabin View",
+                    _                         => "[6] Wheel & Air-Ride Suspension View"
+                };
+                StreetGameLoop.Instance.hud.ShowToast($"CAMERA: {label}");
+            }
         }
 
         public void SnapToTarget()
@@ -251,13 +289,15 @@ namespace KenyaStreetSim
         private void UpdateTitleOrbit()
         {
             titleAnglePhase += (titleOrbitSpeedDeg * Mathf.Deg2Rad) * Time.unscaledDeltaTime;
-            float yawDeg = 152f + Mathf.Sin(titleAnglePhase) * 20f;
+            // Hero 3/4 showcase framing: positions flagship coach cleanly in the right-center frame opposite the left Title Sidebar!
+            float yawDeg = 144f + Mathf.Sin(titleAnglePhase) * 14f;
             float rad = yawDeg * Mathf.Deg2Rad;
-            Vector3 pivot = targetVehicle.transform.position + Vector3.up * 2.1f + targetVehicle.transform.forward * 2.4f;
-            Vector3 offset = new Vector3(Mathf.Sin(rad) * titleOrbitRadius, titleOrbitHeight, Mathf.Cos(rad) * titleOrbitRadius);
+            Vector3 pivot = targetVehicle.transform.position + Vector3.up * 2.0f + targetVehicle.transform.forward * 2.2f;
+            Vector3 offset = new Vector3(Mathf.Sin(rad) * (titleOrbitRadius * 0.92f), titleOrbitHeight * 0.88f, Mathf.Cos(rad) * (titleOrbitRadius * 0.92f));
             transform.position = pivot + offset;
-            transform.LookAt(targetVehicle.transform.position + new Vector3(1.8f, 2.6f, 28f));
-            if (cam != null) cam.fieldOfView = 52f;
+            Vector3 lookPt = targetVehicle.transform.position - targetVehicle.transform.right * 2.8f + Vector3.up * 2.15f + targetVehicle.transform.forward * 5.0f;
+            transform.LookAt(lookPt);
+            if (cam != null) cam.fieldOfView = 48f;
         }
 
         private void HandleCameraHotkeysAndOrbit()
@@ -269,6 +309,32 @@ namespace KenyaStreetSim
             {
                 if (kb.cKey.wasPressedThisFrame) CycleMode();
                 if (kb.homeKey.wasPressedThisFrame) RecenterOrbit();
+                // Direct ETS2 Camera Hotkeys [1] - [6]
+                if (kb.digit1Key.wasPressedThisFrame) SelectCameraDirect(CameraMode.CockpitRHD);
+                else if (kb.digit2Key.wasPressedThisFrame) SelectCameraDirect(CameraMode.ChaseOrbit);
+                else if (kb.digit3Key.wasPressedThisFrame) SelectCameraDirect(CameraMode.FrontShowcase);
+                else if (kb.digit4Key.wasPressedThisFrame) SelectCameraDirect(CameraMode.DashcamBumper);
+                else if (kb.digit5Key.wasPressedThisFrame) SelectCameraDirect(CameraMode.PassengerCabin);
+                else if (kb.digit6Key.wasPressedThisFrame) SelectCameraDirect(CameraMode.AxleStreet);
+            }
+            var gp = Gamepad.current;
+            if (gp != null)
+            {
+                Vector2 rStick = gp.rightStick.ReadValue();
+                if (rStick.sqrMagnitude > 0.04f)
+                {
+                    if (CurrentMode == CameraMode.ChaseOrbit)
+                    {
+                        orbitYawOffset = Mathf.Repeat(orbitYawOffset + rStick.x * 110f * Time.deltaTime + 180f, 360f) - 180f;
+                        orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - rStick.y * 65f * Time.deltaTime, -6f, 46f);
+                    }
+                    else if (CurrentMode == CameraMode.CockpitRHD || CurrentMode == CameraMode.PassengerCabin)
+                    {
+                        cockpitLookYaw = Mathf.Clamp(cockpitLookYaw + rStick.x * 115f * Time.deltaTime, -145f, 145f);
+                        cockpitLookPitch = Mathf.Clamp(cockpitLookPitch - rStick.y * 65f * Time.deltaTime, -24f, 34f);
+                    }
+                }
+                if (gp.rightStickButton.wasPressedThisFrame) RecenterOrbit();
             }
             var mouse = Mouse.current;
             if (mouse != null)
@@ -286,8 +352,6 @@ namespace KenyaStreetSim
                             if (IsInDoorBoardingView) userManuallyOrbitingDuringDoor = true;
                         }
                     }
-                    // Free 360° orbit STAYS at the angle you picked so you can admire the bus moving from any side!
-                    // Tap [Home] or cycle [C] anytime to snap straight behind the bus again!
                     float scroll = mouse.scroll.ReadValue().y;
                     if (!pointerOverUi && Mathf.Abs(scroll) > 0.01f)
                     {
@@ -307,11 +371,22 @@ namespace KenyaStreetSim
 #else
             if (Input.GetKeyDown(KeyCode.C)) CycleMode();
             if (Input.GetKeyDown(KeyCode.Home)) RecenterOrbit();
+            if (Input.GetKeyDown(KeyCode.Alpha1)) SelectCameraDirect(CameraMode.CockpitRHD);
+            else if (Input.GetKeyDown(KeyCode.Alpha2)) SelectCameraDirect(CameraMode.ChaseOrbit);
+            else if (Input.GetKeyDown(KeyCode.Alpha3)) SelectCameraDirect(CameraMode.FrontShowcase);
+            else if (Input.GetKeyDown(KeyCode.Alpha4)) SelectCameraDirect(CameraMode.DashcamBumper);
+            else if (Input.GetKeyDown(KeyCode.Alpha5)) SelectCameraDirect(CameraMode.PassengerCabin);
+            else if (Input.GetKeyDown(KeyCode.Alpha6)) SelectCameraDirect(CameraMode.AxleStreet);
             bool dragging = Input.GetMouseButton(1) || (Input.GetMouseButton(0) && !pointerOverUi);
             if (CurrentMode == CameraMode.ChaseOrbit && dragging)
             {
                 orbitYawOffset = Mathf.Repeat(orbitYawOffset + Input.GetAxis("Mouse X") * 3.4f + 180f, 360f) - 180f;
                 orbitPitchOffset = Mathf.Clamp(orbitPitchOffset - Input.GetAxis("Mouse Y") * 2.2f, -6f, 46f);
+            }
+            else if ((CurrentMode == CameraMode.CockpitRHD || CurrentMode == CameraMode.PassengerCabin) && dragging)
+            {
+                cockpitLookYaw = Mathf.Clamp(cockpitLookYaw + Input.GetAxis("Mouse X") * 2.8f, -155f, 155f);
+                cockpitLookPitch = Mathf.Clamp(cockpitLookPitch - Input.GetAxis("Mouse Y") * 2.0f, -24f, 34f);
             }
 #endif
         }
@@ -350,6 +425,29 @@ namespace KenyaStreetSim
             Vector3 desiredPos = Vector3.Lerp(normalPos, reversePos, reverseCamBlend);
             float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
             desiredPos.y = Mathf.Max(groundH + 1.25f, desiredPos.y);
+
+            // Chase Camera SphereCast Deocclusion: prevents clipping inside footbridges, canopies, gantries & buildings!
+            Vector3 castDir = desiredPos - busCenter;
+            float castDist = castDir.magnitude;
+            if (castDist > 1.5f)
+            {
+                Vector3 dirNorm = castDir / castDist;
+                int hitCount = Physics.SphereCastNonAlloc(busCenter, 0.45f, dirNorm, deoccludeHits, castDist, ~0, QueryTriggerInteraction.Ignore);
+                float nearestValid = castDist;
+                for (int i = 0; i < hitCount; i++)
+                {
+                    var col = deoccludeHits[i].collider;
+                    if (col == null) continue;
+                    if (col.transform.IsChildOf(targetVehicle.transform) || col.transform == targetVehicle.transform) continue;
+                    if (deoccludeHits[i].distance > 3.2f && deoccludeHits[i].distance < nearestValid)
+                        nearestValid = deoccludeHits[i].distance;
+                }
+                if (nearestValid < castDist - 0.1f)
+                {
+                    desiredPos = busCenter + dirNorm * Mathf.Max(4.2f, nearestValid - 0.35f);
+                    desiredPos.y = Mathf.Max(KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z) + 1.15f, desiredPos.y);
+                }
+            }
 
             float posAlpha = 1f - Mathf.Exp(-Mathf.Max(10.5f, positionSmooth) * Time.deltaTime);
             transform.position = Vector3.Lerp(transform.position, desiredPos, posAlpha);
@@ -412,6 +510,61 @@ namespace KenyaStreetSim
                 UpdateChaseCamera();
                 return;
             }
+
+            if (allowFreeLook && targetVehicle != null && CurrentMode == CameraMode.CockpitRHD)
+            {
+                float dt = Mathf.Min(Time.deltaTime, 0.05f);
+                float spd01 = Mathf.Clamp01(targetVehicle.SpeedKmh / 95f);
+
+                // 1. Pneumatic Air-Ride Driver Seat Vertical Spring-Damper (reacts to chassis bumps, potholes & murram shoulders!)
+                roadWavePhase += dt * (4.5f + targetVehicle.SpeedKmh * 0.24f);
+                float roadMicro = spd01 * (Mathf.Sin(roadWavePhase) * 0.008f + Mathf.Sin(roadWavePhase * 2.3f) * 0.004f);
+                if (targetVehicle.IsOnMurramShoulder)
+                    roadMicro += Mathf.Sin(roadWavePhase * 4.7f) * 0.018f * spd01;
+                float idleVib = targetVehicle.EngineRunning
+                    ? Mathf.Sin(Time.time * 42f) * Mathf.Lerp(0.0014f, 0.0005f, spd01)
+                    : 0f;
+
+                float seatForce = -targetVehicle.VerticalAccelMs2 * 0.012f - targetVehicle.RoadBumpImpulse * 0.14f;
+                // Second-order pneumatic spring-damper (natural frequency ~2.4 Hz, plush damping)
+                float springAccel = -145f * seatBounceY - 14.5f * seatBounceVel + seatForce * 28f;
+                seatBounceVel += springAccel * dt;
+                seatBounceY = Mathf.Clamp(seatBounceY + seatBounceVel * dt, -0.055f, 0.055f);
+
+                // 2. Longitudinal G-force head nod (dips gently forward under air-braking, eases back under turbo pull!)
+                float targetNod = Mathf.Clamp(-targetVehicle.LongitudinalAccelMs2 * 0.38f, -3.2f, 2.6f);
+                float targetSurge = Mathf.Clamp(-targetVehicle.LongitudinalAccelMs2 * 0.0085f, -0.045f, 0.040f);
+                seatNodPitch = Mathf.Lerp(seatNodPitch, targetNod, 1f - Mathf.Exp(-7.5f * dt));
+                seatSurgeZ   = Mathf.Lerp(seatSurgeZ,   targetSurge, 1f - Mathf.Exp(-7.5f * dt));
+
+                // 3. Lateral cornering lean & subtle sway
+                float targetRoll = Mathf.Clamp(-targetVehicle.LateralAccelMs2 * 0.34f, -2.4f, 2.4f);
+                float targetSwayX = Mathf.Clamp(-targetVehicle.LateralAccelMs2 * 0.007f, -0.038f, 0.038f);
+                seatLeanRoll = Mathf.Lerp(seatLeanRoll, targetRoll, 1f - Mathf.Exp(-7.0f * dt));
+                seatSwayX    = Mathf.Lerp(seatSwayX,    targetSwayX, 1f - Mathf.Exp(-7.0f * dt));
+
+                // 4. ETS2 Steering Camera Look-Into-Turn + Subtle Indicator Mirror Glance
+                float steerGlance = targetVehicle.SteerInput * Mathf.Lerp(5.5f, 10.5f, spd01);
+                float blinkerGlance = 0f;
+                if (!targetVehicle.HazardsOn && targetVehicle.SpeedKmh < 55f)
+                {
+                    if (targetVehicle.LeftSignalOn) blinkerGlance = -5.5f;
+                    else if (targetVehicle.RightSignalOn) blinkerGlance = 5.5f;
+                }
+                float desiredAutoYaw = Mathf.Abs(cockpitLookYaw) < 6f ? (steerGlance + blinkerGlance) : 0f;
+                steeringLookYaw = Mathf.Lerp(steeringLookYaw, desiredAutoYaw, 1f - Mathf.Exp(-5.2f * dt));
+
+                Vector3 localSeatOffset = new Vector3(seatSwayX, seatBounceY + roadMicro + idleVib, seatSurgeZ);
+                transform.position = anchor.TransformPoint(localSeatOffset);
+                transform.rotation = anchor.rotation * Quaternion.Euler(cockpitLookPitch + seatNodPitch, cockpitLookYaw + steeringLookYaw, seatLeanRoll);
+                if (cam != null)
+                {
+                    float dynFov = Mathf.Lerp(fov, fov + 3.2f, spd01);
+                    cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, dynFov, dt * 4f);
+                }
+                return;
+            }
+
             transform.position = anchor.position;
             transform.rotation = allowFreeLook
                 ? anchor.rotation * Quaternion.Euler(cockpitLookPitch, cockpitLookYaw, 0f)

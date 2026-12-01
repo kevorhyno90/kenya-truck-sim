@@ -174,22 +174,22 @@ namespace KenyaStreetSim
                 c = Color.Lerp(c, Color.white, lightningBoost * 0.85f);
                 sunLight.color = c;
 
-                float baseInt = Mathf.Lerp(0.12f, 1.82f, dayFactor) + duskGlow * 0.42f;
-                baseInt *= Mathf.Lerp(1.0f, 0.58f, rainDim);
-                sunLight.intensity = baseInt + lightningBoost * 2.2f;
+                float baseInt = Mathf.Lerp(0.14f, 2.25f, dayFactor) + duskGlow * 0.62f;
+                baseInt *= Mathf.Lerp(1.0f, 0.52f, rainDim);
+                sunLight.intensity = baseInt + lightningBoost * 2.4f;
 
-                float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(8f, sunElevDeg);
-                float yaw = Mathf.Lerp(-85f, 85f, Mathf.Clamp01(sunPhase));
+                float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(10f, sunElevDeg * 0.78f);
+                float yaw = Mathf.Lerp(-78f, 78f, Mathf.Clamp01(sunPhase));
                 sunLight.transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
             }
 
-            // Ambient lighting & horizon fog seamlessly transition Day -> Golden Sunset -> TRUE Deep Starry Night -> Dawn!
-            Color ambSky = Color.Lerp(Palette.Hex("#0B1222"), Palette.AmbientSky, dayFactor);
-            ambSky = Color.Lerp(ambSky, Palette.Hex("#6B5A7A"), duskGlow * 0.65f);
-            Color ambEq = Color.Lerp(Palette.Hex("#0E1524"), Palette.AmbientEquator, dayFactor);
-            ambEq = Color.Lerp(ambEq, Palette.Hex("#D48050"), duskGlow * 0.75f);
-            Color ambGnd = Color.Lerp(Palette.Hex("#060910"), Palette.AmbientGround, dayFactor);
-            RenderSettings.ambientSkyColor = Color.Lerp(ambSky, Color.white * 0.75f, lightningBoost * 0.5f);
+            // Sculptural sunlight-to-shadow ratio: slightly lower ambient sky fill so cast shadows & SSAO pop cleanly!
+            Color ambSky = Color.Lerp(Palette.Hex("#090F1D"), Palette.AmbientSky * 0.80f, dayFactor);
+            ambSky = Color.Lerp(ambSky, Palette.Hex("#5E4B6C"), duskGlow * 0.65f);
+            Color ambEq = Color.Lerp(Palette.Hex("#0C1220"), Palette.AmbientEquator * 0.84f, dayFactor);
+            ambEq = Color.Lerp(ambEq, Palette.Hex("#CE7848"), duskGlow * 0.75f);
+            Color ambGnd = Color.Lerp(Palette.Hex("#05080F"), Palette.AmbientGround * 0.74f, dayFactor);
+            RenderSettings.ambientSkyColor = Color.Lerp(ambSky, Color.white * 0.72f, lightningBoost * 0.5f);
             RenderSettings.ambientEquatorColor = ambEq;
             RenderSettings.ambientGroundColor = ambGnd;
 

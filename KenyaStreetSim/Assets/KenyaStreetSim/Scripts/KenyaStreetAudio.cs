@@ -55,6 +55,34 @@ namespace KenyaStreetSim
         private AudioSource sfxSource;
         private AudioSource uiSource;
 
+        // ETS2+ Multi-Layer Surface, Wind, Pneumatic & Doppler Immersion Sources
+        private AudioSource roadHumSource;
+        private AudioSource wetSpraySource;
+        private AudioSource gravelSource;
+        private AudioSource windSource;
+        private AudioSource lowAirBuzzerSource;
+        private AudioSource trafficPassSource;
+
+        private AudioClip roadHumClip;
+        private AudioClip wetSprayClip;
+        private AudioClip gravelCrunchClip;
+        private AudioClip windRushClip;
+        private AudioClip lowAirBuzzerClip;
+        private AudioClip gearShiftClunkClip;
+        private AudioClip governorPurgeClip;
+        private AudioClip suspensionThumpClip;
+        private AudioClip trafficPassClip;
+
+        private float currentRoadHumVol;
+        private float currentRoadHumPitch = 0.85f;
+        private float currentWetSprayVol;
+        private float currentGravelVol;
+        private float currentWindVol;
+        private float currentLowAirVol;
+        private float lastSuspensionThumpTime = -5f;
+        private float lastTrafficWhooshTime = -5f;
+        private float cabinOpenBlend;
+
         private AudioClip volvoStartRealClip;
         private AudioClip scaniaIdleStudioClip;
         private AudioClip scaniaLoadStudioClip;
@@ -210,6 +238,34 @@ namespace KenyaStreetSim
             doorSource = CreateSource("DoorSource", loop: false, spatial: false);
             sfxSource = CreateSource("SfxOneShot", loop: false, spatial: false);
             uiSource = CreateSource("UiOneShot", loop: false, spatial: false);
+
+            // ETS2+ Multi-Layer Road, Spray, Murram Gravel, Wind, Low-Air & Traffic Doppler Sources
+            roadHumSource = CreateSource("RoadTireHumLoop", loop: true, spatial: false);
+            roadHumSource.clip = roadHumClip;
+            roadHumSource.volume = 0f;
+            if (roadHumClip != null) roadHumSource.Play();
+
+            wetSpraySource = CreateSource("WetTarmacSprayLoop", loop: true, spatial: false);
+            wetSpraySource.clip = wetSprayClip;
+            wetSpraySource.volume = 0f;
+            if (wetSprayClip != null) wetSpraySource.Play();
+
+            gravelSource = CreateSource("MurramGravelLoop", loop: true, spatial: false);
+            gravelSource.clip = gravelCrunchClip;
+            gravelSource.volume = 0f;
+            if (gravelCrunchClip != null) gravelSource.Play();
+
+            windSource = CreateSource("AeroWindRushLoop", loop: true, spatial: false);
+            windSource.clip = windRushClip;
+            windSource.volume = 0f;
+            if (windRushClip != null) windSource.Play();
+
+            lowAirBuzzerSource = CreateSource("LowAirWarningBuzzer", loop: true, spatial: false);
+            lowAirBuzzerSource.clip = lowAirBuzzerClip;
+            lowAirBuzzerSource.volume = 0f;
+            if (lowAirBuzzerClip != null) lowAirBuzzerSource.Play();
+
+            trafficPassSource = CreateSource("TrafficPassDoppler", loop: false, spatial: false);
         }
 
         private AudioSource CreateSource(string childName, bool loop, bool spatial)
@@ -291,6 +347,31 @@ namespace KenyaStreetSim
             if (uiSource != null)
             {
                 uiSource.volume = sfxVolume;
+            }
+            if (roadHumSource != null)
+            {
+                roadHumSource.volume = currentRoadHumVol * sfxVolume * duck;
+                roadHumSource.pitch = currentRoadHumPitch;
+            }
+            if (wetSpraySource != null)
+            {
+                wetSpraySource.volume = currentWetSprayVol * sfxVolume * duck;
+            }
+            if (gravelSource != null)
+            {
+                gravelSource.volume = currentGravelVol * sfxVolume * duck;
+            }
+            if (windSource != null)
+            {
+                windSource.volume = currentWindVol * sfxVolume * duck;
+            }
+            if (lowAirBuzzerSource != null)
+            {
+                lowAirBuzzerSource.volume = currentLowAirVol * sfxVolume * duck;
+            }
+            if (trafficPassSource != null)
+            {
+                trafficPassSource.volume = 0.72f * sfxVolume * duck;
             }
         }
 
@@ -380,13 +461,52 @@ namespace KenyaStreetSim
             PlayUiClick();
         }
 
-        public void UpdateEngine(float speedKmh, float throttleAbs, bool isRunning, float rpmNormalized = 0f, int retarderStage = 0, bool isBraking = false)
+        public void UpdateEngine(float speedKmh, float throttleAbs, bool isRunning, float rpmNormalized = 0f, int retarderStage = 0, bool isBraking = false, float externalTurbo01 = 0f, bool isOnMurram = false, bool lowAirWarning = false)
         {
             if (engineSource == null) return;
             float dt = Time.unscaledDeltaTime;
             if (startupDuckTimer > 0f) startupDuckTimer = Mathf.Max(0f, startupDuckTimer - dt);
             if (shutdownSpoolTimer > 0f) shutdownSpoolTimer = Mathf.Max(0f, shutdownSpoolTimer - dt);
             float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.4f, 0.4f, startupDuckTimer) : 1f;
+
+            bool inCabin = StreetGameLoop.Instance != null
+                        && StreetGameLoop.Instance.streetCamera != null
+                        && StreetGameLoop.Instance.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+
+            // Acoustic door-open cabin contrast: opening Door [O] opens cabin acoustics to outside world!
+            bool doorOpen = false;
+            var activeVeh = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.ActiveVehicle : null;
+            if (activeVeh != null)
+            {
+                var dw = activeVeh.GetComponent<KenyaVehicleDoorAndWipers>();
+                if (dw != null) doorOpen = dw.DoorOpen;
+            }
+            float targetOpenFactor = (!inCabin || doorOpen) ? 1f : 0f;
+            cabinOpenBlend = Mathf.MoveTowards(cabinOpenBlend, targetOpenFactor, dt * 3.0f);
+
+            // Continuous Surface, Wet Spray, Murram Gravel & Aero Wind Layers (active even when coasting with engine off!)
+            float spd01 = Mathf.Clamp01(speedKmh / 105f);
+            float cabinDamp = Mathf.Lerp(0.72f, 1.0f, cabinOpenBlend);
+            float targetRoadVol = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(8f, 95f, speedKmh)) * 0.24f * cabinDamp;
+            currentRoadHumVol = Mathf.Lerp(currentRoadHumVol, targetRoadVol, dt * 5f);
+            currentRoadHumPitch = Mathf.Lerp(currentRoadHumPitch, Mathf.Lerp(0.74f, 1.38f, spd01), dt * 5f);
+
+            float targetWetVol = currentRainIntensity * Mathf.InverseLerp(12f, 88f, speedKmh) * 0.26f * cabinDamp;
+            currentWetSprayVol = Mathf.Lerp(currentWetSprayVol, targetWetVol, dt * 4f);
+
+            float targetGravelVol = (isOnMurram && speedKmh > 6f) ? Mathf.InverseLerp(6f, 60f, speedKmh) * 0.28f * cabinDamp : 0f;
+            currentGravelVol = Mathf.Lerp(currentGravelVol, targetGravelVol, dt * 7f);
+
+            float targetWindVol = Mathf.InverseLerp(50f, 118f, speedKmh) * 0.16f * Mathf.Lerp(0.65f, 1.1f, cabinOpenBlend);
+            currentWindVol = Mathf.Lerp(currentWindVol, targetWindVol, dt * 3.5f);
+
+            // Low-air pressure cabin warning buzzer (< 5.5 bar while ignition on)
+            float targetLowAirVol = (isRunning && lowAirWarning) ? 0.24f : 0f;
+            currentLowAirVol = Mathf.Lerp(currentLowAirVol, targetLowAirVol, dt * 10f);
+
+            // Rain low-pass opens when stepping outside or opening coach door!
+            if (rainLowPass != null)
+                rainLowPass.cutoffFrequency = Mathf.Lerp(1150f, 4400f, cabinOpenBlend);
 
             // When engine is switched OFF, organically spool diesel pitch & volume cleanly down to total silence!
             if (!isRunning)
@@ -404,9 +524,6 @@ namespace KenyaStreetSim
                 return;
             }
 
-            bool inCabin = StreetGameLoop.Instance != null
-                        && StreetGameLoop.Instance.streetCamera != null
-                        && StreetGameLoop.Instance.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
             bool isVolvo = currentEngineProfile == EngineProfile.VolvoCoachTurbo;
             // Subtle Volvo D11/D13 inline-6 pitch character (deeper 11-13L resonance vs Scania/MAN)
             float pitchOffset = isVolvo ? 0.95f : 1.00f;
@@ -415,9 +532,9 @@ namespace KenyaStreetSim
             float throttle = Mathf.Clamp01(throttleAbs);
             float load = Mathf.Clamp01(throttle * 0.76f + rpm * 0.36f);
 
-            // Realistic physical Volvo turbocharger boost lag (spools smoothly under load, soft blow-off only on brisk high-boost lift-off!)
+            // Realistic physical Volvo turbocharger boost lag (blends real physics turbo bar + RPM spool!)
             float boostTarget = (isRunning && !isBraking)
-                ? Mathf.Clamp01(throttle * (0.45f + 0.55f * rpm) + Mathf.Max(0f, rpm - 0.35f) * 0.45f)
+                ? Mathf.Max(externalTurbo01, Mathf.Clamp01(throttle * (0.45f + 0.55f * rpm) + Mathf.Max(0f, rpm - 0.35f) * 0.45f))
                 : 0f;
             float boostRate = boostTarget > turboBoost01 ? 1.85f : (isBraking ? 4.2f : 2.6f);
             turboBoost01 = Mathf.MoveTowards(turboBoost01, boostTarget, boostRate * dt);
@@ -432,29 +549,29 @@ namespace KenyaStreetSim
             float targetIdlePitch = (isRunning ? Mathf.Lerp(0.92f, 1.32f, rpm * 0.80f + throttle * 0.12f) : 0.88f) * pitchOffset;
             float targetIdleVol   = (isRunning ? Mathf.Lerp(0.10f, 0.42f, idleWeight) : 0.12f) * startMask;
 
-            // 2. Real Volvo Mid-RPM Heavy Diesel Load Pull Layer (muscular 6-cyl surge on fuel pedal, eases smoothly on braking!)
+            // 2. Real Volvo Mid-RPM Heavy Diesel Load Pull Layer
             float midBand = Mathf.Sin(Mathf.Clamp01(rpm * 1.15f) * Mathf.PI);
             float brakeEase = isBraking ? 0.35f : 1.0f;
             float targetLoadPitch = (isRunning ? Mathf.Lerp(0.76f, 1.24f, rpm * 0.85f + throttle * 0.15f) : 0.74f) * pitchOffset;
             float targetLoadVol   = (isRunning ? Mathf.Lerp(0.03f, 0.52f, Mathf.Clamp01(load * (0.45f + 0.55f * midBand) + throttle * 0.35f)) * brakeEase : 0.0f) * startMask;
 
-            // 3. Real Volvo High-RPM Highway Cruise & Exhaust Roar Layer (smoothly crossfades in at highway RPM!)
+            // 3. Real Volvo High-RPM Highway Cruise & Exhaust Roar Layer
             float highWeight = Mathf.InverseLerp(0.32f, 0.92f, rpm) * (0.55f + 0.45f * Mathf.Clamp01(speedKmh / 65f));
             float targetHighPitch = (isRunning ? Mathf.Lerp(0.80f, 1.26f, rpm * 0.82f + Mathf.Clamp01(speedKmh / 120f) * 0.18f) : 0.78f) * pitchOffset;
             float targetHighVol   = (isRunning ? Mathf.Lerp(0.0f, 0.46f, highWeight) * (isBraking ? 0.50f : 1.0f) : 0.0f) * startMask;
 
-            // 4. Real Volvo Turbocharger Spool Whistle (soars organically with real boost & RPM!)
+            // 4. Real Volvo Turbocharger Spool Whistle
             float targetTurboPitch = Mathf.Lerp(0.74f, 1.42f, rpm * 0.62f + turboBoost01 * 0.38f);
             float targetTurboVol   = (isRunning ? Mathf.Lerp(0.0f, isVolvo ? 0.34f : 0.28f, Mathf.Pow(turboBoost01, 1.35f)) : 0.0f) * startMask;
 
-            // 5. Real Volvo VEB+ / Hydraulic Retarder (ONLY when Retarder Stage 1 or 2 is explicitly engaged — NEVER noisy on normal foot braking!)
+            // 5. Real 3-Stage VEB+ / Hydraulic Retarder
             float retStrength = 0f;
-            if (isRunning && speedKmh > 14f && retarderStage > 0)
+            if (isRunning && speedKmh > 12f && retarderStage > 0)
             {
-                retStrength = retarderStage == 2 ? 0.75f : 0.42f;
+                retStrength = retarderStage switch { 1 => 0.36f, 2 => 0.64f, _ => 0.90f };
             }
-            float targetRetPitch = Mathf.Lerp(0.80f, 1.18f, rpm) * pitchOffset;
-            float targetRetVol   = retStrength * 0.32f * startMask;
+            float targetRetPitch = Mathf.Lerp(0.80f, 1.22f, rpm) * pitchOffset;
+            float targetRetVol   = retStrength * 0.34f * startMask;
 
             currentEnginePitch = Mathf.Lerp(currentEnginePitch, targetIdlePitch, dt * 7f);
             currentEngineVolumeFactor = Mathf.Lerp(currentEngineVolumeFactor, targetIdleVol, dt * 6f);
@@ -467,16 +584,16 @@ namespace KenyaStreetSim
             currentRetarderPitch = Mathf.Lerp(currentRetarderPitch, targetRetPitch, dt * 6f);
             currentRetarderVolumeFactor = Mathf.Lerp(currentRetarderVolumeFactor, targetRetVol, dt * 5f);
 
-            // Acoustic double-glazed coach cabin warmth inside Cockpit vs full open exhaust outside!
-            float cabinScale = inCabin ? 0.72f : 1.0f;
+            // Acoustic double-glazed coach cabin warmth inside Cockpit vs full open exhaust outside or when Door [O] opens!
+            float cabinScale = Mathf.Lerp(0.68f, 1.0f, cabinOpenBlend);
             if (engineLowPass != null)
-                engineLowPass.cutoffFrequency = Mathf.Lerp(1100f, 2400f, rpm * 0.6f + throttle * 0.4f) * cabinScale;
+                engineLowPass.cutoffFrequency = Mathf.Lerp(1100f, 2500f, rpm * 0.6f + throttle * 0.4f) * cabinScale;
             if (engineLoadLowPass != null)
-                engineLoadLowPass.cutoffFrequency = Mathf.Lerp(1500f, 3800f, load) * cabinScale;
+                engineLoadLowPass.cutoffFrequency = Mathf.Lerp(1500f, 3900f, load) * cabinScale;
             if (engineHighLowPass != null)
-                engineHighLowPass.cutoffFrequency = Mathf.Lerp(2000f, 5200f, rpm) * cabinScale;
+                engineHighLowPass.cutoffFrequency = Mathf.Lerp(2000f, 5400f, rpm) * cabinScale;
             if (turboLowPass != null)
-                turboLowPass.cutoffFrequency = inCabin ? 4200f : 6500f;
+                turboLowPass.cutoffFrequency = Mathf.Lerp(3800f, 6800f, cabinOpenBlend);
 
             ApplyVolumes();
         }
@@ -508,10 +625,46 @@ namespace KenyaStreetSim
         {
             AudioClip clip = scaniaAirBrakeStudioClip != null ? scaniaAirBrakeStudioClip : airBrakeClip;
             if (sfxSource == null || clip == null) return;
-            if (Time.time - lastAirBrakeTime < 1.15f) return;
+            if (Time.time - lastAirBrakeTime < 0.85f) return;
             lastAirBrakeTime = Time.time;
             sfxSource.pitch = Random.Range(0.96f, 1.04f);
             sfxSource.PlayOneShot(clip, 0.36f);
+        }
+
+        public void PlayAirGovernorPurge()
+        {
+            AudioClip clip = governorPurgeClip ?? scaniaAirBrakeStudioClip ?? airBrakeClip;
+            if (sfxSource == null || clip == null) return;
+            sfxSource.pitch = Random.Range(1.06f, 1.16f);
+            sfxSource.PlayOneShot(clip, 0.38f);
+        }
+
+        public void PlayGearShiftClunk()
+        {
+            if (sfxSource == null || gearShiftClunkClip == null) return;
+            sfxSource.pitch = Random.Range(0.94f, 1.06f);
+            sfxSource.PlayOneShot(gearShiftClunkClip, 0.32f);
+        }
+
+        public void PlaySuspensionBump(float intensity = 0.6f)
+        {
+            if (sfxSource == null || suspensionThumpClip == null) return;
+            if (Time.time - lastSuspensionThumpTime < 0.24f) return;
+            lastSuspensionThumpTime = Time.time;
+            sfxSource.pitch = Random.Range(0.88f, 1.08f);
+            sfxSource.PlayOneShot(suspensionThumpClip, Mathf.Clamp(intensity * 0.45f, 0.14f, 0.48f));
+        }
+
+        public void PlayTrafficPassWhoosh(float panLR, float relSpeedKmh, bool isHeavy)
+        {
+            if (trafficPassSource == null || trafficPassClip == null) return;
+            if (Time.time - lastTrafficWhooshTime < 0.38f) return;
+            lastTrafficWhooshTime = Time.time;
+            float speedFactor = Mathf.Clamp01((relSpeedKmh - 24f) / 110f);
+            float cabinFactor = Mathf.Lerp(0.55f, 1.0f, cabinOpenBlend);
+            trafficPassSource.panStereo = Mathf.Clamp(panLR, -0.85f, 0.85f);
+            trafficPassSource.pitch = (isHeavy ? 0.78f : 1.08f) + speedFactor * 0.26f;
+            trafficPassSource.PlayOneShot(trafficPassClip, Mathf.Lerp(0.22f, 0.72f, speedFactor) * (isHeavy ? 1.15f : 0.82f) * cabinFactor);
         }
 
         public void PlayIndicatorTick(bool highTone)
@@ -718,6 +871,15 @@ namespace KenyaStreetSim
             rainLoopClip = SynthesizeRainLoop(sr, 4.0f);
             pickupBlipClip = SynthesizePickupBlip(sr, 0.11f);
             milestoneStingClip = SynthesizeMilestoneSting(sr);
+            roadHumClip = SynthesizeRoadTireHum(sr, 3.0f);
+            wetSprayClip = SynthesizeWetTarmacSpray(sr, 3.0f);
+            gravelCrunchClip = SynthesizeMurramGravel(sr, 2.5f);
+            windRushClip = SynthesizeAeroWindRush(sr, 3.5f);
+            lowAirBuzzerClip = SynthesizeLowAirBuzzer(sr, 0.72f);
+            gearShiftClunkClip = SynthesizeGearShiftClunk(sr, 0.16f);
+            governorPurgeClip = SynthesizeGovernorPurge(sr, 0.42f);
+            suspensionThumpClip = SynthesizeSuspensionThump(sr, 0.18f);
+            trafficPassClip = SynthesizeTrafficPassWhoosh(sr, 0.78f);
             uiClickClip = SynthesizeUiClick(sr, 0.025f);
             enaHornClip = SynthesizeCoachHorn(sr, 0.65f);
             isuzuHornClip = SynthesizeTruckHorn(sr, 0.60f);
@@ -1179,6 +1341,175 @@ namespace KenyaStreetSim
             }
             ApplyFade(data, sr, 0.08f);
             return CreateClip("KenyanHighlandRainLoop", data, sr);
+        }
+
+        private static AudioClip SynthesizeRoadTireHum(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31001);
+            float lp1 = 0f, lp2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp1 = lp1 * 0.91f + white * 0.09f; // deep tire carcass rumble (~90-180 Hz)
+                lp2 = lp2 * 0.76f + white * 0.24f; // subtle asphalt tread grain
+                float tread = Mathf.Sin(2f * Mathf.PI * 112f * t) * 0.12f + Mathf.Sin(2f * Mathf.PI * 168f * t) * 0.06f;
+                data[i] = Mathf.Clamp((lp1 * 0.72f + (lp2 - lp1) * 0.28f + tread) * 0.85f, -0.85f, 0.85f);
+            }
+            ApplyFade(data, sr, 0.06f);
+            return CreateClip("CoachRoadTireHum", data, sr);
+        }
+
+        private static AudioClip SynthesizeWetTarmacSpray(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31002);
+            float prev = 0f, lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float hp = white - prev * 0.72f;
+                prev = white;
+                lp = lp * 0.48f + hp * 0.52f;
+                data[i] = Mathf.Clamp(lp * 0.62f, -0.82f, 0.82f);
+            }
+            ApplyFade(data, sr, 0.06f);
+            return CreateClip("WetTarmacSpray", data, sr);
+        }
+
+        private static AudioClip SynthesizeMurramGravel(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31003);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.82f + white * 0.18f;
+                float pebble = rng.NextDouble() > 0.986 ? (float)(rng.NextDouble() * 2.0 - 1.0) * 0.65f : 0f;
+                data[i] = Mathf.Clamp((lp * 0.55f + pebble) * 0.85f, -0.88f, 0.88f);
+            }
+            ApplyFade(data, sr, 0.05f);
+            return CreateClip("MurramGravelCrunch", data, sr);
+        }
+
+        private static AudioClip SynthesizeAeroWindRush(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31004);
+            float lp1 = 0f, lp2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / sr;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp1 = lp1 * 0.88f + white * 0.12f;
+                lp2 = lp2 * 0.96f + lp1 * 0.04f;
+                float gust = 0.78f + 0.22f * Mathf.Sin(2f * Mathf.PI * 0.65f * t);
+                data[i] = Mathf.Clamp((lp1 - lp2 * 0.5f) * gust * 0.78f, -0.80f, 0.80f);
+            }
+            ApplyFade(data, sr, 0.08f);
+            return CreateClip("AeroWindRush", data, sr);
+        }
+
+        private static AudioClip SynthesizeLowAirBuzzer(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float t = (float)i / sr;
+                bool beepOn = u < 0.42f;
+                float env = beepOn ? Mathf.Sin(Mathf.Clamp01(u / 0.42f) * Mathf.PI) : 0f;
+                float tone = Mathf.Sin(2f * Mathf.PI * 840f * t) * 0.55f + Mathf.Sin(2f * Mathf.PI * 1680f * t) * 0.22f;
+                data[i] = tone * env * 0.55f;
+            }
+            ApplyFade(data, sr, 0.008f);
+            return CreateClip("LowAirWarningBuzzer", data, sr);
+        }
+
+        private static AudioClip SynthesizeGearShiftClunk(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31005);
+            float prev = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float t = (float)i / sr;
+                float mech = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(190f, 95f, u) * t) * Mathf.Exp(-u * 16f) * 0.68f;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float pssht = (white - prev * 0.65f) * Mathf.Exp(-Mathf.Abs(u - 0.35f) * 14f) * 0.34f;
+                prev = white;
+                data[i] = Mathf.Clamp(mech + pssht, -0.88f, 0.88f);
+            }
+            ApplyFade(data, sr, 0.004f);
+            return CreateClip("PneumaticGearShiftClunk", data, sr);
+        }
+
+        private static AudioClip SynthesizeGovernorPurge(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31006);
+            float prev = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float sharpHiss = (white - prev * 0.78f);
+                prev = white;
+                float burst = Mathf.Sin(Mathf.Min(1f, u * 18f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 6.5f);
+                data[i] = Mathf.Clamp(sharpHiss * burst * 0.85f, -0.90f, 0.90f);
+            }
+            ApplyFade(data, sr, 0.005f);
+            return CreateClip("AirGovernorPurge", data, sr);
+        }
+
+        private static AudioClip SynthesizeSuspensionThump(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float t = (float)i / sr;
+                float freq = Mathf.Lerp(82f, 38f, u);
+                float env = Mathf.Sin(Mathf.Min(1f, u * 14f) * Mathf.PI * 0.5f) * Mathf.Exp(-u * 9.5f);
+                data[i] = Mathf.Clamp(Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.88f, -0.92f, 0.92f);
+            }
+            ApplyFade(data, sr, 0.004f);
+            return CreateClip("SuspensionBumpThump", data, sr);
+        }
+
+        private static AudioClip SynthesizeTrafficPassWhoosh(int sr, float duration)
+        {
+            int n = Mathf.RoundToInt(sr * duration);
+            var data = new float[n];
+            var rng = new System.Random(31007);
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float t = (float)i / sr;
+                // Smooth symmetric Doppler bell curve peaking sharply at u = 0.46
+                float env = Mathf.Exp(-Mathf.Pow((u - 0.46f) / 0.21f, 2f));
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                float cutoffCoeff = Mathf.Lerp(0.94f, 0.62f, env);
+                lp = lp * cutoffCoeff + white * (1f - cutoffCoeff);
+                // Falling Doppler pitch body tone
+                float dopplerFreq = Mathf.Lerp(155f, 78f, u);
+                float body = Mathf.Sin(2f * Mathf.PI * dopplerFreq * t) * 0.24f;
+                data[i] = Mathf.Clamp((lp * 0.85f + body) * env * 0.92f, -0.90f, 0.90f);
+            }
+            ApplyFade(data, sr, 0.015f);
+            return CreateClip("TrafficPassDopplerWhoosh", data, sr);
         }
     }
 }

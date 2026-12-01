@@ -1481,7 +1481,7 @@ namespace KenyaStreetSim.Editor
                     var matStWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
                     var matStGreen  = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
                     var matStSteel  = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
-                    KenyaCityAndInfraBuilder.BuildPetrolStationSlipLanes(stageGo.transform, matStTarmac, matStWhite, matStGreen, matStSteel, highwaySideSign: 1f, inLabel: "IN ▸\nBUSES");
+                    KenyaCityAndInfraBuilder.BuildPetrolStationSlipLanes(stageGo.transform, matStTarmac, matStWhite, matStGreen, matStSteel, highwaySideSign: 1f, inLabel: "IN >\nBUSES");
 
                     // Bold Bus Station Title Sign on front canopy fascia (+4.98 local X facing out toward the passing highway!)
                     CreateWorldSignText("BusStationTitle", stageGo.transform, $"{hub.name.ToUpperInvariant()} MAIN BUS STATION\nBAY 1 • BAY 2 • BAY 3  •  LONG-DISTANCE COACHES", new Vector3(4.98f, 6.72f, 0f), new Vector2(28.0f, 0.90f), 4.2f, Color.white, Quaternion.Euler(0f, -90f, 0f));
@@ -3643,7 +3643,8 @@ namespace KenyaStreetSim.Editor
             ctrl.plateNumber = "KDK 057M";
             ctrl.isCoach = true;
             ctrl.motorTorque = 4200f;
-            ctrl.brakeTorque = 7400f;
+            ctrl.brakeTorque = 34000f;
+            ctrl.handbrakeTorque = 65000f;
             ctrl.maxSpeedKmh = 108f;
             ctrl.centerOfMassOffset = new Vector3(0f, -0.58f, 0.10f);
 
@@ -3983,7 +3984,8 @@ namespace KenyaStreetSim.Editor
             ctrl.isCoach = isCoach;
             ctrl.jobRole = isCoach ? KenyaStreetVehicle.VehicleJobRole.BusPassenger : KenyaStreetVehicle.VehicleJobRole.CargoParcel;
             ctrl.motorTorque = motorTorque;
-            ctrl.brakeTorque = motorTorque * 1.9f;
+            ctrl.brakeTorque = 34000f;
+            ctrl.handbrakeTorque = 65000f;
             ctrl.maxSpeedKmh = maxSpeedKmh;
             ctrl.centerOfMassOffset = new Vector3(0f, -0.55f, 0.10f);
 
@@ -4473,7 +4475,8 @@ namespace KenyaStreetSim.Editor
             ctrl.plateNumber = "KDL 409G";
             ctrl.isCoach = false;
             ctrl.motorTorque = 3100f;
-            ctrl.brakeTorque = 5800f;
+            ctrl.brakeTorque = 34000f;
+            ctrl.handbrakeTorque = 65000f;
             ctrl.maxSpeedKmh = 96f;
             ctrl.centerOfMassOffset = new Vector3(0f, -0.55f, 0.1f);
 
@@ -4869,15 +4872,15 @@ namespace KenyaStreetSim.Editor
                 if (rockers[i] == null) continue;
                 Vector3 swPos = cockpitRig.InverseTransformPoint(rockers[i].position);
                 CreateWorldSignText($"SwLabel_{i}", cockpitRig, swLabels[i],
-                    new Vector3(swPos.x, swPos.y - 0.042f, swPos.z - 0.036f),
-                    new Vector2(0.056f, 0.036f), 0.10f, new Color(0.90f, 0.96f, 1f), Quaternion.Euler(14f, 18f, 0f), noWrap: false);
+                    new Vector3(swPos.x, swPos.y - 0.040f, swPos.z - 0.036f),
+                    new Vector2(0.075f, 0.046f), 0.135f, new Color(1f, 0.98f, 0.90f), Quaternion.Euler(14f, 18f, 0f), noWrap: false);
             }
             if (cCtrl.airBrakeLeverPivot != null)
             {
                 Vector3 abPos = cockpitRig.InverseTransformPoint(cCtrl.airBrakeLeverPivot.position);
-                CreateWorldSignText("AirBrakeLabel", cockpitRig, "AIR BRAKE",
+                CreateWorldSignText("AirBrakeLabel", cockpitRig, "AIR BRAKE\n[P]",
                     new Vector3(abPos.x, abPos.y - 0.105f, abPos.z - 0.090f),
-                    new Vector2(0.16f, 0.048f), 0.12f, new Color(1f, 0.50f, 0.44f), Quaternion.Euler(14f, -14f, 0f), noWrap: false);
+                    new Vector2(0.18f, 0.058f), 0.135f, new Color(1f, 0.40f, 0.35f), Quaternion.Euler(14f, -14f, 0f), noWrap: false);
             }
 
             // Full-width wrap-around cab deck placed cleanly BEHIND gauges & BELOW switches (zero clipping!)

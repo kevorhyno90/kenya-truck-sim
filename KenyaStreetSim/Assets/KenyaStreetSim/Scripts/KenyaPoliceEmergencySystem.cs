@@ -136,9 +136,9 @@ namespace KenyaStreetSim
         private static bool WasSirenKeyPressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.gKey.wasPressedThisFrame;
+            return Keyboard.current != null && Keyboard.current.vKey.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.G);
+            return Input.GetKeyDown(KeyCode.V);
 #endif
         }
     }

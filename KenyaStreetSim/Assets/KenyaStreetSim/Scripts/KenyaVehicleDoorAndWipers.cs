@@ -41,6 +41,7 @@ namespace KenyaStreetSim
         public bool DoorOpen { get; private set; }
         public bool LuggageBayOpen { get; private set; }
         public bool WipersOn { get; private set; }
+        public float WiperPhase => wiperPhase;
         public float DoorOpen01 => doorAnim01;
         public float LuggageOpen01 => luggageAnim01;
         public int LoadedLuggageCount { get; private set; }

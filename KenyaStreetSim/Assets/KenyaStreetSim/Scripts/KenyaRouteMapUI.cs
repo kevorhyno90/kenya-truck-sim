@@ -73,9 +73,11 @@ namespace KenyaStreetSim
 
             bool garageOpen = KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen;
             bool playing = loop.State == StreetGameLoop.RunState.Running && !garageOpen;
+            bool cinemaHidden = loop.hud != null && loop.hud.CurrentHudMode == KenyaStreetHUD.HudLayoutMode.PureCinema;
+            bool advisorOff = KenyaEts2RouteAdvisor.Instance != null && !KenyaEts2RouteAdvisor.Instance.IsAdvisorVisible;
             if (miniMapRoot != null)
             {
-                miniMapRoot.SetActive(playing && !IsFullMapOpen);
+                miniMapRoot.SetActive(playing && !IsFullMapOpen && !cinemaHidden && !advisorOff);
             }
 
             if (playing || IsFullMapOpen)
@@ -84,7 +86,7 @@ namespace KenyaStreetSim
                 {
                     ToggleFullMap();
                 }
-                else if (playing && !IsFullMapOpen && WasF2Pressed())
+                else if (playing && !IsFullMapOpen && WasGpsZoomPressed())
                 {
                     miniMapZoomed = !miniMapZoomed;
                     KenyaStreetAudio.Instance?.PlayUiClick();
@@ -370,11 +372,11 @@ namespace KenyaStreetSim
 
         private void BuildCornerMiniMap(RectTransform root)
         {
-            // Bottom-left ETS2 Route Advisor GPS Minimap (clipped zoomed viewport tracking your bus live!)
-            var outer = CreateBorderedCorner("KenyaMiniMap", root, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 82f), new Vector2(304f, 208f), Palette.Hex("#141B25"), Palette.UiAccentAmber, 2f);
+            // Bottom-left ETS2 Route Advisor GPS Minimap (aligned cleanly at y=22px with unified obsidian hairline glass!)
+            var outer = CreateBorderedCorner("KenyaMiniMap", root, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 22f), new Vector2(304f, 206f), new Color(0.050f, 0.072f, 0.115f, 0.90f), new Color(0.95f, 0.68f, 0.16f, 0.55f), 1.5f);
             miniMapRoot = outer.gameObject;
 
-            miniLocationText = CreateText("MiniHeader", outer, "NAIROBI CBD  •  [M] MAP", 13.0f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
+            miniLocationText = CreateText("MiniHeader", outer, "NAIROBI CBD  •  [TAB] MAP", 12.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
             miniLocationText.textWrappingMode = TextWrappingModes.NoWrap;
             miniLocationText.overflowMode = TextOverflowModes.Truncate;
             SetBox(miniLocationText.rectTransform, 0f, -6f, 290f, 22f, new Vector2(0.5f, 1f));
@@ -770,15 +772,24 @@ namespace KenyaStreetSim
             ort.sizeDelta = size;
             var oImg = outer.GetComponent<Image>();
             oImg.sprite = solidSprite;
-            oImg.color = border;
+            oImg.color = fill;
 
-            var inner = new GameObject("Fill", typeof(RectTransform), typeof(Image));
-            inner.transform.SetParent(ort, false);
-            StretchRect(inner.GetComponent<RectTransform>(), borderPx, borderPx, -borderPx, -borderPx);
-            var iImg = inner.GetComponent<Image>();
-            iImg.sprite = solidSprite;
-            iImg.color = fill;
+            AddBorderEdge(ort, "B_T", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -borderPx), Vector2.zero, border);
+            AddBorderEdge(ort, "B_B", new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, borderPx), border);
+            AddBorderEdge(ort, "B_L", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, borderPx), new Vector2(borderPx, -borderPx), border);
+            AddBorderEdge(ort, "B_R", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-borderPx, borderPx), new Vector2(0f, -borderPx), border);
             return ort;
+        }
+
+        private void AddBorderEdge(RectTransform parent, string nm, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color col)
+        {
+            var go = new GameObject(nm, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = aMin; rt.anchorMax = aMax;
+            rt.offsetMin = oMin; rt.offsetMax = oMax;
+            var img = go.GetComponent<Image>();
+            img.sprite = solidSprite; img.color = col; img.raycastTarget = false;
         }
 
         private Button CreateButton(string name, RectTransform parent, string label, Vector2 anchoredPos, Vector2 size, Color bgColor, Color textColor, UnityEngine.Events.UnityAction onClick)
@@ -880,12 +891,13 @@ namespace KenyaStreetSim
 #endif
         }
 
-        private static bool WasF2Pressed()
+        private static bool WasGpsZoomPressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.f2Key.wasPressedThisFrame;
+            var kb = Keyboard.current;
+            return kb != null && (kb.backquoteKey.wasPressedThisFrame || kb.f11Key.wasPressedThisFrame);
 #else
-            return Input.GetKeyDown(KeyCode.F2);
+            return Input.GetKeyDown(KeyCode.BackQuote) || Input.GetKeyDown(KeyCode.F11);
 #endif
         }
 

@@ -89,6 +89,33 @@ namespace KenyaStreetSim
                         rockerBases[i] = rockerSwitches[i].localRotation;
                 }
             }
+
+            PolishCockpitLeatheretteContrast();
+        }
+
+        /// <summary>Elevates the 3D cockpit dash cowl from flat matte grey to deep Swedish/German satin charcoal leatherette so backlit gauges & LCDs pop!</summary>
+        private void PolishCockpitLeatheretteContrast()
+        {
+            if (cockpitRigRoot == null) return;
+            foreach (var r in cockpitRigRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string nm = r.gameObject.name.ToLowerInvariant();
+                if (nm.Contains("dash") || nm.Contains("cowl") || nm.Contains("console") || nm.Contains("trim") || nm.Contains("pillar"))
+                {
+                    var mat = r.sharedMaterial;
+                    if (mat == null || mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") != null) continue;
+                    Color baseCol = mat.HasProperty(BaseColorId) ? mat.GetColor(BaseColorId) : Color.gray;
+                    // Only deepen bright/flat grey dash surfaces without touching emissive/colored indicators or mirrors
+                    float sat = Mathf.Max(baseCol.r, baseCol.g, baseCol.b) - Mathf.Min(baseCol.r, baseCol.g, baseCol.b);
+                    if (sat < 0.14f && baseCol.r > 0.18f && baseCol.r < 0.72f)
+                    {
+                        r.GetPropertyBlock(mpb);
+                        mpb.SetColor(BaseColorId, new Color(0.11f, 0.13f, 0.16f, 1f));
+                        r.SetPropertyBlock(mpb);
+                    }
+                }
+            }
         }
 
         private void LateUpdate()
@@ -219,7 +246,8 @@ namespace KenyaStreetSim
             SetIndicatorGlow(telltaleLeft,       leftBlink,                                          new Color(0.15f, 1.00f, 0.35f), 4.0f);
             SetIndicatorGlow(telltaleRight,      rightBlink,                                         new Color(0.15f, 1.00f, 0.35f), 4.0f);
             SetIndicatorGlow(telltaleHeadlights, vehicle.HeadlightsOn,                               new Color(0.20f, 0.85f, 1.00f), 3.4f);
-            SetIndicatorGlow(telltaleBrake,      vehicle.ParkingBrakeOn || vehicle.IsBraking,        new Color(1.00f, 0.16f, 0.12f), 4.0f);
+            bool lowAirFlash = vehicle.LowAirWarningActive && (Mathf.Sin(Time.time * 10f) > 0f);
+            SetIndicatorGlow(telltaleBrake,      vehicle.ParkingBrakeOn || vehicle.IsBraking || lowAirFlash, new Color(1.00f, 0.16f, 0.12f), 4.2f);
             SetIndicatorGlow(telltaleHazard,     vehicle.HazardsOn && blinkOn,                       new Color(1.00f, 0.22f, 0.10f), 4.2f);
             SetIndicatorGlow(telltaleWipers,     wipersActive,                                       new Color(0.35f, 0.90f, 1.00f), 3.0f);
             SetIndicatorGlow(telltaleCruise,     vehicle.CruiseControlOn,                            new Color(0.25f, 1.00f, 0.48f), 3.4f);
@@ -236,29 +264,36 @@ namespace KenyaStreetSim
         private void UpdateDashboardScreens(bool wipersActive, bool cabinOn, bool doorOpen)
         {
             bool lugOpen = doorAndWipers != null && doorAndWipers.LuggageBayOpen;
-            string engTag = vehicle.IsCranking ? "CRANK" : (vehicle.EngineRunning ? "ENG:ON" : "ENG:OFF");
+            string engTag = vehicle.IsCranking ? "<color=#FFD24A>CRANK</color>" : (vehicle.EngineRunning ? "<color=#44FF88>ENG:ON</color>" : "<color=#FF5544>ENG:OFF</color>");
 
             if (tripComputerText != null)
             {
-                string cc = vehicle.CruiseControlOn ? $"{vehicle.CruiseTargetKmh:0}" : "OFF";
-                string pb = vehicle.ParkingBrakeOn ? " [P]" : (vehicle.IsBraking ? " BRK" : "");
+                string cc = vehicle.CruiseControlOn ? $"<color=#44FF88>{vehicle.CruiseTargetKmh:0}k</color>" : "OFF";
+                string pb = vehicle.EmergencyAirBrakeActive ? " <color=#FF3322>[LOW AIR!]</color>" : (vehicle.ParkingBrakeOn ? " <color=#FF4433>[P]</color>" : (vehicle.IsBraking ? " <color=#FFAA22>[BRK]</color>" : ""));
+                
+                // Real twin air-pressure circuits simulation
+                string airCol = vehicle.AirPressureBar < 5.5f ? "#FF3322" : (vehicle.AirPressureBar < 7.0f ? "#FFD24A" : "#44FF88");
+                string retTag = vehicle.RetarderStage > 0 ? $"<color=#38E0FF>RET {vehicle.RetarderStage}/3</color>" : "RET:0";
+
                 tripComputerText.text =
-                    $"{smoothSpeedKmh:000} km/h  {vehicle.GearLabel}{pb}  {engTag}\n" +
-                    $"AIR {vehicle.AirPressureBar:0.0} BAR | FUEL {vehicle.FuelPercent:0}%\n" +
-                    $"RET {vehicle.RetarderStage} | CC {cc} | [M/N] GEAR";
+                    $"<b>{smoothSpeedKmh:000} km/h</b>  <color=#FFD24A>{vehicle.GearLabel}</color>{pb}  {engTag}\n" +
+                    $"AIR: <color={airCol}>{vehicle.AirPressureBar:0.0}B</color> | TRB: <color=#38E0FF>{vehicle.TurboBoostBar:0.0}B</color> | FUEL: <color=#44FF88>{vehicle.FuelPercent:0}%</color>\n" +
+                    $"{retTag} [J] | CC: {cc} | [M/N] SHIFT";
             }
 
             if (navScreenText != null)
             {
                 string engRich = vehicle.IsCranking ? "<color=#FFD24A>CRANKING</color>"
-                               : (vehicle.EngineRunning ? "<color=#44FF88>ON [U]</color>" : "<color=#FF5544>OFF [U]</color>");
-                string sig = vehicle.HazardsOn ? "HAZARD"
-                           : vehicle.LeftSignalOn ? "LEFT <"
-                           : vehicle.RightSignalOn ? "> RIGHT" : "OFF";
-                string pb = vehicle.ParkingBrakeOn ? "<color=#FF5544>LOCK</color>"
-                          : (vehicle.IsBraking ? "<color=#FFAA33>BRAKE</color>" : "<color=#44FF88>FREE</color>");
-                string doorStr = doorOpen ? "<color=#FFD24A>OPEN</color>" : "SHUT";
-                string lugStr = lugOpen ? "<color=#FFD24A>OPEN</color>" : "SHUT";
+                               : (vehicle.EngineRunning ? "<color=#44FF88>RUNNING [U]</color>" : "<color=#FF5544>STOPPED [U]</color>");
+                string sig = vehicle.HazardsOn ? "<color=#FF8822>HAZARD [Z]</color>"
+                           : vehicle.LeftSignalOn ? "<color=#44FF88>◄ LEFT [Q]</color>"
+                           : vehicle.RightSignalOn ? "<color=#44FF88>RIGHT [E] ►</color>" : "OFF";
+                string pb = vehicle.ParkingBrakeOn ? "<color=#FF5544>P-LOCK [P]</color>"
+                          : (vehicle.IsBraking ? "<color=#FFAA33>BRAKE [S]</color>" : "<color=#44FF88>READY</color>");
+                string doorStr = doorOpen ? "<color=#FFD24A>OPEN [O]</color>" : "<color=#44FF88>SHUT</color>";
+                string wiperStr = wipersActive ? "<color=#38E0FF>ON [K]</color>" : "OFF";
+                string lgtStr = vehicle.HeadlightMode == 2 ? "<color=#FFD24A>HIGH [L]</color>" : (vehicle.HeadlightMode == 1 ? "<color=#FFD24A>LOW [L]</color>" : "OFF");
+                
                 string stageName = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveStage != null
                     ? StreetGameLoop.Instance.ActiveStage.stageName.ToUpperInvariant()
                     : "KENYA HIGHWAY";
@@ -268,10 +303,10 @@ namespace KenyaStreetSim
 
                 navScreenText.text =
                     $"<color=#38E0FF><b>{coachShortTitle}</b></color> | {engRich}\n" +
-                    $"SPD: {smoothSpeedKmh:0} km/h | GEAR: {vehicle.GearLabel} | BRK: {pb}\n" +
-                    $"LGT: {vehicle.HeadlightModeLabel} | SIG: {sig} | DOOR: {doorStr}\n" +
-                    $"HORN: {hornLbl} | MUSIC: <color=#55FF99>{musicLbl}</color>\n" +
-                    $"<color=#FFD24A>{stageName}</color>";
+                    $"SPD: {smoothSpeedKmh:0} km/h | GEAR: {vehicle.GearLabel} | {pb}\n" +
+                    $"LGT: {lgtStr} | WIPER: {wiperStr} | DOOR: {doorStr}\n" +
+                    $"SIG: {sig} | HORN: {hornLbl} [H/F5]\n" +
+                    $"MUSIC: <color=#55FF99>{musicLbl} [F7]</color> | <color=#FFD24A>{stageName}</color>";
             }
         }
 

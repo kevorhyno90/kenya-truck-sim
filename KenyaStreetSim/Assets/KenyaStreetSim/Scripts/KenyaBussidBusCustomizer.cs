@@ -374,9 +374,9 @@ namespace KenyaStreetSim
         {
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            return kb != null && kb.f6Key.wasPressedThisFrame;
+            return kb != null && kb.f9Key.wasPressedThisFrame;
 #else
-            return Input.GetKeyDown(KeyCode.F6);
+            return Input.GetKeyDown(KeyCode.F9);
 #endif
         }
     }
