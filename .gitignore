@@ -33,3 +33,7 @@ Thumbs.db
 # Blender backups & Python bytecode
 *.blend1
 **/__pycache__/
+
+# OSM raw download cache & preview renders (re-fetch with tools/kenya_osm/fetch.py)
+tools/kenya_osm/cache/
+tools/kenya_osm/preview/

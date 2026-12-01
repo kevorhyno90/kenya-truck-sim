@@ -1,0 +1,183 @@
+{
+  "attribution": "Map data (c) OpenStreetMap contributors, ODbL 1.0",
+  "country_scale": 0.05,
+  "world_bounds_km": {
+    "width_ew": 53.86,
+    "height_ns": 61.4
+  },
+  "binary_size_mb": 1.91,
+  "road_graph": {
+    "nodes": 16091,
+    "edges": 19948,
+    "main_component_nodes": 15527,
+    "real_km_by_class": {
+      "Trunk": 10822.4,
+      "Motorway": 68.4,
+      "Primary": 2536.9,
+      "Secondary": 9141.9,
+      "UrbanArterial": 673.8,
+      "CityStreet": 407.1
+    },
+    "total_real_km": 23650.4
+  },
+  "settlements_by_tier": {
+    "MajorCity": 5,
+    "RegionalTown": 64,
+    "Town": 214,
+    "TradingCentre": 181
+  },
+  "pois_by_kind": {
+    "BusTerminal": 15,
+    "TownStage": 52,
+    "RoadsidePickup": 342,
+    "HighwayHotel": 8,
+    "Weighbridge": 7,
+    "TruckStop": 6,
+    "FuelStation": 164,
+    "Airport": 11,
+    "Landmark": 38,
+    "Viewpoint": 1
+  },
+  "terminals": [
+    "Machakos Country Bus Station",
+    "River Road / Accra Road Coach Offices",
+    "Mwembe Tayari / Abdel Nasser Coach Terminus",
+    "Kisumu Bus Park",
+    "Nakuru Main Stage",
+    "Eldoret Main Stage",
+    "Thika Bus Terminus",
+    "Nyeri Bus Park",
+    "Meru Bus Park",
+    "Kisii Bus Park",
+    "Kakamega Bus Park",
+    "Kitale Bus Park",
+    "Malindi Bus Terminus",
+    "Garissa Bus Park",
+    "Busia Border Bus Park"
+  ],
+  "highway_hotels": [
+    "Tsavo Inn, Mtito Andei",
+    "Makindu Sikh Temple (Gurdwara)",
+    "Voi Highway Hotels",
+    "Naivasha Highway Hotels",
+    "Kericho Tea Hotel",
+    "Nakuru Highway Hotels",
+    "Kibwezi Highway Stopover",
+    "Emali Highway Stopover"
+  ],
+  "weighbridges": [
+    "Athi River Weighbridge (A109)",
+    "Mariakani Weighbridge (A109)",
+    "Gilgil Weighbridge (A104)",
+    "Webuye Weighbridge (A104)",
+    "Busia Weighbridge (A104)",
+    "Juja Weighbridge (A2)",
+    "Isinya Weighbridge (A104 south)"
+  ],
+  "astar_verification": {
+    "Nairobi -> Mombasa": {
+      "ok": true,
+      "real_km": 482.4,
+      "world_km": 30.72,
+      "main_routes": [
+        "A8",
+        "A8/E"
+      ]
+    },
+    "Nairobi -> Kisumu": {
+      "ok": true,
+      "real_km": 342.8,
+      "world_km": 25.31,
+      "main_routes": [
+        "A8",
+        "A12",
+        "A8_SOUTH",
+        "A1"
+      ]
+    },
+    "Nairobi -> Nakuru": {
+      "ok": true,
+      "real_km": 155.8,
+      "world_km": 12.48,
+      "main_routes": [
+        "A8",
+        "A8_SOUTH",
+        "UCB7"
+      ]
+    },
+    "Nairobi -> Eldoret": {
+      "ok": true,
+      "real_km": 309.5,
+      "world_km": 22.86,
+      "main_routes": [
+        "A8",
+        "A8_SOUTH",
+        "UCB7"
+      ]
+    },
+    "Nairobi -> Malaba": {
+      "ok": true,
+      "real_km": 436.8,
+      "world_km": 31.53,
+      "main_routes": [
+        "A8",
+        "A8_SOUTH",
+        "A104",
+        "UCB7"
+      ]
+    },
+    "Nairobi -> Nyeri": {
+      "ok": true,
+      "real_km": 152.9,
+      "world_km": 12.96,
+      "main_routes": [
+        "A2",
+        "B21",
+        "UCB7-Nairobi",
+        "D2054"
+      ]
+    },
+    "Nairobi -> Garissa": {
+      "ok": true,
+      "real_km": 366.4,
+      "world_km": 24.74,
+      "main_routes": [
+        "A3",
+        "A2",
+        "UCB7-Nairobi",
+        "D2054"
+      ]
+    },
+    "Nairobi -> Kisii": {
+      "ok": true,
+      "real_km": 305.6,
+      "world_km": 22.27,
+      "main_routes": [
+        "B7",
+        "B6",
+        "A8",
+        "A8_SOUTH"
+      ]
+    },
+    "Nairobi -> Moyale": {
+      "ok": true,
+      "real_km": 773.3,
+      "world_km": 47.43,
+      "main_routes": [
+        "A2",
+        "UCB7-Nairobi",
+        "D2054"
+      ]
+    },
+    "Mombasa -> Malindi": {
+      "ok": true,
+      "real_km": 117.0,
+      "world_km": 8.8,
+      "main_routes": [
+        "A7",
+        "UCB7",
+        "B8"
+      ]
+    }
+  }
+}
