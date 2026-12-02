@@ -279,6 +279,7 @@ namespace KenyaStreetSim.NairobiHub
                 WalletKsh += payout;
                 CompletedTrips++;
                 SaveEconomy();
+                NairobiSaccoCareerManager.Instance?.RecordCompletedRoute(payout);
                 contractPaidAtCurrentDock = true;
                 targetBoardCount = Mathf.Clamp(22 + (CompletedTrips * 5 + term.shortLabel.Length * 3) % 20, 20, MaxPassengers);
 
@@ -321,7 +322,26 @@ namespace KenyaStreetSim.NairobiHub
             int paxBonus = Mathf.Max(10, PassengersOnboard) * 28;
             int total = term.baseFareKsh + paxBonus;
             if (UsedCbdPsvLaneOnTrip) total = Mathf.RoundToInt(total * 1.15f);
+            if (NairobiSaccoCareerManager.Instance != null)
+                total = Mathf.RoundToInt(total * NairobiSaccoCareerManager.Instance.ContractPayoutMultiplier);
             return total;
+        }
+
+        public void AwardBonus(int ksh, string msg)
+        {
+            if (ksh <= 0) return;
+            WalletKsh += ksh;
+            SaveEconomy();
+            KenyaStreetAudio.Instance?.PlayUiClick();
+            KenyaRealWorldDriveController.ShowGlobalToast($"{msg} • WALLET: KSh {WalletKsh:N0}");
+        }
+
+        public void SpendFunds(int ksh, string msg)
+        {
+            WalletKsh = Mathf.Max(0, WalletKsh - ksh);
+            SaveEconomy();
+            KenyaStreetAudio.Instance?.PlayUiClick();
+            KenyaRealWorldDriveController.ShowGlobalToast($"{msg} • WALLET: KSh {WalletKsh:N0}");
         }
 
         public void ChargeExpresswayToll(string plazaName, int tollKsh)

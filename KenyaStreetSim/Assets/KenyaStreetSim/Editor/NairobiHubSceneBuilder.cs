@@ -22,6 +22,7 @@ namespace KenyaStreetSim.Editor
         private const string Phase2MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset";
         private const string Phase3MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase3Meshes.asset";
         private const string LivingMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_LivingMeshes.asset";
+        private const string AaaMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_AaaMeshes.asset";
 
         [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Complete)")]
         public static string BuildNairobiHubScene()
@@ -67,6 +68,14 @@ namespace KenyaStreetSim.Editor
 
             var livingPropsCtrl = sysRoot.AddComponent<NairobiLivingPropsController>();
 
+            var aaaAtmo = sysRoot.AddComponent<NairobiAaaAtmosphereController>();
+            aaaAtmo.assetBank = assetBank;
+
+            var aaaGps = sysRoot.AddComponent<NairobiAaaGpsAndEventsManager>();
+            aaaGps.assetBank = assetBank;
+
+            sysRoot.AddComponent<NairobiAaaMirrorsHud>();
+            sysRoot.AddComponent<NairobiSaccoCareerManager>();
             sysRoot.AddComponent<NairobiHubEconomyManager>();
             sysRoot.AddComponent<KenyaBussidGarageUI>();
 
@@ -95,11 +104,17 @@ namespace KenyaStreetSim.Editor
             var livingMeshes = new List<Mesh>();
             string liveSummary = NairobiLivingStreetBuilder.BuildLivingNairobiStreetLife(worldRoot.transform, layout, assetBank, livingPropsCtrl, livingMeshes);
 
+            // 7B. Build ETS2 x GTA VI AAA Urban Fabric: Paved Downtown Cabro/Parking Blocks, Estate Walls, Zebra Crossings,
+            //     Matuta Speed Bumps, ~220 Glowing Highway/CBD Streetlights, Jacarandas, Bus Stages, Boda Clusters & JKIA Aircraft!
+            var aaaMeshes = new List<Mesh>();
+            string aaaSummary = NairobiAaaUrbanDetailBuilder.BuildAaaUrbanFabric(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, aaaMeshes);
+
             // 8. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
             PersistMeshesAsset(phase2Meshes, Phase2MeshContainerPath);
             PersistMeshesAsset(phase3Meshes, Phase3MeshContainerPath);
             PersistMeshesAsset(livingMeshes, LivingMeshContainerPath);
+            PersistMeshesAsset(aaaMeshes, AaaMeshContainerPath);
 
             // 9. Save Scene & Configure ONE Unified Build Target (NairobiHubWorld.unity only — no two-games-in-one clutter!)
             AssetDatabase.SaveAssets();
@@ -107,7 +122,7 @@ namespace KenyaStreetSim.Editor
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Unified Definitive Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary}";
+            string summary = $"[NairobiHubWorld] AAA ETS2xGTA Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary}";
             Debug.Log(summary);
             return summary;
         }
@@ -182,16 +197,34 @@ namespace KenyaStreetSim.Editor
                     float karuraW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1620f, 1780f, wz));
                     col = Color.Lerp(col, karuraForest, karuraW);
 
-                    // Uhuru Park & Central Park manicured lawns directly SW of Uhuru Highway!
+                    // Rich Urban Concrete / Cabro City Ground across CBD, Upper Hill, Westlands, Industrial & Commercial Corridors
+                    // (Kills bare empty lawn between downtown skyscrapers while keeping Uhuru Park, Karen & Karura lush green!)
+                    Color cbdConcrete = new Color(0.35f + n1 * 0.05f, 0.34f + n1 * 0.05f, 0.32f + n1 * 0.04f);
+                    Color suburbPave  = new Color(0.38f + n1 * 0.06f, 0.35f + n1 * 0.05f, 0.29f + n1 * 0.04f);
+
+                    // Dense Central CBD & Upper Hill Urban Core (excluding Uhuru Park)
+                    float cbdUrbanW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(720f, 420f, xz.magnitude));
+                    col = Color.Lerp(col, cbdConcrete, cbdUrbanW * 0.88f);
+
+                    // Westlands Corporate Commercial District (NW along Waiyaki)
+                    float westlandsDist = Vector2.Distance(xz, NairobiHubLayoutData.FromBackboneUV(+1160f, +20f));
+                    float westlandsW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(480f, 240f, westlandsDist));
+                    col = Color.Lerp(col, cbdConcrete, westlandsW * 0.84f);
+
+                    // Industrial Area & Mombasa Rd Commercial Strip (SE)
+                    float indDist = Vector2.Distance(xz, NairobiHubLayoutData.FromBackboneUV(-1050f, +80f));
+                    float indW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(580f, 260f, indDist));
+                    col = Color.Lerp(col, suburbPave, indW * 0.82f);
+
+                    // Thika Rd / Pangani / Kasarani Commercial Strip (NE)
+                    float thikaDist = Vector2.Distance(xz, new Vector2(1180f, 1240f));
+                    float thikaW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(480f, 220f, thikaDist));
+                    col = Color.Lerp(col, suburbPave, thikaW * 0.72f);
+
+                    // Uhuru Park & Central Park manicured lawns directly SW of Uhuru Highway (strictly preserved emerald green!)
                     if (uv.x > -140f && uv.x < 340f && uv.y < -22f && uv.y > -232f)
                     {
-                        col = Color.Lerp(col, uhuruLawn, 0.90f);
-                    }
-
-                    // Warm earthy tone in dense CBD urban footprint (NE of Uhuru Hwy)
-                    if (uv.x > -340f && uv.x < 380f && uv.y > 26f && uv.y < 440f)
-                    {
-                        col = Color.Lerp(col, new Color(0.32f, 0.31f, 0.28f), 0.52f);
+                        col = Color.Lerp(col, uhuruLawn, 0.94f);
                     }
 
                     col.r = Mathf.Clamp01(col.r + grain);

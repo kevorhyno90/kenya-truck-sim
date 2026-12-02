@@ -44,13 +44,17 @@ namespace KenyaStreetSim.NairobiHub
         private Image terminalPromptBg;
         private TextMeshProUGUI economyWalletText;
         private TextMeshProUGUI economyRouteText;
+        private TextMeshProUGUI gpsTurnText;
         private RectTransform radarPlayerArrow;
         private RectTransform radarTargetRing;
         private Image radarMapImage;
+        private Color32[] radarBasePixels;
+        private int lastRenderedGpsVersion = -1;
         private GameObject fullMapOverlay;
         private RectTransform fullMapPlayerArrow;
         private RectTransform fullMapTargetRing;
         private TextMeshProUGUI btnRadioTxt;
+        private TextMeshProUGUI btnMirrorTxt;
         public bool IsFullMapOpen => fullMapOverlay != null && fullMapOverlay.activeSelf;
 
         private Image btnLightsImg, btnWiperImg, btnDoorImg, btnHazImg, btnParkImg, btnRainImg, btnTransImg;
@@ -84,7 +88,9 @@ namespace KenyaStreetSim.NairobiHub
 
         private void RegisterGlobalHooks()
         {
-            KenyaRealWorldDriveController.ExternalDrivingActive = () => this != null && isActiveAndEnabled && !IsFullMapOpen;
+            KenyaRealWorldDriveController.ExternalDrivingActive = () =>
+                this != null && isActiveAndEnabled && !IsFullMapOpen
+                && (NairobiSaccoCareerManager.Instance == null || !NairobiSaccoCareerManager.Instance.IsOpen);
             KenyaRealWorldDriveController.ExternalActiveVehicle = () => ActiveVehicle;
             KenyaRealWorldDriveController.ExternalActiveCamera = () => streetCamera;
             KenyaRealWorldDriveController.ExternalToast = ShowToast;
@@ -157,7 +163,7 @@ namespace KenyaStreetSim.NairobiHub
 
             BuildHud();
             BuildFullNairobiMapOverlay();
-            ShowToast("NAIROBI 5-SECTOR METRO SIM • [W/A/S/D] DRIVE • [M] METRO MAP • [G] 3D GARAGE • [F6] EXPRESSWAY TIER • [F7] RADIO");
+            ShowToast("NAIROBI AAA METRO SIM • [M] GPS MAP • [F2] ETS2 MIRRORS • [G] 3D GARAGE • [J] SACCO HQ • [F6] EXPRESSWAY • [T] DAY/NIGHT");
         }
 
         private void Update()
@@ -420,6 +426,16 @@ namespace KenyaStreetSim.NairobiHub
             CreateCornerButton(econCard.transform, "NEXT [N]", new Vector2(316f, 10f), new Vector2(84f, 24f),
                 new Color(0.12f, 0.34f, 0.56f, 0.95f), () => NairobiHubEconomyManager.Instance?.CycleNextTargetTerminal());
 
+            // 2D) ETS2 LIVE TURN-BY-TURN GPS NAVIGATION BAR (directly below Wallet card!)
+            var gpsBar = CreatePanel(canvasGo.transform, "Ets2GpsNavBar",
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -92f), new Vector2(410f, 32f),
+                new Color(0.04f, 0.22f, 0.16f, 0.92f));
+            gpsBar.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+            gpsTurnText = CreateText(gpsBar.transform, "GpsTurnTxt",
+                "GPS ROUTE >> FOLLOW GREEN PATH TO TARGET HUB", 11f, FontStyles.Bold,
+                new Color(0.45f, 1f, 0.72f), Vector2.zero, new Vector2(394f, 24f), TextAlignmentOptions.Left);
+            gpsTurnText.textWrappingMode = TextWrappingModes.NoWrap;
+
             // 3) BOTTOM-LEFT HUB-AND-SPOKE MINI-RADAR + QUICK SECTOR JUMP STRIP
             var radarCard = CreatePanel(canvasGo.transform, "NairobiRadarCard",
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, 16f), new Vector2(236f, 268f),
@@ -429,6 +445,7 @@ namespace KenyaStreetSim.NairobiHub
                 new Color(0.32f, 0.88f, 1f), new Vector2(0f, 118f), new Vector2(220f, 20f), TextAlignmentOptions.Center);
 
             radarTex = BakeHubRadarTexture(Layout, 512);
+            radarBasePixels = radarTex.GetPixels32();
             var mapGo = new GameObject("RadarMap");
             mapGo.transform.SetParent(radarCard.transform, false);
             var mapRt = mapGo.AddComponent<RectTransform>();
@@ -494,11 +511,15 @@ namespace KenyaStreetSim.NairobiHub
                 new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -48f), new Vector2(238f, 20f), TextAlignmentOptions.Center);
             coachInfoText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            // Right-edge compact quick bus buttons (+ GARAGE [G], TIME [T] & KENYAN RADIO [F7]!)
+            // Right-edge compact quick bus buttons (+ SACCO [J], MIRROR [F2], GARAGE [G], TIME [T] & KENYAN RADIO [F7]!)
             var sideCard = CreatePanel(canvasGo.transform, "BusControlsCard",
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 218f),
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 254f),
                 new Color(0.05f, 0.08f, 0.13f, 0.84f));
             sideCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
+
+            CreateCornerButton(sideCard.transform, "SACCO [J]", new Vector2(8f, 216f), new Vector2(114f, 30f),
+                new Color(0.08f, 0.48f, 0.30f, 0.96f), () => NairobiSaccoCareerManager.Instance?.TogglePanel());
+            (_, btnMirrorTxt) = CreateToggleBtn(sideCard.transform, "MIRROR [F2]", new Vector2(128f, 216f), () => NairobiAaaMirrorsHud.Instance?.ToggleMirrors());
 
             CreateCornerButton(sideCard.transform, "GARAGE [G]", new Vector2(8f, 180f), new Vector2(114f, 30f),
                 new Color(0.76f, 0.44f, 0.06f, 0.96f), () => KenyaBussidGarageUI.Instance?.OpenGarage(false));
@@ -562,6 +583,22 @@ namespace KenyaStreetSim.NairobiHub
             if (btnRadioTxt != null && KenyaBusMusicPlayer.Instance != null)
             {
                 btnRadioTxt.text = $"RADIO: {KenyaBusMusicPlayer.Instance.CurrentGenreLabel}";
+            }
+            if (btnMirrorTxt != null && NairobiAaaMirrorsHud.Instance != null)
+            {
+                btnMirrorTxt.text = NairobiAaaMirrorsHud.Instance.MirrorsEnabled ? "MIRROR: ON" : "MIRROR [F2]";
+            }
+
+            // Live ETS2 Spline-Following Turn-by-Turn GPS Bar + Live Route Ribbon painted onto BOTH Mini-Radar & Full Map!
+            var gps = NairobiAaaGpsAndEventsManager.Instance;
+            if (gps != null)
+            {
+                if (gpsTurnText != null) gpsTurnText.text = gps.LiveNavInstruction;
+                if (gps.RouteVersion != lastRenderedGpsVersion && radarTex != null && radarBasePixels != null)
+                {
+                    lastRenderedGpsVersion = gps.RouteVersion;
+                    RedrawGpsRouteOnRadar(gps.CurrentRoutePoints);
+                }
             }
 
             SetToggleVisual(btnLightsImg, btnLightsTxt, veh.HeadlightsOn, $"LGT: {veh.HeadlightModeLabel}");
@@ -779,6 +816,28 @@ namespace KenyaStreetSim.NairobiHub
 
             tex.Apply();
             return tex;
+        }
+
+        private void RedrawGpsRouteOnRadar(List<Vector3> pts)
+        {
+            if (radarTex == null || radarBasePixels == null) return;
+            radarTex.SetPixels32(radarBasePixels);
+            int sz = radarTex.width;
+            float half = NairobiHubLayoutData.WorldHalfExtent;
+            Color gpsCol = new Color(0.14f, 1.00f, 0.48f, 1f); // Luminous ETS2 emerald-lime GPS route!
+            int rad = Mathf.Max(2, (sz / 256) * 2);
+
+            if (pts != null && pts.Count >= 2)
+            {
+                for (int i = 0; i < pts.Count - 1; i++)
+                {
+                    Vector3 a = pts[i];
+                    Vector3 b = pts[i + 1];
+                    DrawLineOnTex(radarTex, WorldToPx(a.x, sz, half), WorldToPx(a.z, sz, half),
+                        WorldToPx(b.x, sz, half), WorldToPx(b.z, sz, half), gpsCol, rad);
+                }
+            }
+            radarTex.Apply(false);
         }
 
         private static Sprite CreateRingSprite()

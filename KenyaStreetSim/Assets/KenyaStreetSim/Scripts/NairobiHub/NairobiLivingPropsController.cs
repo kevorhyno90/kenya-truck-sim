@@ -22,6 +22,18 @@ namespace KenyaStreetSim.NairobiHub
             public Renderer amberLens;
             public Renderer greenLens;
             public float phaseOffset;
+            [System.NonSerialized] public bool isRedOrAmber;
+            [System.NonSerialized] public Vector3 worldPos;
+        }
+
+        [System.Serializable]
+        public sealed class AircraftEntry
+        {
+            public Transform root;
+            public Vector3 startPos;
+            public Vector3 endPos;
+            public float speed;
+            public float progress;
         }
 
         [System.Serializable]
@@ -56,6 +68,7 @@ namespace KenyaStreetSim.NairobiHub
         public List<SignalEntry> trafficSignals = new List<SignalEntry>();
         public List<WalkerEntry> walkers = new List<WalkerEntry>();
         public List<BrandBoardEntry> brandBoards = new List<BrandBoardEntry>();
+        public List<AircraftEntry> jkiaAircraft = new List<AircraftEntry>();
 
         private MaterialPropertyBlock mpb;
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
@@ -102,7 +115,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector3 playerPos = veh != null ? veh.transform.position : Vector3.zero;
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
 
-            // 1. Distance-cull heavy Kenyan GLB complexes every 0.35 s (zero GPU waste beyond 580 m!)
+            // 1. Distance-cull heavy Kenyan GLB complexes every 0.35 s (360 m street clutter / 540 m major POIs!)
             if (Time.time >= nextCullTime)
             {
                 nextCullTime = Time.time + 0.35f;
@@ -113,7 +126,8 @@ namespace KenyaStreetSim.NairobiHub
                     Vector3 p = go.transform.position;
                     float dx = p.x - playerPos.x;
                     float dz = p.z - playerPos.z;
-                    bool show = (dx * dx + dz * dz) < (580f * 580f);
+                    float maxD = go.name.StartsWith("CBD_ParkedCar_") || go.name.StartsWith("Kenya_BodaStage_") ? 260f : 480f;
+                    bool show = (dx * dx + dz * dz) < (maxD * maxD);
                     if (go.activeSelf != show) go.SetActive(show);
                 }
             }
@@ -127,9 +141,28 @@ namespace KenyaStreetSim.NairobiHub
                 bool amber = cyc >= 8f && cyc < 10f;
                 bool red = cyc >= 10f;
 
+                sig.isRedOrAmber = red || amber;
+                if (sig.redLens != null) sig.worldPos = sig.redLens.transform.position;
+
                 SetLens(sig.redLens, red, new Color(0.95f, 0.12f, 0.08f));
                 SetLens(sig.amberLens, amber, new Color(1.00f, 0.72f, 0.08f));
                 SetLens(sig.greenLens, green, new Color(0.10f, 0.94f, 0.36f));
+            }
+
+            // 2B. Animate Overhead JKIA Kenyan Commercial Jetliners climbing & descending over Sector 2!
+            for (int i = 0; i < jkiaAircraft.Count; i++)
+            {
+                var jet = jkiaAircraft[i];
+                if (jet.root == null) continue;
+                float legLen = Mathf.Max(50f, Vector3.Distance(jet.startPos, jet.endPos));
+                jet.progress = (jet.progress + (jet.speed / legLen) * dt) % 1f;
+                Vector3 pos = Vector3.Lerp(jet.startPos, jet.endPos, jet.progress);
+                jet.root.position = pos;
+                Vector3 dir = (jet.endPos - jet.startPos).normalized;
+                if (dir.sqrMagnitude > 0.001f)
+                {
+                    jet.root.rotation = Quaternion.LookRotation(dir, Vector3.up);
+                }
             }
 
             // 3. Animate Overhead Footbridge & CBD Cabro Sidewalk Kenyan Pedestrians!
@@ -165,6 +198,33 @@ namespace KenyaStreetSim.NairobiHub
                 if (w.leftLeg != null) w.leftLeg.localRotation = w.baseLLeg * Quaternion.Euler(-swing * 22f, 0f, 0f);
                 if (w.rightLeg != null) w.rightLeg.localRotation = w.baseRLeg * Quaternion.Euler(swing * 22f, 0f, 0f);
             }
+        }
+
+        /// <summary>
+        /// Returns true when a RED/AMBER CBD traffic signal lies 5..24 m ahead of a ground vehicle in its lane!
+        /// Powers realistic GTA/ETS2 signal-obeying Kenyan AI traffic.
+        /// </summary>
+        public bool IsTrafficSignalRedAhead(Vector3 vehiclePos, Vector3 heading)
+        {
+            if (vehiclePos.y > 2.5f) return false;
+            Vector3 fwd = new Vector3(heading.x, 0f, heading.z);
+            if (fwd.sqrMagnitude < 0.001f) return false;
+            fwd.Normalize();
+            Vector3 right = new Vector3(fwd.z, 0f, -fwd.x);
+
+            for (int i = 0; i < trafficSignals.Count; i++)
+            {
+                var sig = trafficSignals[i];
+                if (!sig.isRedOrAmber) continue;
+                Vector3 toSig = sig.worldPos - vehiclePos;
+                toSig.y = 0f;
+                if (toSig.sqrMagnitude > 26f * 26f) continue;
+                float ahead = Vector3.Dot(fwd, toSig);
+                float lat = Mathf.Abs(Vector3.Dot(right, toSig));
+                if (ahead > 4.5f && ahead < 23f && lat < 11f)
+                    return true;
+            }
+            return false;
         }
 
         private void SetLens(Renderer r, bool on, Color col)

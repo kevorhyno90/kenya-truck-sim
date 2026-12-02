@@ -34,6 +34,8 @@ namespace KenyaStreetSim.NairobiHub
             public Vector3 worldPos;
             public Vector3 heading;
             public GameObject nightLightsObj;
+            public GameObject brakeLightsObj;
+            public float blockedByPlayerSec;
         }
 
         private readonly List<TrafficAgent> agents = new List<TrafficAgent>(48);
@@ -41,7 +43,9 @@ namespace KenyaStreetSim.NairobiHub
         private Transform trafficRoot;
         private Material matHeadGlow;
         private Material matTailGlow;
+        private Material matBrakeBright;
         private bool prevNightLightsOn;
+        private float lastAiHonkTime = -10f;
 
         private void Awake()
         {
@@ -70,6 +74,11 @@ namespace KenyaStreetSim.NairobiHub
             matTailGlow.SetColor("_BaseColor", new Color(0.95f, 0.08f, 0.08f));
             matTailGlow.EnableKeyword("_EMISSION");
             matTailGlow.SetColor("_EmissionColor", new Color(1f, 0.10f, 0.08f) * 2.8f);
+
+            matBrakeBright = new Material(lit);
+            matBrakeBright.SetColor("_BaseColor", new Color(1f, 0.08f, 0.05f));
+            matBrakeBright.EnableKeyword("_EMISSION");
+            matBrakeBright.SetColor("_EmissionColor", new Color(1f, 0.10f, 0.06f) * 5.2f);
 
             trafficRoot = new GameObject("NairobiLivingTraffic").transform;
             trafficRoot.SetParent(transform, false);
@@ -203,9 +212,10 @@ namespace KenyaStreetSim.NairobiHub
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
 
-            // Attach subtle crisp night headlights & ruby taillights (toggled automatically at dusk/night/rain!)
-            var lightsHolder = BuildAiNightLightGlows(go.transform, prefab.name);
+            // Attach subtle crisp night headlights & taillights + dedicated day/night glowing ruby brake lights!
+            var (lightsHolder, brakeHolder) = BuildAiNightAndBrakeGlows(go.transform, prefab.name);
             lightsHolder.SetActive(false);
+            brakeHolder.SetActive(false);
 
             agents.Add(new TrafficAgent
             {
@@ -219,14 +229,18 @@ namespace KenyaStreetSim.NairobiHub
                 currentSpeedMs = cruiseKmh / 3.6f,
                 worldPos = spawnPos,
                 heading = tan.normalized,
-                nightLightsObj = lightsHolder
+                nightLightsObj = lightsHolder,
+                brakeLightsObj = brakeHolder
             });
         }
 
-        private GameObject BuildAiNightLightGlows(Transform vehicleRoot, string prefabName)
+        private (GameObject nightObj, GameObject brakeObj) BuildAiNightAndBrakeGlows(Transform vehicleRoot, string prefabName)
         {
             var holder = new GameObject("AiNightGlows");
             holder.transform.SetParent(vehicleRoot, false);
+            var brakes = new GameObject("AiBrakeGlows");
+            brakes.transform.SetParent(vehicleRoot, false);
+
             string nm = prefabName.ToLowerInvariant();
             bool isTiny = nm.Contains("boda") || nm.Contains("tuk");
             bool isLong = nm.Contains("coach") || nm.Contains("semi") || nm.Contains("tanker");
@@ -239,7 +253,11 @@ namespace KenyaStreetSim.NairobiHub
             MakeGlowLamp(holder.transform, new Vector3(+xW, yH, zF), new Vector3(0.24f, 0.16f, 0.08f), matHeadGlow);
             MakeGlowLamp(holder.transform, new Vector3(-xW, yH, zR), new Vector3(0.24f, 0.16f, 0.08f), matTailGlow);
             MakeGlowLamp(holder.transform, new Vector3(+xW, yH, zR), new Vector3(0.24f, 0.16f, 0.08f), matTailGlow);
-            return holder;
+
+            // Bright ruby brake lights visible in BOTH daytime and night whenever AI yields or stops at RED lights!
+            MakeGlowLamp(brakes.transform, new Vector3(-xW, yH + 0.06f, zR - 0.03f), new Vector3(0.32f, 0.20f, 0.09f), matBrakeBright);
+            MakeGlowLamp(brakes.transform, new Vector3(+xW, yH + 0.06f, zR - 0.03f), new Vector3(0.32f, 0.20f, 0.09f), matBrakeBright);
+            return (holder, brakes);
         }
 
         private static void MakeGlowLamp(Transform parent, Vector3 localPos, Vector3 scale, Material mat)
@@ -290,7 +308,8 @@ namespace KenyaStreetSim.NairobiHub
 
                 float desiredSpd = a.cruiseSpeedMs * rushMult;
 
-                // 1) Safe lane-aware yield ahead of player coach (zero clipping!)
+                // 1) Safe lane-aware yield ahead of player coach + polite Nairobi horn if player blocks lane!
+                bool blockedByPlayer = false;
                 if (playerVeh != null && Mathf.Abs(playerPos.y - a.worldPos.y) < 3.5f)
                 {
                     Vector3 toPlayer = playerPos - a.worldPos;
@@ -305,8 +324,31 @@ namespace KenyaStreetSim.NairobiHub
                         if (ahead > -2f && lat < 3.6f)
                         {
                             desiredSpd = ahead < 20f ? 0f : desiredSpd * Mathf.InverseLerp(20f, 42f, ahead);
+                            if (ahead < 22f) blockedByPlayer = true;
                         }
                     }
+                }
+
+                if (blockedByPlayer)
+                {
+                    a.blockedByPlayerSec += dt;
+                    if (a.blockedByPlayerSec > 2.8f && Time.time - lastAiHonkTime > 6.5f)
+                    {
+                        lastAiHonkTime = Time.time;
+                        a.blockedByPlayerSec = 0f;
+                        KenyaStreetAudio.Instance?.PlayUiClick();
+                    }
+                }
+                else
+                {
+                    a.blockedByPlayerSec = 0f;
+                }
+
+                // 1B) GTA/ETS2 Signal-Aware CBD Traffic: smoothly brake to a full stop for RED/AMBER lights!
+                if (desiredSpd > 0.1f && NairobiLivingPropsController.Instance != null
+                    && NairobiLivingPropsController.Instance.IsTrafficSignalRedAhead(a.worldPos, a.heading))
+                {
+                    desiredSpd = 0f;
                 }
 
                 // 2) Safe spacing behind fellow AI traffic on the same lane
@@ -323,6 +365,10 @@ namespace KenyaStreetSim.NairobiHub
                         desiredSpd = Mathf.Min(desiredSpd, ahead < 13f ? 0f : b.currentSpeedMs * 0.9f);
                     }
                 }
+
+                bool isBraking = desiredSpd < a.currentSpeedMs - 0.8f || desiredSpd < 0.3f;
+                if (a.brakeLightsObj != null && a.brakeLightsObj.activeSelf != isBraking)
+                    a.brakeLightsObj.SetActive(isBraking);
 
                 a.currentSpeedMs = Mathf.MoveTowards(a.currentSpeedMs, desiredSpd, dt * 15f);
                 AdvanceAgentAlongSpline(a, a.currentSpeedMs * dt);
