@@ -21,6 +21,7 @@ namespace KenyaStreetSim.Editor
         private const string MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase1Meshes.asset";
         private const string Phase2MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset";
         private const string Phase3MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase3Meshes.asset";
+        private const string LivingMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_LivingMeshes.asset";
 
         [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Complete)")]
         public static string BuildNairobiHubScene()
@@ -64,6 +65,8 @@ namespace KenyaStreetSim.Editor
             var trafficMgr = sysRoot.AddComponent<NairobiHubTrafficManager>();
             trafficMgr.assetBank = assetBank;
 
+            var livingPropsCtrl = sysRoot.AddComponent<NairobiLivingPropsController>();
+
             sysRoot.AddComponent<NairobiHubEconomyManager>();
             sysRoot.AddComponent<KenyaBussidGarageUI>();
 
@@ -87,18 +90,24 @@ namespace KenyaStreetSim.Editor
             var phase3Meshes = new List<Mesh>();
             string p3Summary = NairobiTerminalBuilder.BuildTerminalsAndPortals(worldRoot.transform, layout, assetBank, phase3Meshes);
 
-            // 7. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
+            // 7. Build Unified Kenyan Street Life ("Marination"): 5 Petrol Stations, 4 Kenyan Eateries, 5 Metallic Footbridges
+            //    with Overhead Walkers, 3 Markets, 3 Schools, 8 Bank/Mall Signs, 6 CBD Traffic Signals & 34 Sidewalk Walkers!
+            var livingMeshes = new List<Mesh>();
+            string liveSummary = NairobiLivingStreetBuilder.BuildLivingNairobiStreetLife(worldRoot.transform, layout, assetBank, livingPropsCtrl, livingMeshes);
+
+            // 8. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
             PersistMeshesAsset(phase2Meshes, Phase2MeshContainerPath);
             PersistMeshesAsset(phase3Meshes, Phase3MeshContainerPath);
+            PersistMeshesAsset(livingMeshes, LivingMeshContainerPath);
 
-            // 8. Save Scene & Register in BuildSettings alongside KenyaRealWorld.unity
+            // 9. Save Scene & Configure ONE Unified Build Target (NairobiHubWorld.unity only — no two-games-in-one clutter!)
             AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(scene, ScenePath);
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Complete 5-Sector World Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | P1Meshes={ownedMeshes.Count} | {p2Summary} | {p3Summary}";
+            string summary = $"[NairobiHubWorld] Unified Definitive Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary}";
             Debug.Log(summary);
             return summary;
         }
@@ -238,16 +247,8 @@ namespace KenyaStreetSim.Editor
 
         private static void EnsureSceneInBuildSettings(string path)
         {
-            // Place NairobiHubWorld.unity as index 0 (primary startup scene) while keeping KenyaRealWorld.unity right at index 1!
-            var list = new List<EditorBuildSettingsScene>();
-            list.Add(new EditorBuildSettingsScene(path, true));
-            var existing = EditorBuildSettings.scenes;
-            for (int i = 0; i < existing.Length; i++)
-            {
-                if (existing[i].path != path)
-                    list.Add(existing[i]);
-            }
-            EditorBuildSettings.scenes = list.ToArray();
+            // ONE unified definitive Nairobi Metro Simulator build (keeps legacy scenes safely archived on disk without bundling two games!)
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(path, true) };
         }
     }
 }

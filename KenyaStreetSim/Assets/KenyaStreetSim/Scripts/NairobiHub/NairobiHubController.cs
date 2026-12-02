@@ -47,6 +47,11 @@ namespace KenyaStreetSim.NairobiHub
         private RectTransform radarPlayerArrow;
         private RectTransform radarTargetRing;
         private Image radarMapImage;
+        private GameObject fullMapOverlay;
+        private RectTransform fullMapPlayerArrow;
+        private RectTransform fullMapTargetRing;
+        private TextMeshProUGUI btnRadioTxt;
+        public bool IsFullMapOpen => fullMapOverlay != null && fullMapOverlay.activeSelf;
 
         private Image btnLightsImg, btnWiperImg, btnDoorImg, btnHazImg, btnParkImg, btnRainImg, btnTransImg;
         private TextMeshProUGUI btnLightsTxt, btnWiperTxt, btnDoorTxt, btnParkTxt, btnRainTxt, btnTransTxt;
@@ -79,7 +84,7 @@ namespace KenyaStreetSim.NairobiHub
 
         private void RegisterGlobalHooks()
         {
-            KenyaRealWorldDriveController.ExternalDrivingActive = () => this != null && isActiveAndEnabled;
+            KenyaRealWorldDriveController.ExternalDrivingActive = () => this != null && isActiveAndEnabled && !IsFullMapOpen;
             KenyaRealWorldDriveController.ExternalActiveVehicle = () => ActiveVehicle;
             KenyaRealWorldDriveController.ExternalActiveCamera = () => streetCamera;
             KenyaRealWorldDriveController.ExternalToast = ShowToast;
@@ -151,15 +156,21 @@ namespace KenyaStreetSim.NairobiHub
             ActivateVehicle(0, spawnPos, spawnYaw);
 
             BuildHud();
-            ShowToast("NAIROBI 5-SECTOR HUB (PHASE 1) • [W/A/S/D] DRIVE • [F6] SWITCH EXPRESSWAY TIER • [C] CAMERA • [B] BUS");
+            BuildFullNairobiMapOverlay();
+            ShowToast("NAIROBI 5-SECTOR METRO SIM • [W/A/S/D] DRIVE • [M] METRO MAP • [G] 3D GARAGE • [F6] EXPRESSWAY TIER • [F7] RADIO");
         }
 
         private void Update()
         {
             if (Layout == null) return;
 
-            if (WasKeyPressed(KeyCode.B)) CycleNextCoach();
-            if (WasKeyPressed(KeyCode.F6)) ToggleExpresswayTierInstant();
+            if (WasKeyPressed(KeyCode.M)) ToggleFullMap();
+            if (IsFullMapOpen && WasKeyPressed(KeyCode.Escape)) ToggleFullMap(forceState: false);
+            if (!IsFullMapOpen)
+            {
+                if (WasKeyPressed(KeyCode.B)) CycleNextCoach();
+                if (WasKeyPressed(KeyCode.F6)) ToggleExpresswayTierInstant();
+            }
 
             var veh = ActiveVehicle;
             if (veh != null)
@@ -417,7 +428,7 @@ namespace KenyaStreetSim.NairobiHub
             CreateText(radarCard.transform, "RadarHdr", "NAIROBI 5-SECTOR HUB RADAR", 11.5f, FontStyles.Bold,
                 new Color(0.32f, 0.88f, 1f), new Vector2(0f, 118f), new Vector2(220f, 20f), TextAlignmentOptions.Center);
 
-            radarTex = BakeHubRadarTexture(Layout, 256);
+            radarTex = BakeHubRadarTexture(Layout, 512);
             var mapGo = new GameObject("RadarMap");
             mapGo.transform.SetParent(radarCard.transform, false);
             var mapRt = mapGo.AddComponent<RectTransform>();
@@ -442,12 +453,12 @@ namespace KenyaStreetSim.NairobiHub
             tgtImg.sprite = CreateRingSprite();
             tgtImg.color = new Color(1f, 0.86f, 0.16f);
 
-            // Quick Sector, Expressway & Natural Border Jump Buttons right beside the radar (clean 2x5 layout!)
+            // Quick Sector, Expressway, Natural Borders & Interactive Metro Map Bar (ONE unified game — zero split-game button!)
             var jumpBar = CreatePanel(canvasGo.transform, "SectorJumpBar",
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 16f), new Vector2(656f, 82f),
                 new Color(0.05f, 0.08f, 0.13f, 0.82f));
             jumpBar.GetComponent<RectTransform>().pivot = new Vector2(0f, 0f);
-            string[] shortLabels = { "S1 CBD", "EXPRESSWAY", "S2 JKIA", "S3 WESTLANDS", "S4 THIKA", "S5 NGONG", "KARURA TRAIL", "PARK SAFARI", "FULL KENYA" };
+            string[] shortLabels = { "S1 CBD", "EXPRESSWAY", "S2 JKIA", "S3 WESTLANDS", "S4 THIKA", "S5 NGONG", "KARURA TRAIL", "PARK SAFARI", "METRO MAP [M]" };
             for (int i = 0; i < shortLabels.Length; i++)
             {
                 int idx = i;
@@ -458,12 +469,12 @@ namespace KenyaStreetSim.NairobiHub
                 Color bgCol = idx == 1 ? new Color(0.12f, 0.34f, 0.68f, 0.95f)
                             : (idx == 6 ? new Color(0.12f, 0.38f, 0.16f, 0.95f)
                             : (idx == 7 ? new Color(0.54f, 0.34f, 0.10f, 0.95f)
-                            : (idx == 8 ? new Color(0.08f, 0.42f, 0.28f, 0.95f)
+                            : (idx == 8 ? new Color(0.08f, 0.48f, 0.42f, 0.96f)
                                         : new Color(0.14f, 0.18f, 0.26f, 0.92f))));
                 CreateCornerButton(jumpBar.transform, shortLabels[i], new Vector2(bx, by), new Vector2(123f, 30f), bgCol, () =>
                 {
                     if (idx < 8) JumpToPreset(idx);
-                    else SwitchToFullKenyaMap();
+                    else ToggleFullMap();
                 });
             }
 
@@ -479,19 +490,23 @@ namespace KenyaStreetSim.NairobiHub
                 new Vector2(62f, 8f), new Vector2(64f, 24f), TextAlignmentOptions.Left);
             gearText = CreateText(speedCard.transform, "GearVal", "D1 • AUTO", 17f, FontStyles.Bold, new Color(1f, 0.84f, 0.28f),
                 new Vector2(0f, -24f), new Vector2(226f, 26f), TextAlignmentOptions.Center);
-            coachInfoText = CreateText(speedCard.transform, "CoachInfo", "SCANIA MF 1200  •  FUEL 88%", 11.5f, FontStyles.Normal,
-                new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -48f), new Vector2(232f, 20f), TextAlignmentOptions.Center);
+            coachInfoText = CreateText(speedCard.transform, "CoachInfo", "SCANIA MF 1200  •  FUEL 88%", 10.5f, FontStyles.Normal,
+                new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -48f), new Vector2(238f, 20f), TextAlignmentOptions.Center);
+            coachInfoText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            // Right-edge compact quick bus buttons (+ GARAGE [G] & TIME [F9]!)
+            // Right-edge compact quick bus buttons (+ GARAGE [G], TIME [T] & KENYAN RADIO [F7]!)
             var sideCard = CreatePanel(canvasGo.transform, "BusControlsCard",
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 184f),
-                new Color(0.05f, 0.08f, 0.13f, 0.82f));
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 218f),
+                new Color(0.05f, 0.08f, 0.13f, 0.84f));
             sideCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
 
-            CreateCornerButton(sideCard.transform, "GARAGE [G]", new Vector2(8f, 146f), new Vector2(114f, 30f),
+            CreateCornerButton(sideCard.transform, "GARAGE [G]", new Vector2(8f, 180f), new Vector2(114f, 30f),
                 new Color(0.76f, 0.44f, 0.06f, 0.96f), () => KenyaBussidGarageUI.Instance?.OpenGarage(false));
-            CreateCornerButton(sideCard.transform, "TIME [T]", new Vector2(128f, 146f), new Vector2(114f, 30f),
+            CreateCornerButton(sideCard.transform, "TIME [T]", new Vector2(128f, 180f), new Vector2(114f, 30f),
                 new Color(0.18f, 0.28f, 0.46f, 0.96f), () => KenyaTimeOfDay.Instance?.CyclePreset());
+            (_, btnRadioTxt) = CreateToggleBtn(sideCard.transform, "RADIO [F7]", new Vector2(8f, 146f), () => KenyaBusMusicPlayer.Instance?.CycleGenre());
+            CreateCornerButton(sideCard.transform, "MAP [M]", new Vector2(128f, 146f), new Vector2(114f, 28f),
+                new Color(0.08f, 0.48f, 0.42f, 0.96f), () => ToggleFullMap());
 
             (btnLightsImg, btnLightsTxt) = CreateToggleBtn(sideCard.transform, "LIGHTS [L]", new Vector2(8f, 110f), () => ActiveVehicle?.CycleHeadlights());
             (btnWiperImg, btnWiperTxt)   = CreateToggleBtn(sideCard.transform, "WIPER [K]", new Vector2(128f, 110f), () =>
@@ -531,6 +546,22 @@ namespace KenyaStreetSim.NairobiHub
                 float nz = Mathf.Clamp(veh.transform.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
                 radarPlayerArrow.anchoredPosition = new Vector2(nx * 102f, nz * 102f);
                 radarPlayerArrow.localRotation = Quaternion.Euler(0f, 0f, -veh.transform.eulerAngles.y);
+                if (fullMapPlayerArrow != null)
+                {
+                    fullMapPlayerArrow.anchoredPosition = new Vector2(nx * 365f, nz * 365f);
+                    fullMapPlayerArrow.localRotation = Quaternion.Euler(0f, 0f, -veh.transform.eulerAngles.y);
+                }
+            }
+            var eco = NairobiHubEconomyManager.Instance;
+            if (fullMapTargetRing != null && eco?.TargetTerminal != null)
+            {
+                float tx = Mathf.Clamp(eco.TargetTerminal.position.x / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                float tz = Mathf.Clamp(eco.TargetTerminal.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                fullMapTargetRing.anchoredPosition = new Vector2(tx * 365f, tz * 365f);
+            }
+            if (btnRadioTxt != null && KenyaBusMusicPlayer.Instance != null)
+            {
+                btnRadioTxt.text = $"RADIO: {KenyaBusMusicPlayer.Instance.CurrentGenreLabel}";
             }
 
             SetToggleVisual(btnLightsImg, btnLightsTxt, veh.HeadlightsOn, $"LGT: {veh.HeadlightModeLabel}");
@@ -544,16 +575,131 @@ namespace KenyaStreetSim.NairobiHub
             SetToggleVisual(btnRainImg, btnRainTxt, raining, raining ? "RAIN: ON" : "STORM [F8]");
         }
 
-        private static void SwitchToFullKenyaMap()
+        public void ToggleFullMap(bool? forceState = null)
         {
-            if (Application.CanStreamedLevelBeLoaded("KenyaRealWorld"))
+            if (fullMapOverlay == null) return;
+            bool next = forceState ?? !fullMapOverlay.activeSelf;
+            if (next) fullMapOverlay.transform.SetAsLastSibling();
+            fullMapOverlay.SetActive(next);
+            Cursor.visible = true;
+            Cursor.lockState = CursorLockMode.None;
+            KenyaStreetAudio.Instance?.PlayUiClick();
+        }
+
+        private void BuildFullNairobiMapOverlay()
+        {
+            if (hudCanvas == null || radarTex == null) return;
+            fullMapOverlay = CreatePanel(hudCanvas.transform, "FullNairobiMetroMapOverlay",
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.03f, 0.05f, 0.09f, 0.985f));
+            var ort = fullMapOverlay.GetComponent<RectTransform>();
+            ort.offsetMin = Vector2.zero; ort.offsetMax = Vector2.zero;
+
+            CreateText(fullMapOverlay.transform, "MapTitle",
+                "NAIROBI 5-SECTOR HUB-AND-SPOKE METRO MAP & ROUTE PLANNER  •  PRESS [M] OR [ESC] TO DRIVE",
+                22f, FontStyles.Bold, new Color(0.32f, 0.90f, 1f), new Vector2(0f, 472f), new Vector2(1480f, 38f), TextAlignmentOptions.Center);
+
+            // Left crisp 780 x 780 Vector Metro Map with Floating Sector Labels & Legend!
+            var mapFrame = CreatePanel(fullMapOverlay.transform, "BigMapFrame",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-280f, -12f), new Vector2(780f, 780f),
+                new Color(0.08f, 0.14f, 0.22f, 1f));
+            var bigImgGo = new GameObject("BigMapImg");
+            bigImgGo.transform.SetParent(mapFrame.transform, false);
+            var bigRt = bigImgGo.AddComponent<RectTransform>();
+            bigRt.sizeDelta = new Vector2(760f, 760f);
+            var bigImg = bigImgGo.AddComponent<Image>();
+            bigImg.sprite = radarMapImage.sprite;
+
+            // Crisp on-map sector callouts for immediate spatial orientation!
+            CreateText(bigImgGo.transform, "LblKarura", "KARURA FOREST CANOPY (NORTH)", 12.5f, FontStyles.Bold, new Color(0.58f, 0.96f, 0.58f), new Vector2(0f, 344f), new Vector2(360f, 22f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblWestlands", "S3 WESTLANDS", 12f, FontStyles.Bold, new Color(0.55f, 0.92f, 1f), new Vector2(-215f, 195f), new Vector2(160f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblThika", "S4 THIKA / KASARANI", 12f, FontStyles.Bold, new Color(1f, 0.82f, 0.36f), new Vector2(215f, 205f), new Vector2(190f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblCbd", "S1 CBD HUB", 12.5f, FontStyles.Bold, Color.white, new Vector2(12f, -45f), new Vector2(130f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblNgong", "S5 NGONG / KAREN", 12f, FontStyles.Bold, new Color(1f, 0.82f, 0.36f), new Vector2(-215f, -195f), new Vector2(180f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblJkia", "S2 JKIA / MOMBASA RD", 12f, FontStyles.Bold, new Color(0.55f, 0.92f, 1f), new Vector2(210f, -180f), new Vector2(195f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblPark", "NAIROBI NATIONAL PARK SAVANNAH (SOUTH)", 12.5f, FontStyles.Bold, new Color(1f, 0.86f, 0.44f), new Vector2(0f, -340f), new Vector2(440f, 22f), TextAlignmentOptions.Center);
+
+            // Live Player Arrow & Target Hub Ring on Full Map
+            var pGo = new GameObject("BigPlayerArrow");
+            pGo.transform.SetParent(bigImgGo.transform, false);
+            fullMapPlayerArrow = pGo.AddComponent<RectTransform>();
+            fullMapPlayerArrow.sizeDelta = new Vector2(28f, 28f);
+            var pImg = pGo.AddComponent<Image>();
+            pImg.sprite = arrowSprite;
+            pImg.color = new Color(0.18f, 1f, 0.42f);
+
+            var tGo = new GameObject("BigTargetRing");
+            tGo.transform.SetParent(bigImgGo.transform, false);
+            fullMapTargetRing = tGo.AddComponent<RectTransform>();
+            fullMapTargetRing.sizeDelta = new Vector2(30f, 30f);
+            var tImg = tGo.AddComponent<Image>();
+            tImg.sprite = CreateRingSprite();
+            tImg.color = new Color(1f, 0.86f, 0.16f);
+
+            var legTxt = CreateText(fullMapOverlay.transform, "MapLegend",
+                "<color=#29C7FF>■ EXPRESSWAY</color>   <color=#F2A83D>■ 4 CORRIDORS</color>   <color=#24F57A>● 6 TERMINALS</color>   <color=#FF453A>● 5 FUEL STATIONS</color>   <color=#FFD447>● TOLLS / EATERIES</color>   <color=#D67A3D>■ KARURA OFF-ROAD</color>",
+                12.5f, FontStyles.Bold, Color.white, new Vector2(-280f, -432f), new Vector2(1140f, 26f), TextAlignmentOptions.Center);
+            legTxt.textWrappingMode = TextWrappingModes.NoWrap;
+
+            // Right-Side Interactive Directory: 6 District Terminals (GPS + GO) + 5 Petrol Stations + 4 Kenyan Eateries!
+            var dirCard = CreatePanel(fullMapOverlay.transform, "MetroDirectory",
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(465f, -12f), new Vector2(610f, 780f),
+                new Color(0.06f, 0.10f, 0.16f, 0.96f));
+
+            CreateText(dirCard.transform, "DirH1", "DISTRICT TERMINALS & PASSENGER HUBS", 14.5f, FontStyles.Bold,
+                new Color(0.20f, 0.96f, 0.52f), new Vector2(0f, 355f), new Vector2(560f, 24f), TextAlignmentOptions.Left);
+
+            for (int i = 0; i < Layout.terminals.Count; i++)
             {
-                SceneManager.LoadScene("KenyaRealWorld");
+                int idx = i;
+                var tm = Layout.terminals[i];
+                float rowY = 678f - i * 44f;
+                CreateCornerButton(dirCard.transform, $"GPS: {tm.shortLabel}", new Vector2(18f, rowY), new Vector2(390f, 36f),
+                    new Color(0.11f, 0.24f, 0.36f, 0.96f), () =>
+                    {
+                        NairobiHubEconomyManager.Instance?.SetTargetTerminal(idx);
+                        ToggleFullMap(false);
+                    });
+                CreateCornerButton(dirCard.transform, "FAST TRAVEL", new Vector2(418f, rowY), new Vector2(174f, 36f),
+                    new Color(0.08f, 0.44f, 0.26f, 0.96f), () =>
+                    {
+                        NairobiHubEconomyManager.Instance?.JumpToTerminal(idx);
+                        ToggleFullMap(false);
+                    });
             }
-            else
+
+            CreateText(dirCard.transform, "DirH2", "KENYAN PETROL STATIONS [F] & NYAMA CHOMA EATERIES [O]", 14f, FontStyles.Bold,
+                new Color(1f, 0.78f, 0.24f), new Vector2(0f, 38f), new Vector2(560f, 24f), TextAlignmentOptions.Left);
+
+            for (int i = 0; i < Layout.servicePois.Count && i < 9; i++)
             {
-                Instance?.ShowToast("OPEN KenyaRealWorld.unity FROM SCENES OR BUILD SETTINGS");
+                int idx = i;
+                var poi = Layout.servicePois[i];
+                int col = i % 2;
+                int row = i / 2;
+                float bx = 18f + col * 292f;
+                float by = 368f - row * 44f;
+                Color c = poi.kind == NairobiServicePoiKind.PetrolStation
+                    ? new Color(0.56f, 0.14f, 0.12f, 0.94f)
+                    : new Color(0.46f, 0.30f, 0.08f, 0.94f);
+                CreateCornerButton(dirCard.transform, poi.displayName, new Vector2(bx, by), new Vector2(282f, 36f), c, () =>
+                {
+                    NairobiHubEconomyManager.Instance?.JumpToServicePoi(idx);
+                    ToggleFullMap(false);
+                });
             }
+
+            CreateText(dirCard.transform, "DirH3", "NATURAL BORDERS & WILDLIFE CORRIDORS", 13.5f, FontStyles.Bold,
+                new Color(0.58f, 0.92f, 0.44f), new Vector2(0f, -242f), new Vector2(560f, 22f), TextAlignmentOptions.Left);
+
+            CreateCornerButton(dirCard.transform, "KARURA FOREST OFF-ROAD", new Vector2(18f, 84f), new Vector2(282f, 40f),
+                new Color(0.12f, 0.38f, 0.16f, 0.96f), () => { JumpToPreset(6); ToggleFullMap(false); });
+            CreateCornerButton(dirCard.transform, "NAIROBI NATIONAL PARK", new Vector2(310f, 84f), new Vector2(282f, 40f),
+                new Color(0.54f, 0.34f, 0.10f, 0.96f), () => { JumpToPreset(7); ToggleFullMap(false); });
+
+            CreateCornerButton(dirCard.transform, "CLOSE MAP & RETURN TO DRIVING [M]", new Vector2(18f, 22f), new Vector2(574f, 46f),
+                new Color(0.76f, 0.18f, 0.16f, 0.96f), () => ToggleFullMap(false));
+
+            fullMapOverlay.SetActive(false);
         }
 
         // =====================================================================
@@ -579,6 +725,8 @@ namespace KenyaStreetSim.NairobiHub
                 }
             }
 
+            int scale = Mathf.Max(1, sz / 256);
+
             // Draw road splines in priority order (ground first, Expressway bright cyan-blue on top!)
             for (int pass = 0; pass < 2; pass++)
             {
@@ -594,7 +742,7 @@ namespace KenyaStreetSim.NairobiHub
                            : (sp.kind == NairobiRoadKind.FlyoverDeck ? new Color(1f, 0.78f, 0.22f, 1f)
                               : (sp.kind == NairobiRoadKind.Superhighway ? new Color(0.95f, 0.66f, 0.24f, 1f)
                                  : new Color(0.56f, 0.62f, 0.72f, 1f))));
-                    int rad = isExp ? 2 : 1;
+                    int rad = (isExp ? 2 : 1) * scale;
 
                     for (int s = 0; s < sp.samples.Count - 1; s++)
                     {
@@ -606,18 +754,27 @@ namespace KenyaStreetSim.NairobiHub
                 }
             }
 
-            // Highlight Toll Plazas as bright gold dots & all 6 District Terminals as bright emerald squares!
+            // Highlight Toll Plazas as bright gold dots & all 6 District Terminals as bright emerald circles!
             for (int i = 0; i < layout.tollPlazas.Count; i++)
             {
                 int px = WorldToPx(layout.tollPlazas[i].position.x, sz, half);
                 int py = WorldToPx(layout.tollPlazas[i].position.z, sz, half);
-                DrawDiskOnTex(tex, px, py, 3, new Color(1f, 0.88f, 0.24f, 1f));
+                DrawDiskOnTex(tex, px, py, 3 * scale, new Color(1f, 0.88f, 0.24f, 1f));
             }
             for (int i = 0; i < layout.terminals.Count; i++)
             {
                 int px = WorldToPx(layout.terminals[i].position.x, sz, half);
                 int py = WorldToPx(layout.terminals[i].position.z, sz, half);
-                DrawDiskOnTex(tex, px, py, 4, new Color(0.14f, 0.96f, 0.48f, 1f));
+                DrawDiskOnTex(tex, px, py, 4 * scale, new Color(0.14f, 0.96f, 0.48f, 1f));
+            }
+            for (int i = 0; i < layout.servicePois.Count; i++)
+            {
+                int px = WorldToPx(layout.servicePois[i].position.x, sz, half);
+                int py = WorldToPx(layout.servicePois[i].position.z, sz, half);
+                Color col = layout.servicePois[i].kind == NairobiServicePoiKind.PetrolStation
+                    ? new Color(1f, 0.28f, 0.24f, 1f)
+                    : new Color(1f, 0.72f, 0.18f, 1f);
+                DrawDiskOnTex(tex, px, py, 3 * scale, col);
             }
 
             tex.Apply();
@@ -791,6 +948,8 @@ namespace KenyaStreetSim.NairobiHub
             if (kb == null) return false;
             if (kc == KeyCode.B) return kb.bKey.wasPressedThisFrame;
             if (kc == KeyCode.F6) return kb.f6Key.wasPressedThisFrame;
+            if (kc == KeyCode.M) return kb.mKey.wasPressedThisFrame;
+            if (kc == KeyCode.Escape) return kb.escapeKey.wasPressedThisFrame;
             return false;
 #else
             return Input.GetKeyDown(kc);

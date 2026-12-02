@@ -46,6 +46,8 @@ namespace KenyaStreetSim.NairobiHub
         private NairobiCorridorType prevCorridor = NairobiCorridorType.SharedArterial;
         private bool contractPaidAtCurrentDock;
         private int targetBoardCount = 32;
+        private float lastMealBonusTime = -60f;
+        private float lastRefuelTime = -10f;
 
         private void Awake()
         {
@@ -152,8 +154,84 @@ namespace KenyaStreetSim.NairobiHub
             }
             else
             {
-                TerminalPrompt = "";
                 IsBoardingActive = false;
+                // Check proximity to the 5 Kenyan Petrol Stations & 4 Kenyan Hotels / Eateries!
+                HandleServicePoiProximity(veh, pos);
+            }
+        }
+
+        private void HandleServicePoiProximity(KenyaStreetVehicle veh, Vector3 pos)
+        {
+            NairobiServicePoiDef nearPoi = null;
+            float bestD = 27f;
+            for (int i = 0; i < layout.servicePois.Count; i++)
+            {
+                var p = layout.servicePois[i];
+                float d = Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(p.position.x, p.position.z));
+                if (d < bestD && Mathf.Abs(pos.y - p.position.y) < 3.5f)
+                {
+                    bestD = d;
+                    nearPoi = p;
+                }
+            }
+
+            if (nearPoi == null)
+            {
+                TerminalPrompt = "";
+                return;
+            }
+
+            bool stopped = veh.SpeedKmh < 8.5f;
+            if (nearPoi.kind == NairobiServicePoiKind.PetrolStation)
+            {
+                if (!stopped)
+                {
+                    TerminalPrompt = $"ENTERING {nearPoi.displayName} — STOP AT FUEL BAY & PRESS [F] TO REFUEL DIESEL (KSh 450)";
+                    return;
+                }
+                if (veh.fuelNormalized >= 0.98f)
+                {
+                    TerminalPrompt = $"AT {nearPoi.displayName} — DIESEL TANK IS FULL (100%) • SAFE JOURNEY!";
+                    return;
+                }
+                TerminalPrompt = $"AT {nearPoi.displayName} ({veh.FuelPercent:0}% FUEL) — PRESS [F] TO TOP UP DIESEL TO 100% (KSh 450)";
+                if (WasRefuelKeyPressed() && Time.time - lastRefuelTime > 2f)
+                {
+                    lastRefuelTime = Time.time;
+                    veh.fuelNormalized = 1.0f;
+                    WalletKsh = Mathf.Max(0, WalletKsh - 450);
+                    SaveEconomy();
+                    KenyaStreetAudio.Instance?.PlayUiClick();
+                    KenyaRealWorldDriveController.ShowGlobalToast(
+                        $"DIESEL TANK FULL (100%) AT {nearPoi.displayName} — -KSh 450 • WALLET: KSh {WalletKsh:N0}");
+                }
+            }
+            else
+            {
+                var dw = veh.GetComponent<KenyaVehicleDoorAndWipers>();
+                bool doorOpen = dw != null && dw.DoorOpen;
+                if (!stopped)
+                {
+                    TerminalPrompt = $"ENTERING {nearPoi.displayName} — STOP & OPEN DOOR [O] FOR NYAMA CHOMA / CHAI REST STOP (+KSh 450)";
+                }
+                else if (!doorOpen)
+                {
+                    TerminalPrompt = $"AT {nearPoi.displayName} — PRESS DOOR [O] FOR PASSENGER REFRESHMENT BONUS (+KSh 450)!";
+                }
+                else if (Time.time - lastMealBonusTime > 45f)
+                {
+                    lastMealBonusTime = Time.time;
+                    WalletKsh += 450;
+                    SaveEconomy();
+                    KenyaStreetAudio.Instance?.PlayUiClick();
+                    KenyaRealWorldDriveController.ShowGlobalToast(
+                        $"CHAI & NYAMA CHOMA STOP AT {nearPoi.displayName}! +KSh 450 PASSENGER BONUS • WALLET: KSh {WalletKsh:N0}");
+                    TerminalPrompt = $"PASSENGERS REFRESHED AT {nearPoi.displayName}! CLOSE DOOR [O] TO CONTINUE!";
+                }
+                else
+                {
+                    TerminalPrompt = $"PASSENGERS REFRESHED AT {nearPoi.displayName}! CLOSE DOOR [O] TO DEPART!";
+                }
             }
         }
 
@@ -261,6 +339,29 @@ namespace KenyaStreetSim.NairobiHub
             KenyaRealWorldDriveController.ShowGlobalToast($"{reasonMsg} • WALLET: KSh {WalletKsh:N0}");
         }
 
+        public void SetTargetTerminal(int index)
+        {
+            if (layout == null || index < 0 || index >= layout.terminals.Count) return;
+            TargetTerminalIndex = index;
+            KenyaStreetAudio.Instance?.PlayUiClick();
+            KenyaRealWorldDriveController.ShowGlobalToast(
+                $"GPS ROUTE SET: {TargetTerminal.displayName} • EST. FARE KSh {EstimateContractPayout(TargetTerminal):N0}");
+        }
+
+        public void JumpToServicePoi(int index)
+        {
+            if (layout == null || index < 0 || index >= layout.servicePois.Count) return;
+            var poi = layout.servicePois[index];
+            var veh = KenyaRealWorldDriveController.ActiveVehicleStatic;
+            if (veh == null) return;
+            // Park cleanly on the open paved forecourt in front of the Petrol Station / Eatery canopy!
+            float yawRad = poi.yawDeg * Mathf.Deg2Rad;
+            Vector3 bayOff = new Vector3(-Mathf.Sin(yawRad) * 9.5f, 0.50f, -Mathf.Cos(yawRad) * 9.5f);
+            veh.ResetToPose(poi.position + bayOff, Quaternion.Euler(0f, poi.yawDeg + 90f, 0f));
+            KenyaRealWorldDriveController.ActiveCameraStatic?.SnapToTarget();
+            KenyaRealWorldDriveController.ShowGlobalToast($"AT {poi.displayName} — {(poi.kind == NairobiServicePoiKind.PetrolStation ? "PRESS [F] TO REFUEL" : "PRESS [O] FOR MEAL STOP")}");
+        }
+
         public void CycleNextTargetTerminal()
         {
             if (layout == null || layout.terminals.Count == 0) return;
@@ -307,6 +408,16 @@ namespace KenyaStreetSim.NairobiHub
             return kb != null && kb.nKey.wasPressedThisFrame;
 #else
             return Input.GetKeyDown(KeyCode.N);
+#endif
+        }
+
+        private static bool WasRefuelKeyPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.fKey.wasPressedThisFrame;
+#else
+            return Input.GetKeyDown(KeyCode.F);
 #endif
         }
     }

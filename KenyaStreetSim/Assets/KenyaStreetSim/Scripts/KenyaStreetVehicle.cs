@@ -1086,8 +1086,8 @@ namespace KenyaStreetSim
                 bool inNairobiHub = RealWorld.KenyaRealWorldDriveController.ExternalDrivingActive != null;
                 if (kb.uKey.wasPressedThisFrame) ToggleEngineIgnition();
                 if (kb.gKey.wasPressedThisFrame && !inNairobiHub) ToggleTransmissionMode();
-                // Real Bus Sequential Shifting: [M] or [.] = GEAR UP, [N] or [,] = GEAR DOWN (in RealWorld [M] opens Map; in NairobiHub [N] cycles Target Hub!)
-                if ((kb.mKey.wasPressedThisFrame && RealWorld.KenyaRealWorldDriveController.Instance == null) || kb.periodKey.wasPressedThisFrame) ShiftGearUp();
+                // Real Bus Sequential Shifting: [.] = GEAR UP, [,] = GEAR DOWN ([M] opens Map in RealWorld & NairobiHub; [N] cycles Target Hub in NairobiHub!)
+                if ((kb.mKey.wasPressedThisFrame && !inNairobiHub && RealWorld.KenyaRealWorldDriveController.Instance == null) || kb.periodKey.wasPressedThisFrame) ShiftGearUp();
                 else if ((kb.nKey.wasPressedThisFrame && !inNairobiHub) || kb.commaKey.wasPressedThisFrame) ShiftGearDown();
                 if (kb.f5Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
                 if (kb.f6Key.wasPressedThisFrame && !inNairobiHub) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
@@ -1105,7 +1105,7 @@ namespace KenyaStreetSim
             bool inNairobiHubLegacy = RealWorld.KenyaRealWorldDriveController.ExternalDrivingActive != null;
             if (Input.GetKeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (Input.GetKeyDown(KeyCode.G) && !inNairobiHubLegacy) ToggleTransmissionMode();
-            if (Input.GetKeyDown(KeyCode.M) && RealWorld.KenyaRealWorldDriveController.Instance == null) ShiftGearUp();
+            if (Input.GetKeyDown(KeyCode.M) && !inNairobiHubLegacy && RealWorld.KenyaRealWorldDriveController.Instance == null) ShiftGearUp();
             else if (Input.GetKeyDown(KeyCode.N) && !inNairobiHubLegacy) ShiftGearDown();
             if (Input.GetKeyDown(KeyCode.F5)) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
             if (Input.GetKeyDown(KeyCode.F6) && !inNairobiHubLegacy) KenyaStreetAudio.Instance?.CycleCustomHornProfile();

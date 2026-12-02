@@ -102,6 +102,24 @@ namespace KenyaStreetSim.NairobiHub
         public bool isCbdHub;
     }
 
+    public enum NairobiServicePoiKind
+    {
+        PetrolStation = 0,
+        KenyanEatery = 1
+    }
+
+    public sealed class NairobiServicePoiDef
+    {
+        public string id;
+        public string displayName;
+        public string brandTag;
+        public NairobiServicePoiKind kind;
+        public Vector3 position;
+        public float yawDeg;
+        public Vector2 roadConnectXZ;
+        public NairobiSectorId sector;
+    }
+
     public sealed class NairobiJumpPreset
     {
         public string label;
@@ -148,6 +166,7 @@ namespace KenyaStreetSim.NairobiHub
         public readonly List<NairobiRoundaboutDef> roundabouts = new List<NairobiRoundaboutDef>();
         public readonly List<NairobiTollPlazaDef> tollPlazas = new List<NairobiTollPlazaDef>();
         public readonly List<NairobiTerminalDef> terminals = new List<NairobiTerminalDef>();
+        public readonly List<NairobiServicePoiDef> servicePois = new List<NairobiServicePoiDef>();
         public readonly List<NairobiJumpPreset> jumpPresets = new List<NairobiJumpPreset>();
 
         // Cross-street exclusion zones along the Expressway backbone (u coordinates where piers must skip)
@@ -217,6 +236,7 @@ namespace KenyaStreetSim.NairobiHub
             roundabouts.Clear();
             tollPlazas.Clear();
             terminals.Clear();
+            servicePois.Clear();
             jumpPresets.Clear();
             backbonePierSkipU.Clear();
 
@@ -255,6 +275,9 @@ namespace KenyaStreetSim.NairobiHub
 
             // 9B. SIX MAJOR NAIROBI DISTRICT TERMINALS & HUBS (PHASE 3)
             BuildDistrictTerminals();
+
+            // 9C. FIVE NAIROBI PETROL STATIONS & FOUR KENYAN HOTELS / EATERIES (UNIFIED MARINATION!)
+            BuildServicePois();
 
             // 10. QUICK JUMP / SPAWN PRESETS FOR ALL 5 SECTORS & BOTH TIERS
             BuildJumpPresets();
@@ -1038,6 +1061,88 @@ namespace KenyaStreetSim.NairobiHub
             });
         }
 
+        private void BuildServicePois()
+        {
+            // FIVE AUTHENTIC NAIROBI PETROL STATIONS (1 PER SECTOR, CLEANLY SET BACK WITH IN/OUT APRONS!)
+            // 1) Rubis Upper Hill / Uhuru Hwy (Sector 1 CBD SW)
+            Vector2 rubisXZ = FromBackboneUV(-310f, -295f);
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "fuel_cbd_rubis", displayName = "RUBIS ENERGY UPPER HILL", brandTag = "RUBIS DIESEL & LPG",
+                kind = NairobiServicePoiKind.PetrolStation, position = new Vector3(rubisXZ.x, GroundRoadY, rubisXZ.y),
+                yawDeg = 45f, roadConnectXZ = FromBackboneUV(-310f, -240f), sector = NairobiSectorId.CbdHub
+            });
+
+            // 2) TotalEnergies Mombasa Rd / Capital Centre (Sector 2 SE)
+            Vector2 totMsaXZ = FromBackboneUV(-820f, +64f);
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "fuel_msa_total", displayName = "TOTALENERGIES MOMBASA RD", brandTag = "TOTALENERGIES 24H",
+                kind = NairobiServicePoiKind.PetrolStation, position = new Vector3(totMsaXZ.x, GroundRoadY, totMsaXZ.y),
+                yawDeg = 225f, roadConnectXZ = FromBackboneUV(-820f, +14f), sector = NairobiSectorId.SoutheastJkia
+            });
+
+            // 3) Shell Westlands / Waiyaki Way (Sector 3 NW)
+            Vector2 shWestXZ = FromBackboneUV(+1410f, -62f);
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "fuel_west_shell", displayName = "SHELL WESTLANDS WAIYAKI", brandTag = "SHELL V-POWER",
+                kind = NairobiServicePoiKind.PetrolStation, position = new Vector3(shWestXZ.x, GroundRoadY, shWestXZ.y),
+                yawDeg = 45f, roadConnectXZ = FromBackboneUV(+1410f, -14f), sector = NairobiSectorId.NorthwestWestlands
+            });
+
+            // 4) TotalEnergies Thika Superhighway / Roasters (Sector 4 NE)
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "fuel_thika_total", displayName = "TOTALENERGIES THIKA RD A2", brandTag = "TOTALENERGIES A2",
+                kind = NairobiServicePoiKind.PetrolStation, position = new Vector3(685f, GroundRoadY, 760f),
+                yawDeg = 315f, roadConnectXZ = new Vector2(650f, 795f), sector = NairobiSectorId.NortheastThika
+            });
+
+            // 5) Shell Ngong Rd / Karen (Sector 5 SW)
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "fuel_karen_shell", displayName = "SHELL NGONG RD / KAREN", brandTag = "SHELL KAREN",
+                kind = NairobiServicePoiKind.PetrolStation, position = new Vector3(-1315f, GroundRoadY, -1165f),
+                yawDeg = 135f, roadConnectXZ = new Vector2(-1280f, -1200f), sector = NairobiSectorId.SouthwestKaren
+            });
+
+            // FOUR AUTHENTIC NAIROBI KENYAN HOTELS, NYAMA CHOMA & TRAVELER REST STOPS!
+            // 1) Ole Sereni Mombasa Rd Overlooking Park (Sector 2 SE)
+            Vector2 oleXZ = FromBackboneUV(-1360f, -68f);
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "hotel_ole_sereni", displayName = "OLE SERENI PARKVIEW HOTEL", brandTag = "MOMBASA RD REST STOP",
+                kind = NairobiServicePoiKind.KenyanEatery, position = new Vector3(oleXZ.x, GroundRoadY, oleXZ.y),
+                yawDeg = 45f, roadConnectXZ = FromBackboneUV(-1360f, -16f), sector = NairobiSectorId.SoutheastJkia
+            });
+
+            // 2) Carnivore / Lang'ata Nyama Choma House (Sector 5 SW)
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "hotel_carnivore", displayName = "CARNIVORE LANG'ATA ROADHOUSE", brandTag = "NYAMA CHOMA & CHAI",
+                kind = NairobiServicePoiKind.KenyanEatery, position = new Vector3(-200f, GroundRoadY, -1115f),
+                yawDeg = 90f, roadConnectXZ = new Vector2(-130f, -1100f), sector = NairobiSectorId.SouthwestKaren
+            });
+
+            // 3) Roasters Inn Nyama Choma Thika Rd (Sector 4 NE)
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "hotel_roasters", displayName = "ROASTERS INN THIKA ROAD", brandTag = "NYAMA CHOMA & GRILL",
+                kind = NairobiServicePoiKind.KenyanEatery, position = new Vector3(1140f, GroundRoadY, 1320f),
+                yawDeg = 135f, roadConnectXZ = new Vector2(1180f, 1275f), sector = NairobiSectorId.NortheastThika
+            });
+
+            // 4) Westlands Sarit Plaza Cafe & Stop (Sector 3 NW)
+            Vector2 saritXZ = FromBackboneUV(+920f, +72f);
+            servicePois.Add(new NairobiServicePoiDef
+            {
+                id = "hotel_westlands", displayName = "WESTLANDS PLAZA EATERY", brandTag = "COFFEE & COACH STOP",
+                kind = NairobiServicePoiKind.KenyanEatery, position = new Vector3(saritXZ.x, GroundRoadY, saritXZ.y),
+                yawDeg = 225f, roadConnectXZ = FromBackboneUV(+920f, +16f), sector = NairobiSectorId.NorthwestWestlands
+            });
+        }
+
         private void BuildJumpPresets()
         {
             // 1) Default spawn: Uhuru Highway Lower Tier right beside CBD & underneath the Nairobi Expressway!
@@ -1370,7 +1475,24 @@ namespace KenyaStreetSim.NairobiHub
             float roadClear = MinRoadClearance(pt, includeElevated: true);
             if (roadClear <= 18f) return 0f;
 
-            float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(18f, 88f, roadClear));
+            // Strictly flatten terrain to 0.0 m under all 6 District Terminals & all 9 Service POIs (Petrol Stations / Eateries)
+            // so paved pull-in tarmac aprons sit 100% crisp and proud above grass!
+            float padClear = 9999f;
+            for (int i = 0; i < terminals.Count; i++)
+            {
+                float d = Vector2.Distance(pt, new Vector2(terminals[i].position.x, terminals[i].position.z));
+                if (d < padClear) padClear = d;
+            }
+            for (int i = 0; i < servicePois.Count; i++)
+            {
+                float d = Vector2.Distance(pt, new Vector2(servicePois[i].position.x, servicePois[i].position.z));
+                if (d < padClear) padClear = d;
+            }
+            if (padClear <= 32f) return 0f;
+
+            float blend = Mathf.Min(
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(18f, 88f, roadClear)),
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(32f, 66f, padClear)));
 
             // Gentle Nairobi highland undulation
             float macro = (Mathf.PerlinNoise(x * 0.00085f + 13.7f, z * 0.00085f + 7.3f) - 0.45f) * 8.5f;
@@ -1527,6 +1649,12 @@ namespace KenyaStreetSim.NairobiHub
                 {
                     var tmP = terminals[tm].position;
                     if (Vector2.Distance(pt, new Vector2(tmP.x, tmP.z)) < 38f)
+                        return false;
+                }
+                for (int sp = 0; sp < servicePois.Count; sp++)
+                {
+                    var spP = servicePois[sp].position;
+                    if (Vector2.Distance(pt, new Vector2(spP.x, spP.z)) < 36f)
                         return false;
                 }
             }

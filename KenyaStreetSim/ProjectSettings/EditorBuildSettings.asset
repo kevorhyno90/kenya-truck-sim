@@ -6,12 +6,6 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/KenyaStreetSim/Scenes/KenyaRealWorld.unity
-    guid: c85f26c658625d646bee913a140b38e4
-  - enabled: 1
-    path: Assets/KenyaStreetSim/Scenes/KenyaTownStreets.unity
-    guid: 88d4245462598f1419e7a392547f0a45
-  - enabled: 1
     path: Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity
     guid: cc6d28f54e33def4bb6819182d293b78
   m_configObjects:
