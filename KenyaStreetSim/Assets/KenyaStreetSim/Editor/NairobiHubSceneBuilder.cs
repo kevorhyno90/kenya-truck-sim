@@ -19,7 +19,8 @@ namespace KenyaStreetSim.Editor
         public const string ScenePath = "Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity";
         private const string AssetFolder = "Assets/KenyaStreetSim/Materials/NairobiHub";
         private const string MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase1Meshes.asset";
-        private const string Phase2MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset";
+        private const string Phase2AMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2AMeshes.asset";
+        private const string Phase2BMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2BMeshes.asset";
         private const string Phase3MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase3Meshes.asset";
         private const string LivingMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_LivingMeshes.asset";
         private const string AaaMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_AaaMeshes.asset";
@@ -109,9 +110,13 @@ namespace KenyaStreetSim.Editor
             var aaaMeshes = new List<Mesh>();
             string aaaSummary = NairobiAaaUrbanDetailBuilder.BuildAaaUrbanFabric(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, aaaMeshes);
 
-            // 8. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
+            // 8. Persist EVERY procedural mesh cleanly to disk (split Phase 2 across 2 compact containers < 65 MB each!)
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
-            PersistMeshesAsset(phase2Meshes, Phase2MeshContainerPath);
+            int p2Half = Mathf.Max(1, phase2Meshes.Count / 2);
+            PersistMeshesAsset(phase2Meshes.GetRange(0, p2Half), Phase2AMeshContainerPath);
+            PersistMeshesAsset(phase2Meshes.GetRange(p2Half, phase2Meshes.Count - p2Half), Phase2BMeshContainerPath);
+            if (AssetDatabase.LoadAssetAtPath<Object>("Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset") != null)
+                AssetDatabase.DeleteAsset("Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset");
             PersistMeshesAsset(phase3Meshes, Phase3MeshContainerPath);
             PersistMeshesAsset(livingMeshes, LivingMeshContainerPath);
             PersistMeshesAsset(aaaMeshes, AaaMeshContainerPath);
@@ -220,6 +225,21 @@ namespace KenyaStreetSim.Editor
                     float thikaDist = Vector2.Distance(xz, new Vector2(1180f, 1240f));
                     float thikaW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(480f, 220f, thikaDist));
                     col = Color.Lerp(col, suburbPave, thikaW * 0.72f);
+
+                    // Eastleigh / Buruburu / Pipeline Urban Eastlands (East Wedge)
+                    float eastDist = Vector2.Distance(xz, new Vector2(960f, 320f));
+                    float eastW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(620f, 260f, eastDist));
+                    col = Color.Lerp(col, cbdConcrete, eastW * 0.78f);
+
+                    // Kilimani / Kileleshwa Urban Residential Towers (West Wedge)
+                    float kiliDist = Vector2.Distance(xz, new Vector2(-820f, -80f));
+                    float kiliW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(520f, 220f, kiliDist));
+                    col = Color.Lerp(col, suburbPave, kiliW * 0.72f);
+
+                    // South B / South C / Nyayo / Wilson Urban Ground (South-Central Wedge)
+                    float southDist = Vector2.Distance(xz, new Vector2(80f, -920f));
+                    float southW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(480f, 210f, southDist));
+                    col = Color.Lerp(col, suburbPave, southW * 0.70f);
 
                     // Uhuru Park & Central Park manicured lawns directly SW of Uhuru Highway (strictly preserved emerald green!)
                     if (uv.x > -140f && uv.x < 340f && uv.y < -22f && uv.y > -232f)

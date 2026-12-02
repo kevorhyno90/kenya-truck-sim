@@ -427,16 +427,16 @@ namespace KenyaStreetSim.NairobiHub
                         ? Vector3.SignedAngle(inDir.normalized, outDir.normalized, Vector3.up) : 0f;
                     string turnVerb = signedAngle > 28f ? "TURN RIGHT ONTO"
                                     : (signedAngle < -28f ? "TURN LEFT ONTO" : "CONTINUE ONTO");
-                    string shortRoad = nd.roadName.Length > 28 ? nd.roadName.Substring(0, 28) : nd.roadName;
+                    string shortRoad = nd.roadName.Length > 20 ? nd.roadName.Substring(0, 20) : nd.roadName;
                     int roundedM = Mathf.Max(50, Mathf.RoundToInt(distToTurn / 10f) * 10);
-                    LiveNavInstruction = $"IN {roundedM} M >> {turnVerb} {shortRoad.ToUpperInvariant()}  •  {totalMeters / 1000f:F1} KM";
+                    LiveNavInstruction = $"IN {roundedM} M >> {turnVerb} {shortRoad.ToUpperInvariant()} • {totalMeters / 1000f:F1} KM";
                     return;
                 }
             }
 
             string curRoad = path.Count > 0 ? nodes[path[0]].roadName.ToUpperInvariant() : "CORRIDOR";
-            if (curRoad.Length > 28) curRoad = curRoad.Substring(0, 28);
-            LiveNavInstruction = $"FOLLOW {curRoad} STRAIGHT TO {destLabel}  •  {totalMeters / 1000f:F1} KM";
+            if (curRoad.Length > 20) curRoad = curRoad.Substring(0, 20);
+            LiveNavInstruction = $"FOLLOW {curRoad} TO {destLabel} • {totalMeters / 1000f:F1} KM";
         }
 
         private int FindNearestNode(Vector3 worldPos)

@@ -268,7 +268,13 @@ namespace KenyaStreetSim.NairobiHub
                 ("SARIT CENTRE MALL",   "WESTLANDS SHOPPING",    NairobiHubLayoutData.FromBackboneUV(+1145f, +160f),135f, new Color(0.12f, 0.36f, 0.62f)),
                 ("CAPITAL CENTRE",      "MOMBASA RD PLAZA",      NairobiHubLayoutData.FromBackboneUV(-1120f, +62f), 225f, new Color(0.68f, 0.16f, 0.12f)),
                 ("GARDEN CITY MALL",    "THIKA SUPERHIGHWAY A2", new Vector2(1245f, 1275f),                         135f, new Color(0.06f, 0.46f, 0.24f)),
-                ("THE JUNCTION MALL",   "NGONG ROAD • KAREN",    new Vector2(-935f, -895f),                         315f, new Color(0.62f, 0.34f, 0.06f))
+                ("THE JUNCTION MALL",   "NGONG ROAD • KAREN",    new Vector2(-935f, -895f),                         315f, new Color(0.62f, 0.34f, 0.06f)),
+                ("BBS MALL EASTLEIGH",  "1ST AVENUE • JUJA RD",  new Vector2(655f, 480f),                           180f, new Color(0.08f, 0.44f, 0.58f)),
+                ("YAYA CENTRE MALL",    "KILIMANI • ARGWINGS",   new Vector2(-770f, -135f),                         180f, new Color(0.64f, 0.20f, 0.14f)),
+                ("LAVINGTON MALL",      "JAMES GICHURU RD",      new Vector2(-1285f, -10f),                         180f, new Color(0.14f, 0.46f, 0.28f)),
+                ("VILLAGE MARKET",      "GIGIRI • LIMURU RD",    new Vector2(-35f, 1275f),                          270f, new Color(0.58f, 0.34f, 0.10f)),
+                ("TWO RIVERS MALL",     "RUAKA • NORTHERN RING", new Vector2(-420f, 1625f),                         180f, new Color(0.12f, 0.28f, 0.58f)),
+                ("BOMAS OF KENYA",      "LANG'ATA • KAREN",      new Vector2(-1345f, -1485f),                       0f,   new Color(0.52f, 0.24f, 0.08f))
             };
 
             for (int i = 0; i < brands.Length; i++)

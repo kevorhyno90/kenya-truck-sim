@@ -646,11 +646,15 @@ namespace KenyaStreetSim.NairobiHub
             var bigImg = bigImgGo.AddComponent<Image>();
             bigImg.sprite = radarMapImage.sprite;
 
-            // Crisp on-map sector callouts for immediate spatial orientation!
+            // Crisp on-map sector & complete Nairobi estate callouts for immediate spatial orientation!
             CreateText(bigImgGo.transform, "LblKarura", "KARURA FOREST CANOPY (NORTH)", 12.5f, FontStyles.Bold, new Color(0.58f, 0.96f, 0.58f), new Vector2(0f, 344f), new Vector2(360f, 22f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblGigiri", "GIGIRI / UN HQ / RUNDA", 10.5f, FontStyles.Bold, new Color(0.76f, 0.92f, 1f), new Vector2(-15f, 200f), new Vector2(180f, 18f), TextAlignmentOptions.Center);
             CreateText(bigImgGo.transform, "LblWestlands", "S3 WESTLANDS", 12f, FontStyles.Bold, new Color(0.55f, 0.92f, 1f), new Vector2(-215f, 195f), new Vector2(160f, 20f), TextAlignmentOptions.Center);
-            CreateText(bigImgGo.transform, "LblThika", "S4 THIKA / KASARANI", 12f, FontStyles.Bold, new Color(1f, 0.82f, 0.36f), new Vector2(215f, 205f), new Vector2(190f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblThika", "S4 THIKA / KASARANI", 12f, FontStyles.Bold, new Color(1f, 0.82f, 0.36f), new Vector2(215f, 215f), new Vector2(190f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblEastleigh", "EASTLEIGH / BURUBURU", 10.5f, FontStyles.Bold, new Color(0.95f, 0.84f, 0.52f), new Vector2(175f, 65f), new Vector2(175f, 18f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblKilimani", "KILIMANI / LAVINGTON", 10.5f, FontStyles.Bold, new Color(0.95f, 0.84f, 0.52f), new Vector2(-175f, -15f), new Vector2(175f, 18f), TextAlignmentOptions.Center);
             CreateText(bigImgGo.transform, "LblCbd", "S1 CBD HUB", 12.5f, FontStyles.Bold, Color.white, new Vector2(12f, -45f), new Vector2(130f, 20f), TextAlignmentOptions.Center);
+            CreateText(bigImgGo.transform, "LblWilson", "SOUTH C / WILSON", 10f, FontStyles.Bold, new Color(0.84f, 0.92f, 1f), new Vector2(-18f, -185f), new Vector2(150f, 18f), TextAlignmentOptions.Center);
             CreateText(bigImgGo.transform, "LblNgong", "S5 NGONG / KAREN", 12f, FontStyles.Bold, new Color(1f, 0.82f, 0.36f), new Vector2(-215f, -195f), new Vector2(180f, 20f), TextAlignmentOptions.Center);
             CreateText(bigImgGo.transform, "LblJkia", "S2 JKIA / MOMBASA RD", 12f, FontStyles.Bold, new Color(0.55f, 0.92f, 1f), new Vector2(210f, -180f), new Vector2(195f, 20f), TextAlignmentOptions.Center);
             CreateText(bigImgGo.transform, "LblPark", "NAIROBI NATIONAL PARK SAVANNAH (SOUTH)", 12.5f, FontStyles.Bold, new Color(1f, 0.86f, 0.44f), new Vector2(0f, -340f), new Vector2(440f, 22f), TextAlignmentOptions.Center);
@@ -673,30 +677,30 @@ namespace KenyaStreetSim.NairobiHub
             tImg.color = new Color(1f, 0.86f, 0.16f);
 
             var legTxt = CreateText(fullMapOverlay.transform, "MapLegend",
-                "<color=#29C7FF>■ EXPRESSWAY</color>   <color=#F2A83D>■ 4 CORRIDORS</color>   <color=#24F57A>● 6 TERMINALS</color>   <color=#FF453A>● 5 FUEL STATIONS</color>   <color=#FFD447>● TOLLS / EATERIES</color>   <color=#D67A3D>■ KARURA OFF-ROAD</color>",
+                "<color=#29C7FF>■ EXPRESSWAY</color>   <color=#F2A83D>■ ARTERIALS</color>   <color=#24F57A>● 8 TERMINALS</color>   <color=#FF453A>● 5 FUEL STATIONS</color>   <color=#FFD447>● TOLLS / EATERIES</color>   <color=#D67A3D>■ KARURA OFF-ROAD</color>",
                 12.5f, FontStyles.Bold, Color.white, new Vector2(-280f, -432f), new Vector2(1140f, 26f), TextAlignmentOptions.Center);
             legTxt.textWrappingMode = TextWrappingModes.NoWrap;
 
-            // Right-Side Interactive Directory: 6 District Terminals (GPS + GO) + 5 Petrol Stations + 4 Kenyan Eateries!
+            // Right-Side Interactive Directory: ALL 8 District Terminals (GPS + GO) + 5 Petrol Stations + 4 Kenyan Eateries!
             var dirCard = CreatePanel(fullMapOverlay.transform, "MetroDirectory",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(465f, -12f), new Vector2(610f, 780f),
                 new Color(0.06f, 0.10f, 0.16f, 0.96f));
 
-            CreateText(dirCard.transform, "DirH1", "DISTRICT TERMINALS & PASSENGER HUBS", 14.5f, FontStyles.Bold,
-                new Color(0.20f, 0.96f, 0.52f), new Vector2(0f, 355f), new Vector2(560f, 24f), TextAlignmentOptions.Left);
+            CreateText(dirCard.transform, "DirH1", "ALL 8 NAIROBI DISTRICT TERMINALS & HUBS", 14f, FontStyles.Bold,
+                new Color(0.20f, 0.96f, 0.52f), new Vector2(0f, 362f), new Vector2(560f, 22f), TextAlignmentOptions.Left);
 
             for (int i = 0; i < Layout.terminals.Count; i++)
             {
                 int idx = i;
                 var tm = Layout.terminals[i];
-                float rowY = 678f - i * 44f;
-                CreateCornerButton(dirCard.transform, $"GPS: {tm.shortLabel}", new Vector2(18f, rowY), new Vector2(390f, 36f),
+                float rowY = 702f - i * 35f;
+                CreateCornerButton(dirCard.transform, $"GPS: {tm.shortLabel}", new Vector2(18f, rowY), new Vector2(390f, 30f),
                     new Color(0.11f, 0.24f, 0.36f, 0.96f), () =>
                     {
                         NairobiHubEconomyManager.Instance?.SetTargetTerminal(idx);
                         ToggleFullMap(false);
                     });
-                CreateCornerButton(dirCard.transform, "FAST TRAVEL", new Vector2(418f, rowY), new Vector2(174f, 36f),
+                CreateCornerButton(dirCard.transform, "FAST TRAVEL", new Vector2(418f, rowY), new Vector2(174f, 30f),
                     new Color(0.08f, 0.44f, 0.26f, 0.96f), () =>
                     {
                         NairobiHubEconomyManager.Instance?.JumpToTerminal(idx);
@@ -704,8 +708,8 @@ namespace KenyaStreetSim.NairobiHub
                     });
             }
 
-            CreateText(dirCard.transform, "DirH2", "KENYAN PETROL STATIONS [F] & NYAMA CHOMA EATERIES [O]", 14f, FontStyles.Bold,
-                new Color(1f, 0.78f, 0.24f), new Vector2(0f, 38f), new Vector2(560f, 24f), TextAlignmentOptions.Left);
+            CreateText(dirCard.transform, "DirH2", "KENYAN PETROL STATIONS [F] & NYAMA CHOMA EATERIES [O]", 13.5f, FontStyles.Bold,
+                new Color(1f, 0.78f, 0.24f), new Vector2(0f, 36f), new Vector2(560f, 22f), TextAlignmentOptions.Left);
 
             for (int i = 0; i < Layout.servicePois.Count && i < 9; i++)
             {
@@ -714,11 +718,11 @@ namespace KenyaStreetSim.NairobiHub
                 int col = i % 2;
                 int row = i / 2;
                 float bx = 18f + col * 292f;
-                float by = 368f - row * 44f;
+                float by = 374f - row * 42f;
                 Color c = poi.kind == NairobiServicePoiKind.PetrolStation
                     ? new Color(0.56f, 0.14f, 0.12f, 0.94f)
                     : new Color(0.46f, 0.30f, 0.08f, 0.94f);
-                CreateCornerButton(dirCard.transform, poi.displayName, new Vector2(bx, by), new Vector2(282f, 36f), c, () =>
+                CreateCornerButton(dirCard.transform, poi.displayName, new Vector2(bx, by), new Vector2(282f, 34f), c, () =>
                 {
                     NairobiHubEconomyManager.Instance?.JumpToServicePoi(idx);
                     ToggleFullMap(false);

@@ -40,14 +40,15 @@ namespace KenyaStreetSim.NairobiHub
             int buildingCount = 0;
 
             // =================================================================
-            // 1. SEVEN ICONIC NAIROBI HERO LANDMARKS (ZERO ROAD INTRUSION!)
+            // 1. ELEVEN ICONIC NAIROBI HERO LANDMARKS (ZERO ROAD INTRUSION!)
             // =================================================================
             buildingCount += BuildHeroLandmarks(districtsRoot, layout, arch, bank, fallback, placedLots);
+            buildingCount += BuildExpandedNairobiLandmarks(districtsRoot, layout, arch, bank, fallback, placedLots);
 
             // =================================================================
-            // 2. POPULATE ALL 5 CONNECTED SECTORS WITH DISTRICT-AUTHENTIC BUILDINGS
+            // 2. POPULATE ALL 5 CONNECTED SECTORS + ALL 4 ESTATE WEDGES (360° COMPLETE NAIROBI!)
             // =================================================================
-            // Sector 1A: Central CBD Skyline (NE of Uhuru Hwy: Kenyatta, Moi, Haile Selassie, Tom Mboya/River Rd)
+            // Sector 1A: Dense GTA-Style Central CBD Skyline & Upper Hill
             buildingCount += PopulateSector1CbdAndUpperHill(layout, arch, placedLots, rng);
 
             // Sector 2: Southeast Gateway (JKIA, Mombasa Rd & Industrial Area Go-Downs)
@@ -61,6 +62,10 @@ namespace KenyaStreetSim.NairobiHub
 
             // Sector 5: Southwest Scenic Corridor (Ngong Rd 2026 Flyover, Lang'ata & Karen Maisonettes)
             buildingCount += PopulateSector5NgongAndKaren(layout, arch, placedLots, rng);
+
+            // Complete 360° Nairobi Estates: Eastleigh/Buruburu/Pipeline, Kilimani/Kileleshwa/Lavington,
+            // Parklands/Gigiri/Runda, and South B/South C/Lang'ata!
+            buildingCount += PopulateCompleteNairobiEstates(layout, arch, placedLots, rng);
 
             // Emit ALL 5-sector buildings & landmarks cleanly as batched meshes (persistable into Phase2Meshes.asset!)
             var buildingsRoot = new GameObject("NairobiDistrictArchitecture").transform;
@@ -319,6 +324,122 @@ namespace KenyaStreetSim.NairobiHub
         }
 
         // =====================================================================
+        // FOUR MORE ICONIC NAIROBI LANDMARKS (NYAYO STADIUM, KASARANI STADIUM,
+        // UNITED NATIONS HQ GIGIRI & WILSON AIRPORT SAFARI HUB!)
+        // =====================================================================
+        private static int BuildExpandedNairobiLandmarks(
+            Transform parent, NairobiHubLayoutData layout, KenyaArchitectureMeshBuilder arch,
+            KenyaRealWorldAssetBank bank, Material fallback, List<PlacedLot> placedLots)
+        {
+            int count = 0;
+
+            // 8) NYAYO NATIONAL STADIUM (Overlooking Mombasa Rd / Lang'ata / Uhuru Hwy!)
+            Vector2 nyayoXZ = NairobiHubLayoutData.FromBackboneUV(-490f, -155f);
+            if (ReserveLot(layout, placedLots, nyayoXZ, 46f, 36f, 0.78f, 10f))
+            {
+                BuildKenyanStadium(parent, arch, bank, fallback, nyayoXZ, 0.78f, 44f, 32f, "NYAYO NATIONAL STADIUM");
+                count++;
+            }
+
+            // 9) MOI INTERNATIONAL SPORTS CENTRE, KASARANI (Olympic Arena North of Kasarani Hub!)
+            Vector2 kasXZ = new Vector2(1285f, 1690f);
+            if (ReserveLot(layout, placedLots, kasXZ, 52f, 40f, 0f, 10f))
+            {
+                BuildKenyanStadium(parent, arch, bank, fallback, kasXZ, 0f, 50f, 38f, "MOI SPORTS CENTRE • KASARANI");
+                count++;
+            }
+
+            // 10) UNITED NATIONS HEADQUARTERS NAIROBI (GIGIRI — Africa's Global UN Capital!)
+            Vector2 unXZ = new Vector2(-215f, 1210f);
+            if (ReserveLot(layout, placedLots, unXZ, 40f, 32f, 0.25f, 10f))
+            {
+                Vector3 o = new Vector3(unXZ.x, 0f, unXZ.y);
+                float yw = 0.25f;
+                KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, yw, new Vector3(0f, 0.28f, 0f), new Vector3(74f, 0.56f, 56f));
+                // Crisp modern white UN diplomatic wings + turquoise glass conference atrium
+                KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(-18f, 7.5f, 0f), new Vector3(26f, 14f, 16f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(+18f, 7.5f, 0f), new Vector3(26f, 14f, 16f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.glassBlue,    o, yw, new Vector3(0f, 10.5f, -4f), new Vector3(18f, 20f, 18f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.concrete,     o, yw, new Vector3(0f, 21.0f, -4f), new Vector3(20f, 1.2f, 20f));
+                // UN Diplomatic Flag Courtyard (Row of 6 tall flag masts!)
+                for (int f = -2; f <= 3; f++)
+                {
+                    KenyaArchitectureMeshBuilder.AddCylinder(arch.steelPole, o, yw, new Vector3(f * 5.2f, 0.5f, -21f), 0.12f, 12.5f, 6, true);
+                    KenyaArchitectureMeshBuilder.AddBox(f % 2 == 0 ? arch.glassBlue : arch.plasterCream, o, yw, new Vector3(f * 5.2f + 1.1f, 11.4f, -21f), new Vector3(2.2f, 1.3f, 0.1f));
+                }
+                CreateLandmarkSign(parent, "UNITED NATIONS HQ • GIGIRI NAIROBI", o + new Vector3(0f, 22.8f, 0f), Quaternion.Euler(0f, 180f, 0f), 7.5f);
+                count++;
+            }
+
+            // 11) WILSON AIRPORT SAFARI HUB (Iconic Lang'ata Rd Regional Safari Airport!)
+            Vector2 wilXZ = new Vector2(-345f, -1195f);
+            if (ReserveLot(layout, placedLots, wilXZ, 55f, 45f, 0.3f, 10f))
+            {
+                Vector3 o = new Vector3(wilXZ.x, 0f, wilXZ.y);
+                float yw = 0.20f;
+                // Paved tarmac runway & apron strip
+                KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal,    o, yw, new Vector3(0f, 0.08f, -14f), new Vector3(155f, 0.16f, 20f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.concrete,     o, yw, new Vector3(0f, 0.12f, +14f), new Vector3(68f, 0.24f, 26f));
+                // Regional Safari Terminal & White ATC Tower
+                KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(-6f, 4.2f, +22f), new Vector3(44f, 8.2f, 12f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.canopyAccent, o, yw, new Vector3(-6f, 8.6f, +16f), new Vector3(46f, 0.8f, 4.5f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm,  o, yw, new Vector3(+22f, 12f, +22f), new Vector3(6.5f, 24f, 6.5f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.glassDark,    o, yw, new Vector3(+22f, 25f, +22f), new Vector3(9.2f, 3.8f, 9.2f));
+                // 2 Parked Safari Twin-Prop Aircraft on the Wilson Apron!
+                for (int a = 0; a < 2; a++)
+                {
+                    float ax = -18f + a * 26f;
+                    KenyaArchitectureMeshBuilder.AddCylinder(arch.plasterCream, o, yw, new Vector3(ax, 2.1f, +6f), 1.1f, 12f, 8, true);
+                    KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(ax, 2.5f, +6f), new Vector3(16f, 0.35f, 2.4f));
+                    KenyaArchitectureMeshBuilder.AddBox(arch.roofTileRed,  o, yw, new Vector3(ax, 4.2f, +10f), new Vector3(0.35f, 3.2f, 2.2f));
+                }
+                CreateLandmarkSign(parent, "WILSON AIRPORT • SAFARI HUB", o + new Vector3(-6f, 10.6f, +14f), Quaternion.Euler(0f, 180f, 0f), 7.2f);
+                count++;
+            }
+
+            return count;
+        }
+
+        private static void BuildKenyanStadium(
+            Transform parent, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback,
+            Vector2 xz, float yawRad, float halfW, float halfD, string title)
+        {
+            Vector3 o = new Vector3(xz.x, 0f, xz.y);
+            // Outer concrete stadium plaza + tiered bowl walls
+            KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, yawRad, new Vector3(0f, 0.25f, 0f), new Vector3(halfW * 2.1f, 0.5f, halfD * 2.1f));
+            // Four tiered grandstands encircling the pitch
+            KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yawRad, new Vector3(0f, 6.5f, +halfD - 4f), new Vector3(halfW * 1.85f, 13f, 9f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yawRad, new Vector3(0f, 6.5f, -halfD + 4f), new Vector3(halfW * 1.85f, 13f, 9f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm,  o, yawRad, new Vector3(-halfW + 4f, 5.5f, 0f), new Vector3(9f, 11f, halfD * 1.7f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm,  o, yawRad, new Vector3(+halfW - 4f, 5.5f, 0f), new Vector3(9f, 11f, halfD * 1.7f));
+            // Cantilevered Main VIP Roof Canopy (iconic white arch roof!)
+            KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, yawRad, new Vector3(0f, 14.2f, +halfD - 6f), new Vector3(halfW * 1.55f, 1.4f, 13f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.canopyAccent, o, yawRad, new Vector3(0f, 15.1f, +halfD - 6f), new Vector3(halfW * 1.50f, 0.5f, 12.2f));
+            // 4 Towering Stadium Floodlight Masts with Glowing Lamps!
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 mast = new Vector3(sx * (halfW - 2f), 0.5f, sz * (halfD - 2f));
+                    KenyaArchitectureMeshBuilder.AddCylinder(arch.steelPole, o, yawRad, mast, 0.55f, 36f, 6, true);
+                    KenyaArchitectureMeshBuilder.AddBox(arch.glassGlow, o, yawRad, mast + new Vector3(0f, 35.5f, 0f), new Vector3(5.2f, 2.8f, 1.4f));
+                }
+            }
+
+            // Lush emerald football pitch right inside the stadium bowl!
+            var pitch = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pitch.name = title + "_Pitch";
+            pitch.transform.SetParent(parent, false);
+            pitch.transform.position = o + Vector3.up * 0.62f;
+            pitch.transform.rotation = Quaternion.Euler(0f, yawRad * Mathf.Rad2Deg, 0f);
+            pitch.transform.localScale = new Vector3(halfW * 1.35f, 0.12f, halfD * 1.25f);
+            Object.DestroyImmediate(pitch.GetComponent<Collider>());
+            pitch.GetComponent<Renderer>().sharedMaterial = bank?.matRoundaboutGrass ?? fallback;
+
+            CreateLandmarkSign(parent, title, o + new Vector3(0f, 17.5f, 0f), Quaternion.Euler(0f, yawRad * Mathf.Rad2Deg + 180f, 0f), 8.2f);
+        }
+
+        // =====================================================================
         // 5 CONNECTED SECTORS DISTRICT ARCHITECTURE GENERATORS
         // =====================================================================
         private static int PopulateSector1CbdAndUpperHill(
@@ -327,37 +448,38 @@ namespace KenyaStreetSim.NairobiHub
             int count = 0;
             float yaw = Mathf.Atan2(NairobiHubLayoutData.DirNW.x, NairobiHubLayoutData.DirNW.y);
 
-            // A) Dense CBD High-Rise Corporate & Commercial Grid (NE of Uhuru Hwy: u in [-340..+360], v in [+48..+445])
-            for (float u = -330f; u <= 350f; u += 46f)
+            // A) GTA-DENSE Central CBD High-Rise Corporate & Commercial Grid (NE of Uhuru Hwy!)
+            //    Tighter 36 x 35 m urban block rhythm creates a true continuous downtown skyline canyon!
+            for (float u = -345f; u <= 365f; u += 36f)
             {
-                for (float v = 54f; v <= 445f; v += 44f)
+                for (float v = 46f; v <= 450f; v += 35f)
                 {
-                    Vector2 xz = NairobiHubLayoutData.FromBackboneUV(u + (float)(rng.NextDouble() - 0.5) * 8f, v + (float)(rng.NextDouble() - 0.5) * 6f);
-                    float w = 18f + (float)rng.NextDouble() * 11f;
-                    float d = 16f + (float)rng.NextDouble() * 9f;
-                    if (!ReserveLot(layout, placed, xz, w * 0.58f, d * 0.58f, yaw, 10.5f)) continue;
+                    Vector2 xz = NairobiHubLayoutData.FromBackboneUV(u + (float)(rng.NextDouble() - 0.5) * 5f, v + (float)(rng.NextDouble() - 0.5) * 4f);
+                    float w = 16f + (float)rng.NextDouble() * 11f;
+                    float d = 15f + (float)rng.NextDouble() * 9f;
+                    if (!ReserveLot(layout, placed, xz, w * 0.54f, d * 0.54f, yaw, 9.2f)) continue;
 
                     Vector3 origin = new Vector3(xz.x, layout.SampleTerrainHeight(xz.x, xz.y), xz.y);
                     if (v < 290f)
                     {
-                        // CBD Core Skyline (Moi Ave / Kenyatta Ave / Haile Selassie): 9–22 story corporate towers!
-                        int floors = 9 + rng.Next(14);
+                        // CBD Core Skyline (Moi Ave / Kenyatta Ave / Haile Selassie): 9–23 story corporate towers!
+                        int floors = 9 + rng.Next(15);
                         arch.AddNairobiCbdTower(origin, yaw, w, d, floors, rng.Next(5), rng);
                     }
                     else
                     {
-                        // River Road / Tom Mboya vibrant mixed-use 4–7 story Kenyan shopfront arcades!
-                        int floors = 4 + rng.Next(4);
+                        // River Road / Tom Mboya vibrant mixed-use 5–8 story Kenyan shopfront arcades!
+                        int floors = 5 + rng.Next(4);
                         arch.AddKenyanCommercialMixedUse(origin, yaw, w, d, floors, rng);
                     }
                     count++;
                 }
             }
 
-            // B) Upper Hill Financial Plateau (SW of Uhuru Park: u in [-340..+240], v in [-440..-275])
-            for (float u = -330f; u <= 230f; u += 58f)
+            // B) Upper Hill Financial Plateau (SW of Uhuru Park: tighter 46 x 45 m financial towers!)
+            for (float u = -345f; u <= 255f; u += 46f)
             {
-                for (float v = -435f; v <= -275f; v += 56f)
+                for (float v = -445f; v <= -265f; v += 45f)
                 {
                     Vector2 xz = NairobiHubLayoutData.FromBackboneUV(u, v);
                     float w = 20f + (float)rng.NextDouble() * 10f;
@@ -527,6 +649,118 @@ namespace KenyaStreetSim.NairobiHub
                     count++;
                 }
             }
+            return count;
+        }
+
+        /// <summary>
+        /// Completes the full 360-degree Nairobi Metropolis by filling all 4 remaining estate wedges:
+        /// 1) East Wedge: Eastleigh 1st Ave Commercial Malls, Buruburu & Umoja Courts, Embakasi/Pipeline Towers
+        /// 2) West Wedge: Kilimani & Kileleshwa High-Rise Apartments + Lavington Estates
+        /// 3) North Wedge: Parklands, Gigiri (UN Diplomatic Zone), Muthaiga & Runda Villas
+        /// 4) South-Central Wedge: South B, South C & Lang'ata Residential Courts around Nyayo & Wilson Airport!
+        /// </summary>
+        private static int PopulateCompleteNairobiEstates(
+            NairobiHubLayoutData layout, KenyaArchitectureMeshBuilder arch, List<PlacedLot> placed, System.Random rng)
+        {
+            int count = 0;
+
+            // 1) EAST WEDGE: Eastleigh 1st Ave Commercial District, Buruburu, Umoja & Pipeline/Embakasi!
+            for (float x = 440f; x <= 1620f; x += 82f)
+            {
+                for (float z = -80f; z <= 560f; z += 78f)
+                {
+                    Vector2 xz = new Vector2(x + (float)(rng.NextDouble() - 0.5) * 14f, z + (float)(rng.NextDouble() - 0.5) * 14f);
+                    float yaw = 0.15f;
+                    if (!ReserveLot(layout, placed, xz, 16f, 14f, yaw, 11.0f)) continue;
+                    Vector3 o = new Vector3(xz.x, layout.SampleTerrainHeight(xz.x, xz.y), xz.y);
+
+                    if (x < 1050f && z > 180f)
+                    {
+                        // Eastleigh 1st Ave: bustling 6-9 story shopping malls & colorful commercial arcades!
+                        if (rng.Next(2) == 0) arch.AddKenyanCommercialMixedUse(o, yaw, 20f, 15f, 6 + rng.Next(4), rng);
+                        else arch.AddNairobiCbdTower(o, yaw, 19f, 16f, 7 + rng.Next(4), 1, rng);
+                    }
+                    else if (x >= 1050f && z > 80f)
+                    {
+                        // Buruburu & Umoja iconic red-roof Kenyan court maisonettes & neighborhood apartments!
+                        if (rng.Next(3) == 0) arch.AddNairobiSuburbanMaisonette(o, yaw, 15f, 12f, rng);
+                        else arch.AddNairobiApartmentBlock(o, yaw, 18f, 14f, 4 + rng.Next(4), rng);
+                    }
+                    else
+                    {
+                        // Embakasi / Pipeline dense high-rise Nairobi residential estates!
+                        arch.AddNairobiApartmentBlock(o, yaw, 20f, 15f, 6 + rng.Next(5), rng);
+                    }
+                    count++;
+                }
+            }
+
+            // 2) WEST WEDGE: Kilimani, Kileleshwa & Lavington Residential Skyline!
+            for (float x = -1560f; x <= -380f; x += 86f)
+            {
+                for (float z = -420f; z <= 420f; z += 84f)
+                {
+                    Vector2 xz = new Vector2(x + (float)(rng.NextDouble() - 0.5) * 16f, z + (float)(rng.NextDouble() - 0.5) * 16f);
+                    float yaw = 0.08f;
+                    if (!ReserveLot(layout, placed, xz, 16f, 15f, yaw, 11.0f)) continue;
+                    Vector3 o = new Vector3(xz.x, layout.SampleTerrainHeight(xz.x, xz.y), xz.y);
+
+                    if (x > -1060f)
+                    {
+                        // Kilimani & Kileleshwa: modern 8-14 story glass-balcony residential towers!
+                        if (rng.Next(3) == 0) arch.AddNairobiCbdTower(o, yaw, 19f, 16f, 9 + rng.Next(6), 2, rng);
+                        else arch.AddNairobiApartmentBlock(o, yaw, 19f, 15f, 6 + rng.Next(5), rng);
+                    }
+                    else
+                    {
+                        // Leafy Lavington & James Gichuru clay-tile villas & townhouse courts!
+                        if (rng.Next(2) == 0) arch.AddNairobiSuburbanMaisonette(o, yaw, 16f, 13f, rng);
+                        else arch.AddNairobiApartmentBlock(o, yaw, 17f, 14f, 4 + rng.Next(3), rng);
+                    }
+                    count++;
+                }
+            }
+
+            // 3) NORTH WEDGE: Parklands, Gigiri Diplomatic Zone (UN), Muthaiga & Runda!
+            for (float x = -460f; x <= 420f; x += 92f)
+            {
+                for (float z = 620f; z <= 1560f; z += 92f)
+                {
+                    Vector2 xz = new Vector2(x + (float)(rng.NextDouble() - 0.5) * 18f, z + (float)(rng.NextDouble() - 0.5) * 18f);
+                    float yaw = (float)(rng.NextDouble() * Mathf.PI * 0.5);
+                    if (!ReserveLot(layout, placed, xz, 16f, 15f, yaw, 11.5f)) continue;
+                    Vector3 o = new Vector3(xz.x, layout.SampleTerrainHeight(xz.x, xz.y), xz.y);
+
+                    if (z < 1020f)
+                    {
+                        // Parklands modern high-rise apartment courts & medical plazas
+                        arch.AddNairobiApartmentBlock(o, yaw, 19f, 15f, 6 + rng.Next(4), rng);
+                    }
+                    else
+                    {
+                        // Gigiri, Runda & Muthaiga upscale red-tile diplomatic residences!
+                        arch.AddNairobiSuburbanMaisonette(o, yaw, 16f, 14f, rng);
+                    }
+                    count++;
+                }
+            }
+
+            // 4) SOUTH-CENTRAL WEDGE: South B, South C & Lang'ata Estates around Nyayo & Wilson!
+            for (float x = -340f; x <= 560f; x += 92f)
+            {
+                for (float z = -1460f; z <= -520f; z += 92f)
+                {
+                    Vector2 xz = new Vector2(x + (float)(rng.NextDouble() - 0.5) * 18f, z + (float)(rng.NextDouble() - 0.5) * 18f);
+                    float yaw = 0f;
+                    if (!ReserveLot(layout, placed, xz, 16f, 14f, yaw, 11.5f)) continue;
+                    Vector3 o = new Vector3(xz.x, layout.SampleTerrainHeight(xz.x, xz.y), xz.y);
+
+                    if (rng.Next(3) == 0) arch.AddKenyanRoadsideDukaRow(o, yaw, 16f, 9f, rng);
+                    else arch.AddNairobiApartmentBlock(o, yaw, 18f, 14f, 4 + rng.Next(4), rng);
+                    count++;
+                }
+            }
+
             return count;
         }
 

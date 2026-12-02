@@ -121,8 +121,8 @@ namespace KenyaStreetSim.NairobiHub
                 }
             }
 
-            // 2) 24 Living Kenyan Highway & Arterial Vehicles across Lower Backbone, Thika Rd, Ngong 2026 Flyover, Bypass & Outering!
-            for (int i = 0; i < 24 && highwaySplines.Count > 0; i++)
+            // 2) 38 Living Kenyan Highway & Estate Boulevard Vehicles across Lower Backbone, Thika Rd, Ngong, Eastleigh, Kilimani, Gigiri & South C!
+            for (int i = 0; i < 38 && highwaySplines.Count > 0; i++)
             {
                 var sp = highwaySplines[i % highwaySplines.Count];
                 bool fwd = sp.isDualCarriagewayHalf ? (sp.carriagewaySide > 0) : (i % 2 == 0);

@@ -267,6 +267,9 @@ namespace KenyaStreetSim.NairobiHub
             // 8. OUTER METRO RING LOOP (Southern Bypass, Northern Limuru/Karura Ring, Outering Rd + Donholm Flyover)
             BuildOuterMetroRingAndEastlands();
 
+            // 8A. COMPLETE NAIROBI ESTATE ARTERIALS (Eastleigh/Buruburu, Kilimani/Lavington, Gigiri UN/Runda, South C/Wilson!)
+            BuildCompleteNairobiEstateCorridors();
+
             // 8B. KARURA FOREST RESERVE TIGHT CANOPY OFF-ROAD MURRAM TRAILS (NORTH NATURAL BORDER!)
             BuildKaruraOffRoadTrails();
 
@@ -874,6 +877,63 @@ namespace KenyaStreetSim.NairobiHub
                 }, halfW: 8.2f, median: true);
         }
 
+        private void BuildCompleteNairobiEstateCorridors()
+        {
+            // 1) EAST WEDGE: Juja Road – Eastleigh 1st Ave – Buruburu – Outering Boulevard!
+            AddSmoothGroundRoad("Juja Rd – Eastleigh 1st Ave – Buruburu", NairobiRoadKind.CityBoulevard, NairobiSectorId.NortheastThika,
+                new List<Vector2>
+                {
+                    new Vector2(315f, 525f),   // Pangani / Globe exit off Thika Superhighway
+                    new Vector2(620f, 445f),   // Eastleigh 1st Ave / BBS Mall
+                    new Vector2(960f, 355f),   // Eastleigh / Airbase
+                    new Vector2(1320f, 285f),  // Buruburu / Umoja
+                    new Vector2(1690f, 220f)   // Joins Outering Rd cleanly!
+                }, halfW: 8.2f, median: true);
+
+            // 2) WEST WEDGE: Argwings Kodhek – Kilimani Yaya – Lavington – James Gichuru Boulevard!
+            AddSmoothGroundRoad("Argwings Kodhek – Kilimani – Lavington", NairobiRoadKind.CityBoulevard, NairobiSectorId.SouthwestKaren,
+                new List<Vector2>
+                {
+                    FromBackboneUV(-150f, -240f), // Upper Hill / Valley Rd link
+                    new Vector2(-460f, -210f),    // Hurlingham
+                    new Vector2(-820f, -175f),    // Kilimani / Yaya Centre
+                    new Vector2(-1240f, -45f),    // Lavington Mall
+                    new Vector2(-1475f, 340f),    // James Gichuru / Muthangari
+                    new Vector2(-1480f, 760f)     // Joins Westlands / Waiyaki Way!
+                }, halfW: 8.2f, median: true);
+
+            // 3) WEST CROSS-LINK: Ring Road Kilimani – Kileleshwa – Westlands!
+            AddSmoothGroundRoad("Ring Road Kilimani – Kileleshwa", NairobiRoadKind.CityBoulevard, NairobiSectorId.NorthwestWestlands,
+                new List<Vector2>
+                {
+                    FromBackboneUV(+1180f, -40f), // Westlands Ring Rd
+                    new Vector2(-855f, 420f),     // Kileleshwa Riverside
+                    new Vector2(-820f, -175f),    // Kilimani Yaya intersection
+                    new Vector2(-780f, -760f)     // Joins Ngong Rd cleanly!
+                }, halfW: 7.4f, median: false);
+
+            // 4) NORTH WEDGE: Limuru Road – Gigiri UN Ave – Village Market – Runda Boulevard!
+            AddSmoothGroundRoad("Limuru Rd – Gigiri UN Ave – Runda", NairobiRoadKind.CityBoulevard, NairobiSectorId.NorthwestWestlands,
+                new List<Vector2>
+                {
+                    new Vector2(-315f, 595f),  // Museum Hill / Parklands
+                    new Vector2(-180f, 920f),  // Parklands / City Park
+                    new Vector2(-85f,  1220f), // UN Headquarters Gigiri & Village Market
+                    new Vector2(140f,  1500f), // Runda Estate
+                    new Vector2(315f,  1685f)  // Joins Northern Bypass / Karura Forest!
+                }, halfW: 8.0f, median: true);
+
+            // 5) SOUTH-CENTRAL WEDGE: South C – Nyayo Stadium – Wilson Airport Link!
+            AddSmoothGroundRoad("South C – Wilson Airport – Nyayo Blvd", NairobiRoadKind.CityBoulevard, NairobiSectorId.SoutheastJkia,
+                new List<Vector2>
+                {
+                    FromBackboneUV(-640f, -24f), // Mombasa Rd / Capital Centre
+                    new Vector2(290f, -760f),    // South B / South C Mugoya
+                    new Vector2(40f,  -1040f),   // South C / Lang'ata approach
+                    new Vector2(-150f, -1120f)   // Joins Lang'ata Rd right beside Wilson Airport!
+                }, halfW: 7.4f, median: false);
+        }
+
         private void BuildKaruraOffRoadTrails()
         {
             // Authentic tight-canopy Kenyan red-murram off-road tracks looping deep into Karura Forest Reserve (North Z > 1700)!
@@ -1057,6 +1117,38 @@ namespace KenyaStreetSim.NairobiHub
                 roadConnectXZ = karRoad,
                 sector = NairobiSectorId.SouthwestKaren,
                 baseFareKsh = 1850,
+                isCbdHub = false
+            });
+
+            // 7) Eastleigh 1st Ave / Buruburu Commercial Hub (East Wedge!)
+            Vector2 eastPos = new Vector2(920f, 425f);
+            Vector2 eastRoad = new Vector2(920f, 365f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "eastleigh_hub",
+                displayName = "EASTLEIGH 1ST AVE / BURUBURU HUB",
+                shortLabel = "EASTLEIGH HUB",
+                position = new Vector3(eastPos.x, GroundRoadY, eastPos.y),
+                yawDeg = 180f,
+                roadConnectXZ = eastRoad,
+                sector = NairobiSectorId.NortheastThika,
+                baseFareKsh = 1700,
+                isCbdHub = false
+            });
+
+            // 8) Kilimani / Yaya Centre Westside Hub (West Wedge!)
+            Vector2 kiliPos = new Vector2(-875f, -245f);
+            Vector2 kiliRoad = new Vector2(-875f, -172f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "kilimani_hub",
+                displayName = "KILIMANI / YAYA CENTRE HUB",
+                shortLabel = "KILIMANI HUB",
+                position = new Vector3(kiliPos.x, GroundRoadY, kiliPos.y),
+                yawDeg = 0f,
+                roadConnectXZ = kiliRoad,
+                sector = NairobiSectorId.SouthwestKaren,
+                baseFareKsh = 1650,
                 isCbdHub = false
             });
         }
