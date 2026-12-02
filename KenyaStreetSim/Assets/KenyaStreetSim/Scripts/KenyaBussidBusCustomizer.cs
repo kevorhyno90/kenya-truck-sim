@@ -48,12 +48,32 @@ namespace KenyaStreetSim
             ("ULTRA VIOLET",    new Color(0.72f, 0.24f, 1.00f))
         };
 
+        public static readonly (string name, Color tint, float metallic, float smooth)[] WheelFinishes =
+        {
+            ("FACTORY ALLOY",    Color.white,                     0.70f, 0.72f),
+            ("CHROME VIP RIM",   new Color(0.95f, 0.97f, 1.00f),  0.96f, 0.94f),
+            ("NGANYA GOLD RIM",  new Color(0.98f, 0.78f, 0.22f),  0.92f, 0.88f),
+            ("STEALTH MIDNIGHT", new Color(0.16f, 0.18f, 0.22f),  0.65f, 0.78f)
+        };
+
+        public static readonly string[] LedRoutePresets =
+        {
+            "AUTO GPS ROUTE",
+            "NAIROBI EXPRESSWAY VIP",
+            "SUPER METRO EXPRESS",
+            "NGANYA 254 RONGA",
+            "JKIA AIRPORT SHUTTLE",
+            "KENYA COASTLINE VIP"
+        };
+
         public int LiveryIndex { get; private set; }
         public bool HasStrobeBar { get; private set; } = true;
         public bool StrobeActive { get; private set; }
         public bool HasBullbar { get; private set; }
         public bool HasUnderbodyNeon { get; private set; }
         public int NeonColorIndex { get; private set; }
+        public int WheelFinishIndex { get; private set; }
+        public int LedPresetIndex { get; private set; }
 
         private KenyaStreetVehicle vehicle;
         private Transform modRoot;
@@ -236,7 +256,9 @@ namespace KenyaStreetSim
                     string shortStop = nextStop != null && nextStop.Length > 14 ? nextStop.Split(',')[0].Trim() : (nextStop ?? "NAIROBI");
                     string shortDest = dest != null && dest.Length > 14 ? dest.Split(',')[0].Trim() : (dest ?? "MOMBASA");
                     string shortSacco = sacco != null && sacco.Length > 14 ? sacco.Substring(0, 14).Trim() : (sacco ?? "ENA EXPRESS");
-                    dynamicLedText.text = $"{shortSacco} • {shortStop} → {shortDest}";
+                    dynamicLedText.text = LedPresetIndex > 0 && LedPresetIndex < LedRoutePresets.Length
+                        ? $"{LedRoutePresets[LedPresetIndex]}  •  {shortDest}"
+                        : $"{shortSacco} • {shortStop} -> {shortDest}";
                     dynamicLedText.enableAutoSizing = true;
                     dynamicLedText.fontSizeMin = 0.55f;
                     dynamicLedText.fontSizeMax = 1.15f;
@@ -279,9 +301,11 @@ namespace KenyaStreetSim
             }
             StrobeActive = !StrobeActive;
             KenyaStreetAudio.Instance?.PlayUiClick();
-            if (showToast && StreetGameLoop.Instance?.hud != null)
+            if (showToast)
             {
-                StreetGameLoop.Instance.hud.ShowToast(StrobeActive ? "BUSSID ROOF STROBES [F6]: ON" : "BUSSID ROOF STROBES [F6]: OFF");
+                string msg = StrobeActive ? "BUSSID ROOF STROBES [F9]: ON" : "BUSSID ROOF STROBES [F9]: OFF";
+                if (StreetGameLoop.Instance?.hud != null) StreetGameLoop.Instance.hud.ShowToast(msg);
+                else RealWorld.KenyaRealWorldDriveController.ShowGlobalToast(msg);
             }
             SaveMods();
         }
@@ -321,6 +345,47 @@ namespace KenyaStreetSim
             SetUnderbodyNeon(true, NeonColorIndex, save: true);
         }
 
+        public void SetWheelFinish(int index, bool save = true)
+        {
+            WheelFinishIndex = ((index % WheelFinishes.Length) + WheelFinishes.Length) % WheelFinishes.Length;
+            if (vehicle != null && vehicle.wheels != null)
+            {
+                var wf = WheelFinishes[WheelFinishIndex];
+                var wMpb = new MaterialPropertyBlock();
+                for (int i = 0; i < vehicle.wheels.Length; i++)
+                {
+                    var wm = vehicle.wheels[i]?.visualMesh;
+                    if (wm == null) continue;
+                    foreach (var r in wm.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (r == null) continue;
+                        string mn = r.sharedMaterial != null ? r.sharedMaterial.name.ToLowerInvariant() : "";
+                        // Apply finish cleanly to rim/hub/alloy materials while keeping rubber tires dark!
+                        bool isTire = mn.Contains("tire") || mn.Contains("tyre") || mn.Contains("rubber");
+                        if (isTire) continue;
+                        if (WheelFinishIndex == 0)
+                        {
+                            r.SetPropertyBlock(new MaterialPropertyBlock());
+                        }
+                        else
+                        {
+                            r.GetPropertyBlock(wMpb);
+                            wMpb.SetColor(BaseColorId, wf.tint);
+                            r.SetPropertyBlock(wMpb);
+                        }
+                    }
+                }
+            }
+            if (save) SaveMods();
+        }
+
+        public void SetLedPreset(int index, bool save = true)
+        {
+            LedPresetIndex = ((index % LedRoutePresets.Length) + LedRoutePresets.Length) % LedRoutePresets.Length;
+            ledUpdateTimer = 0f; // Force immediate LED sign refresh!
+            if (save) SaveMods();
+        }
+
         private void ClearCustomPaintPropertyBlocks()
         {
             var empty = new MaterialPropertyBlock();
@@ -339,12 +404,16 @@ namespace KenyaStreetSim
             bool savedBull = PlayerPrefs.GetInt(PrefPrefix + "Bullbar", 0) == 1;
             bool savedNeon = PlayerPrefs.GetInt(PrefPrefix + "Neon", 0) == 1;
             int savedNeonCol = PlayerPrefs.GetInt(PrefPrefix + "NeonCol", 0);
+            int savedWheel = PlayerPrefs.GetInt(PrefPrefix + "WheelFinish", 0);
+            int savedLed = PlayerPrefs.GetInt(PrefPrefix + "LedPreset", 0);
 
             SetLivery(savedLiv, save: false);
             SetStrobeInstalled(savedStrobe, save: false);
             StrobeActive = savedStrobe && savedStrobeOn;
             SetBullbar(savedBull, save: false);
             SetUnderbodyNeon(savedNeon, savedNeonCol, save: false);
+            SetWheelFinish(savedWheel, save: false);
+            SetLedPreset(savedLed, save: false);
         }
 
         private void SaveMods()
@@ -355,6 +424,9 @@ namespace KenyaStreetSim
             PlayerPrefs.SetInt(PrefPrefix + "Bullbar", HasBullbar ? 1 : 0);
             PlayerPrefs.SetInt(PrefPrefix + "Neon", HasUnderbodyNeon ? 1 : 0);
             PlayerPrefs.SetInt(PrefPrefix + "NeonCol", NeonColorIndex);
+            PlayerPrefs.SetInt(PrefPrefix + "WheelFinish", WheelFinishIndex);
+            PlayerPrefs.SetInt(PrefPrefix + "LedPreset", LedPresetIndex);
+            PlayerPrefs.Save();
         }
 
         private static GameObject AddPart(string partName, Transform parent, Vector3 localPos, Vector3 scale, Material mat)

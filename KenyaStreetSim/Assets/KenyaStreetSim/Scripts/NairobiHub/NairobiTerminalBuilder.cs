@@ -162,6 +162,7 @@ namespace KenyaStreetSim.NairobiHub
                     var person = Object.Instantiate(prefab, ToWorld(lx, 0.44f, lz), Quaternion.Euler(0f, def.yawDeg + 180f + (float)(rng.NextDouble() - 0.5) * 35f, 0f), paxRoot);
                     foreach (var col in person.GetComponentsInChildren<Collider>(true))
                         Object.DestroyImmediate(col);
+                    person.AddComponent<NairobiCommuterIdle>();
                     spawnedPeople++;
                 }
             }

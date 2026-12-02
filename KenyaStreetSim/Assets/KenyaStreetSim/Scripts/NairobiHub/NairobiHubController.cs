@@ -90,6 +90,9 @@ namespace KenyaStreetSim.NairobiHub
             };
             KenyaRealWorldDriveController.ExternalIsOffRoadProvider = pos =>
                 Layout != null && !Layout.IsOnPavedRoad(pos);
+
+            KenyaBussidGarageUI.OnExternalGarageToggled = open => SetHudVisible(!open);
+            KenyaBussidGarageUI.OnExternalFleetCycle = delta => CycleFleetOffset(delta);
         }
 
         private void UnregisterGlobalHooks()
@@ -101,6 +104,21 @@ namespace KenyaStreetSim.NairobiHub
             KenyaRealWorldDriveController.ExternalGroundHeight = null;
             KenyaRealWorldDriveController.ExternalResetPoseProvider = null;
             KenyaRealWorldDriveController.ExternalIsOffRoadProvider = null;
+            KenyaBussidGarageUI.OnExternalGarageToggled = null;
+            KenyaBussidGarageUI.OnExternalFleetCycle = null;
+        }
+
+        public void SetHudVisible(bool visible)
+        {
+            if (hudCanvas != null) hudCanvas.enabled = visible;
+        }
+
+        public void CycleFleetOffset(int delta)
+        {
+            var cur = ActiveVehicle;
+            Vector3 pos = cur != null ? cur.transform.position + Vector3.up * 0.25f : new Vector3(0f, 0.55f, 0f);
+            float yaw = cur != null ? cur.transform.eulerAngles.y : 315f;
+            ActivateVehicle(ActiveVehicleIndex + delta, pos, yaw);
         }
 
         private void Start()
@@ -433,11 +451,16 @@ namespace KenyaStreetSim.NairobiHub
             coachInfoText = CreateText(speedCard.transform, "CoachInfo", "SCANIA MF 1200  •  FUEL 88%", 11.5f, FontStyles.Normal,
                 new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -48f), new Vector2(232f, 20f), TextAlignmentOptions.Center);
 
-            // Right-edge compact quick bus buttons
+            // Right-edge compact quick bus buttons (+ GARAGE [G] & TIME [F9]!)
             var sideCard = CreatePanel(canvasGo.transform, "BusControlsCard",
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 148f),
-                new Color(0.05f, 0.08f, 0.13f, 0.80f));
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 184f),
+                new Color(0.05f, 0.08f, 0.13f, 0.82f));
             sideCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
+
+            CreateCornerButton(sideCard.transform, "GARAGE [G]", new Vector2(8f, 146f), new Vector2(114f, 30f),
+                new Color(0.76f, 0.44f, 0.06f, 0.96f), () => KenyaBussidGarageUI.Instance?.OpenGarage(false));
+            CreateCornerButton(sideCard.transform, "TIME [T]", new Vector2(128f, 146f), new Vector2(114f, 30f),
+                new Color(0.18f, 0.28f, 0.46f, 0.96f), () => KenyaTimeOfDay.Instance?.CyclePreset());
 
             (btnLightsImg, btnLightsTxt) = CreateToggleBtn(sideCard.transform, "LIGHTS [L]", new Vector2(8f, 110f), () => ActiveVehicle?.CycleHeadlights());
             (btnWiperImg, btnWiperTxt)   = CreateToggleBtn(sideCard.transform, "WIPER [K]", new Vector2(128f, 110f), () =>

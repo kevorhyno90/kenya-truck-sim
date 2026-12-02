@@ -690,9 +690,9 @@ namespace KenyaStreetSim.NairobiHub
             AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(-1400f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
                 "NAIROBI EXPRESSWAY  ▲  CBD • HAILE SELASSIE • WESTLANDS", bank, fallback);
             AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(-520f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
-                "EXIT RIGHT ➔ HAILE SELASSIE CBD  |  STRAIGHT ▲ MUSEUM HILL • WESTLANDS", bank, fallback);
+                "EXIT RIGHT >> HAILE SELASSIE CBD  |  STRAIGHT ^ MUSEUM HILL • WESTLANDS", bank, fallback);
             AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(+320f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
-                "MUSEUM HILL • THIKA RD ➔  |  STRAIGHT ▲ WESTLANDS • JAMES GICHURU", bank, fallback);
+                "MUSEUM HILL • THIKA RD >>  |  STRAIGHT ^ WESTLANDS • JAMES GICHURU", bank, fallback);
             AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(+1320f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 135f, 22.8f,
                 "NAIROBI EXPRESSWAY  ▲  CBD • NYAYO • JKIA AIRPORT", bank, fallback);
 

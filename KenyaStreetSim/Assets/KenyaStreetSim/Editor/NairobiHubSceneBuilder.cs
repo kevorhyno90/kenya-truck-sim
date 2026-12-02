@@ -61,7 +61,11 @@ namespace KenyaStreetSim.Editor
             var wildlifeMgr = sysRoot.AddComponent<NairobiWildlifeHazardManager>();
             wildlifeMgr.assetBank = assetBank;
 
+            var trafficMgr = sysRoot.AddComponent<NairobiHubTrafficManager>();
+            trafficMgr.assetBank = assetBank;
+
             sysRoot.AddComponent<NairobiHubEconomyManager>();
+            sysRoot.AddComponent<KenyaBussidGarageUI>();
 
             KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
             sysRoot.AddComponent<KenyaBusMusicPlayer>();

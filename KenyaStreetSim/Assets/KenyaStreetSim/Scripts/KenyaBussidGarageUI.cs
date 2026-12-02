@@ -34,7 +34,26 @@ namespace KenyaStreetSim
         private TextMeshProUGUI neonBtnLabel;
         private TextMeshProUGUI cabinBtnLabel;
         private TextMeshProUGUI tintBtnLabel;
+        private TextMeshProUGUI wheelBtnLabel;
+        private TextMeshProUGUI ledBtnLabel;
         private TextMeshProUGUI hornBtnLabel;
+
+        public static System.Action<bool> OnExternalGarageToggled;
+        public static System.Action<int> OnExternalFleetCycle;
+
+        private static KenyaStreetVehicle ResolveActiveVehicle()
+        {
+            if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveVehicle != null)
+                return StreetGameLoop.Instance.ActiveVehicle;
+            return RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
+        }
+
+        private static bool CanToggleGarageNow()
+        {
+            if (StreetGameLoop.Instance != null)
+                return StreetGameLoop.Instance.State == StreetGameLoop.RunState.Running;
+            return RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
+        }
 
         private float orbitYaw = 34f;
         private float orbitPitch = 10f;
@@ -71,8 +90,9 @@ namespace KenyaStreetSim
                 if (fromTitle) StreetGameLoop.Instance.hud.SetTitleOverlayVisible(false);
                 StreetGameLoop.Instance.hud.SetDrivingHudVisible(false);
             }
+            OnExternalGarageToggled?.Invoke(true);
 
-            // Frame the vehicle from the open 6-lane boulevard side (front-right 3/4 showcase, zero curb trees blocking!)
+            // Frame the vehicle cleanly at 3/4 showcase angle!
             orbitYaw = 148f;
             orbitPitch = 11f;
             orbitDist = 11.4f;
@@ -84,6 +104,8 @@ namespace KenyaStreetSim
         {
             if (garageRoot != null) garageRoot.SetActive(false);
             KenyaStreetAudio.Instance?.PlayUiClick();
+
+            OnExternalGarageToggled?.Invoke(false);
 
             var loop = StreetGameLoop.Instance;
             if (startDriving && loop != null)
@@ -110,14 +132,15 @@ namespace KenyaStreetSim
                 }
                 loop.streetCamera?.SnapToTarget();
             }
+            else
+            {
+                RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic?.SnapToTarget();
+            }
         }
 
         private void Update()
         {
-            var loop = StreetGameLoop.Instance;
-            if (loop == null) return;
-
-            if (WasGarageHotkeyPressed() && (loop.State == StreetGameLoop.RunState.Running || IsGarageOpen))
+            if (WasGarageHotkeyPressed() && (CanToggleGarageNow() || IsGarageOpen))
             {
                 if (IsGarageOpen) CloseGarage(startDriving: false);
                 else OpenGarage(fromTitle: false);
@@ -176,8 +199,7 @@ namespace KenyaStreetSim
         private void LateUpdate()
         {
             if (!IsGarageOpen) return;
-            var loop = StreetGameLoop.Instance;
-            var veh = loop != null ? loop.ActiveVehicle : null;
+            var veh = ResolveActiveVehicle();
             var cam = Camera.main;
             if (veh == null || cam == null) return;
 
@@ -188,7 +210,9 @@ namespace KenyaStreetSim
             // Shift framing slightly left so the bus sits proudly beside the right-side Garage Panel!
             Vector3 camRight = rot * Vector3.right;
             Vector3 targetPos = pivot - (rot * Vector3.forward) * baseDist + camRight * (veh.isCoach ? 1.8f : 1.2f);
-            float groundH = KenyaNetworkData.GetElevationAt(targetPos.x, targetPos.z);
+            float groundH = RealWorld.KenyaRealWorldDriveController.ExternalGroundHeight != null
+                ? Mathf.Max(RealWorld.KenyaRealWorldDriveController.ExternalGroundHeight(targetPos), veh.transform.position.y - 0.5f)
+                : KenyaNetworkData.GetElevationAt(targetPos.x, targetPos.z);
             targetPos.y = Mathf.Max(groundH + 1.0f, targetPos.y);
 
             cam.transform.position = Vector3.Lerp(cam.transform.position, targetPos, Time.unscaledDeltaTime * 10f);
@@ -206,8 +230,7 @@ namespace KenyaStreetSim
 
         private void RefreshGarageUI()
         {
-            var loop = StreetGameLoop.Instance;
-            var veh = loop != null ? loop.ActiveVehicle : null;
+            var veh = ResolveActiveVehicle();
             if (veh == null) return;
 
             var cust = GetOrAddCustomizer(veh);
@@ -226,12 +249,22 @@ namespace KenyaStreetSim
             {
                 var liv = KenyaBussidBusCustomizer.Liveries[Mathf.Clamp(cust.LiveryIndex, 0, KenyaBussidBusCustomizer.Liveries.Length - 1)];
                 if (liveryLabel != null) liveryLabel.text = $"LIVERY ({cust.LiveryIndex + 1}/{KenyaBussidBusCustomizer.Liveries.Length}): {liv.name}";
-                if (strobeBtnLabel != null) strobeBtnLabel.text = cust.StrobeActive ? "ROOF STROBE BAR [U]: ON (FLASHING)" : (cust.HasStrobeBar ? "ROOF STROBE BAR [U]: INSTALLED (OFF)" : "ROOF STROBE BAR [U]: NONE");
-                if (bullbarBtnLabel != null) bullbarBtnLabel.text = cust.HasBullbar ? "FRONT CHROME BULLBAR + FOGS: INSTALLED" : "FRONT CHROME BULLBAR + FOGS: OFF";
+                if (strobeBtnLabel != null) strobeBtnLabel.text = cust.StrobeActive ? "ROOF STROBE BAR: ON (FLASHING)" : (cust.HasStrobeBar ? "ROOF STROBE BAR: INSTALLED (OFF)" : "ROOF STROBE BAR: NONE");
+                if (bullbarBtnLabel != null) bullbarBtnLabel.text = cust.HasBullbar ? "CHROME BULLBAR + RALLY FOGS: ON" : "CHROME BULLBAR + RALLY FOGS: OFF";
                 if (neonBtnLabel != null)
                 {
                     string ncol = KenyaBussidBusCustomizer.NeonColors[Mathf.Clamp(cust.NeonColorIndex, 0, KenyaBussidBusCustomizer.NeonColors.Length - 1)].name;
-                    neonBtnLabel.text = cust.HasUnderbodyNeon ? $"NGANYA UNDERBODY NEON: ON ({ncol})" : "NGANYA UNDERBODY NEON: OFF";
+                    neonBtnLabel.text = cust.HasUnderbodyNeon ? $"NGANYA NEON: ON ({ncol})" : "NGANYA UNDERBODY NEON: OFF";
+                }
+                if (wheelBtnLabel != null)
+                {
+                    string wf = KenyaBussidBusCustomizer.WheelFinishes[Mathf.Clamp(cust.WheelFinishIndex, 0, KenyaBussidBusCustomizer.WheelFinishes.Length - 1)].name;
+                    wheelBtnLabel.text = $"WHEEL RIM FINISH: {wf}";
+                }
+                if (ledBtnLabel != null)
+                {
+                    string lp = KenyaBussidBusCustomizer.LedRoutePresets[Mathf.Clamp(cust.LedPresetIndex, 0, KenyaBussidBusCustomizer.LedRoutePresets.Length - 1)];
+                    ledBtnLabel.text = $"FRONT LED SIGN: {lp}";
                 }
             }
 
@@ -286,141 +319,163 @@ namespace KenyaStreetSim
             var bHint = MakeTmp(topBadge, "Hint", "DRAG MOUSE TO SPIN 360°  •  SCROLL TO ZOOM  •  CUSTOMIZE YOUR FLEET", 14f, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.Left);
             SetAnchored(bHint.rectTransform, 18f, -52f, 574f, 24f, new Vector2(0f, 1f));
 
-            // Right-Side Sleek BUSSID Customizer Panel (width 540px)
-            var panel = MakePanel("GaragePanel", rootRt, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-28f, 0f), new Vector2(540f, 950f), Palette.Hex("#121924"), Palette.Hex("#14E8FF"), 2.5f);
+            // Right-Side Sleek BUSSID Customizer Panel (width 540px, tall clean 1010px)
+            var panel = MakePanel("GaragePanel", rootRt, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-28f, 0f), new Vector2(540f, 1020f), Palette.Hex("#121924"), Palette.Hex("#14E8FF"), 2.5f);
 
-            float y = -18f;
-            var sec1 = MakeTmp(panel, "SecFleet", "1. SELECT FLEET VEHICLE", 15f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
-            SetAnchored(sec1.rectTransform, 22f, y, 496f, 24f, new Vector2(0f, 1f));
+            float y = -14f;
+            var sec1 = MakeTmp(panel, "SecFleet", "1. SELECT FLEET VEHICLE", 14.5f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
+            SetAnchored(sec1.rectTransform, 22f, y, 496f, 22f, new Vector2(0f, 1f));
+            y -= 24f;
+
+            vehNameText = MakeTmp(panel, "VehName", "SAVANNA EXPRESS COACH", 21f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
+            SetAnchored(vehNameText.rectTransform, 22f, y, 496f, 28f, new Vector2(0f, 1f));
             y -= 28f;
 
-            vehNameText = MakeTmp(panel, "VehName", "SAVANNA EXPRESS COACH", 23f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
-            SetAnchored(vehNameText.rectTransform, 22f, y, 496f, 32f, new Vector2(0f, 1f));
-            y -= 32f;
+            vehSpecText = MakeTmp(panel, "VehSpec", "44-SEAT INTER-CITY COACH • 112 KM/H", 13f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Center);
+            SetAnchored(vehSpecText.rectTransform, 22f, y, 496f, 20f, new Vector2(0f, 1f));
+            y -= 24f;
 
-            vehSpecText = MakeTmp(panel, "VehSpec", "44-SEAT INTER-CITY COACH • 112 KM/H", 13.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Center);
-            SetAnchored(vehSpecText.rectTransform, 22f, y, 496f, 22f, new Vector2(0f, 1f));
-            y -= 30f;
-
-            MakeBtn(panel, "PrevBus", "◄ PREV BUS", 22f, y, 240f, 44f, Palette.UiButtonNormal, () =>
+            MakeBtn(panel, "PrevBus", "◄ PREV BUS", 22f, y, 240f, 38f, Palette.UiButtonNormal, () =>
             {
                 var lp = StreetGameLoop.Instance;
                 if (lp != null && lp.fleet != null && lp.fleet.Length > 0)
                 {
                     int next = (lp.ActiveVehicleIndex - 1 + lp.fleet.Length) % lp.fleet.Length;
                     lp.SelectVehicleIndex(next);
-                    RefreshGarageUI();
                 }
+                else
+                {
+                    OnExternalFleetCycle?.Invoke(-1);
+                }
+                RefreshGarageUI();
             });
-            MakeBtn(panel, "NextBus", "NEXT BUS ►", 278f, y, 240f, 44f, Palette.UiButtonNormal, () =>
+            MakeBtn(panel, "NextBus", "NEXT BUS ►", 278f, y, 240f, 38f, Palette.UiButtonNormal, () =>
             {
                 var lp = StreetGameLoop.Instance;
                 if (lp != null && lp.fleet != null && lp.fleet.Length > 0)
                 {
                     int next = (lp.ActiveVehicleIndex + 1) % lp.fleet.Length;
                     lp.SelectVehicleIndex(next);
-                    RefreshGarageUI();
                 }
+                else
+                {
+                    OnExternalFleetCycle?.Invoke(+1);
+                }
+                RefreshGarageUI();
             });
-            y -= 60f;
+            y -= 48f;
 
             // Section 2: BUSSID Livery Studio
-            var sec2 = MakeTmp(panel, "SecLivery", "2. BUSSID & KENYA SACCO LIVERY PAINT", 15f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
-            SetAnchored(sec2.rectTransform, 22f, y, 496f, 24f, new Vector2(0f, 1f));
-            y -= 28f;
+            var sec2 = MakeTmp(panel, "SecLivery", "2. BUSSID & KENYA SACCO LIVERY PAINT", 14.5f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
+            SetAnchored(sec2.rectTransform, 22f, y, 496f, 22f, new Vector2(0f, 1f));
+            y -= 24f;
 
-            liveryLabel = MakeTmp(panel, "LivLbl", "LIVERY (1/8): SAVANNA ROYAL BURGUNDY", 16f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
-            SetAnchored(liveryLabel.rectTransform, 22f, y, 496f, 26f, new Vector2(0f, 1f));
-            y -= 32f;
+            liveryLabel = MakeTmp(panel, "LivLbl", "LIVERY (1/8): SAVANNA ROYAL BURGUNDY", 15f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
+            SetAnchored(liveryLabel.rectTransform, 22f, y, 496f, 24f, new Vector2(0f, 1f));
+            y -= 26f;
 
-            MakeBtn(panel, "PrevLiv", "◄ PREV LIVERY", 22f, y, 240f, 42f, Palette.Hex("#203048"), () =>
+            MakeBtn(panel, "PrevLiv", "◄ PREV LIVERY", 22f, y, 240f, 38f, Palette.Hex("#203048"), () =>
             {
-                var c = GetOrAddCustomizer(StreetGameLoop.Instance?.ActiveVehicle);
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
                 if (c != null) { c.SetLivery(c.LiveryIndex - 1); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
             });
-            MakeBtn(panel, "NextLiv", "NEXT LIVERY ►", 278f, y, 240f, 42f, Palette.Hex("#203048"), () =>
+            MakeBtn(panel, "NextLiv", "NEXT LIVERY ►", 278f, y, 240f, 38f, Palette.Hex("#203048"), () =>
             {
-                var c = GetOrAddCustomizer(StreetGameLoop.Instance?.ActiveVehicle);
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
                 if (c != null) { c.SetLivery(c.LiveryIndex + 1); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
             });
-            y -= 58f;
+            y -= 48f;
 
-            // Section 3: Real 3D BUSSID Hardware Accessories & Lights
-            var sec3 = MakeTmp(panel, "SecMods", "3. 3D BUSSID ACCESSORIES & LIGHTING", 15f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
-            SetAnchored(sec3.rectTransform, 22f, y, 496f, 24f, new Vector2(0f, 1f));
-            y -= 30f;
+            // Section 3: Real 3D BUSSID Hardware Accessories, Wheels, LED Sign & Lights
+            var sec3 = MakeTmp(panel, "SecMods", "3. 3D ACCESSORIES, WHEELS, LED & LIGHTING", 14.5f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
+            SetAnchored(sec3.rectTransform, 22f, y, 496f, 22f, new Vector2(0f, 1f));
+            y -= 26f;
 
-            strobeBtnLabel = MakeBtn(panel, "StrobeBtn", "ROOF STROBE BAR [U]: ON", 22f, y, 496f, 46f, Palette.Hex("#23344A"), () =>
+            strobeBtnLabel = MakeBtn(panel, "StrobeBtn", "ROOF STROBE BAR: ON", 22f, y, 496f, 40f, Palette.Hex("#23344A"), () =>
             {
-                var c = GetOrAddCustomizer(StreetGameLoop.Instance?.ActiveVehicle);
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
                 if (c != null) { c.ToggleStrobeActive(showToast: false); RefreshGarageUI(); }
             });
-            y -= 56f;
+            y -= 46f;
 
-            bullbarBtnLabel = MakeBtn(panel, "BullbarBtn", "FRONT CHROME BULLBAR + FOGS: OFF", 22f, y, 496f, 46f, Palette.Hex("#23344A"), () =>
+            bullbarBtnLabel = MakeBtn(panel, "BullbarBtn", "CHROME BULLBAR + RALLY FOGS: OFF", 22f, y, 496f, 40f, Palette.Hex("#23344A"), () =>
             {
-                var c = GetOrAddCustomizer(StreetGameLoop.Instance?.ActiveVehicle);
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
                 if (c != null) { c.SetBullbar(!c.HasBullbar); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
             });
-            y -= 56f;
+            y -= 46f;
 
-            neonBtnLabel = MakeBtn(panel, "NeonBtn", "NGANYA UNDERBODY NEON: OFF", 22f, y, 368f, 46f, Palette.Hex("#23344A"), () =>
+            neonBtnLabel = MakeBtn(panel, "NeonBtn", "NGANYA UNDERBODY NEON: OFF", 22f, y, 368f, 40f, Palette.Hex("#23344A"), () =>
             {
-                var c = GetOrAddCustomizer(StreetGameLoop.Instance?.ActiveVehicle);
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
                 if (c != null) { c.SetUnderbodyNeon(!c.HasUnderbodyNeon); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
             });
-            MakeBtn(panel, "NeonColBtn", "COLOR", 398f, y, 120f, 46f, Palette.Hex("#364860"), () =>
+            MakeBtn(panel, "NeonColBtn", "COLOR", 398f, y, 120f, 40f, Palette.Hex("#364860"), () =>
             {
-                var c = GetOrAddCustomizer(StreetGameLoop.Instance?.ActiveVehicle);
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
                 if (c != null) { c.CycleNeonColor(); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
             });
-            y -= 56f;
+            y -= 46f;
 
-            cabinBtnLabel = MakeBtn(panel, "CabinBtn", "INTERIOR CABIN LED [I]: AUTO NIGHT", 22f, y, 496f, 46f, Palette.Hex("#23344A"), () =>
+            wheelBtnLabel = MakeBtn(panel, "WheelFinishBtn", "WHEEL RIM FINISH: FACTORY ALLOY", 22f, y, 496f, 40f, Palette.Hex("#23344A"), () =>
             {
-                var cab = StreetGameLoop.Instance?.ActiveVehicle?.GetComponent<KenyaBusPassengerCabin>();
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
+                if (c != null) { c.SetWheelFinish(c.WheelFinishIndex + 1); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
+            });
+            y -= 46f;
+
+            ledBtnLabel = MakeBtn(panel, "LedSignBtn", "FRONT LED SIGN: AUTO GPS ROUTE", 22f, y, 496f, 40f, Palette.Hex("#23344A"), () =>
+            {
+                var c = GetOrAddCustomizer(ResolveActiveVehicle());
+                if (c != null) { c.SetLedPreset(c.LedPresetIndex + 1); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
+            });
+            y -= 46f;
+
+            cabinBtnLabel = MakeBtn(panel, "CabinBtn", "INTERIOR CABIN LED [I]: AUTO NIGHT", 22f, y, 496f, 40f, Palette.Hex("#23344A"), () =>
+            {
+                var cab = ResolveActiveVehicle()?.GetComponent<KenyaBusPassengerCabin>();
                 if (cab != null) { cab.CycleCabinLightMode(showToast: false); RefreshGarageUI(); }
             });
-            y -= 56f;
+            y -= 46f;
 
-            tintBtnLabel = MakeBtn(panel, "TintBtn", "PANORAMIC WINDOW TINT: CRYSTAL CLEAR", 22f, y, 496f, 46f, Palette.Hex("#23344A"), () =>
+            tintBtnLabel = MakeBtn(panel, "TintBtn", "PANORAMIC WINDOW TINT: CRYSTAL CLEAR", 22f, y, 496f, 40f, Palette.Hex("#23344A"), () =>
             {
-                var cab = StreetGameLoop.Instance?.ActiveVehicle?.GetComponent<KenyaBusPassengerCabin>();
+                var cab = ResolveActiveVehicle()?.GetComponent<KenyaBusPassengerCabin>();
                 if (cab != null) { cab.SetWindowTintLevel((cab.WindowTintLevel + 1) % 3); RefreshGarageUI(); KenyaStreetAudio.Instance?.PlayUiClick(); }
             });
-            y -= 64f;
+            y -= 50f;
 
             // Section 4: BUSSID Telolet Basuri Multi-Tone Air Horns!
-            var sec4 = MakeTmp(panel, "SecHorn", "4. TELOLET BASURI & AIR HORN SOUND", 15f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
-            SetAnchored(sec4.rectTransform, 22f, y, 496f, 24f, new Vector2(0f, 1f));
-            y -= 30f;
+            var sec4 = MakeTmp(panel, "SecHorn", "4. TELOLET BASURI & AIR HORN SOUND", 14.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            SetAnchored(sec4.rectTransform, 22f, y, 496f, 22f, new Vector2(0f, 1f));
+            y -= 26f;
 
-            hornBtnLabel = MakeBtn(panel, "HornCycleBtn", "HORN / TELOLET [H]: COACH AIR HORN", 22f, y, 368f, 48f, Palette.Hex("#3B2D14"), () =>
+            hornBtnLabel = MakeBtn(panel, "HornCycleBtn", "HORN / TELOLET [H]: COACH AIR HORN", 22f, y, 368f, 42f, Palette.Hex("#3B2D14"), () =>
             {
                 KenyaStreetAudio.Instance?.CycleHornProfile();
                 RefreshGarageUI();
             });
-            MakeBtn(panel, "TestHornBtn", "TEST!", 398f, y, 120f, 48f, Palette.UiAccentAmber, () =>
+            MakeBtn(panel, "TestHornBtn", "TEST!", 398f, y, 120f, 42f, Palette.UiAccentAmber, () =>
             {
                 KenyaStreetAudio.Instance?.PlaySelectedHornOnce();
             }, Palette.Hex("#121924"));
-            y -= 66f;
+            y -= 52f;
 
-            // Time-of-Day Showroom Preview (so you can admire your Neon, Strobes & Cabin LEDs at Night!)
-            MakeBtn(panel, "PreviewTodBtn", "PREVIEW TIME: DAY / SUNSET / NIGHT [T]", 22f, y, 496f, 42f, Palette.Hex("#1E293B"), () =>
+            // Time-of-Day Showroom Preview (admire Neon, Strobes & Cabin LEDs at Sunset/Night!)
+            MakeBtn(panel, "PreviewTodBtn", "PREVIEW TIME: DAY / SUNSET / NIGHT", 22f, y, 496f, 38f, Palette.Hex("#1E293B"), () =>
             {
                 KenyaTimeOfDay.Instance?.CyclePreset();
             });
-            y -= 62f;
+            y -= 48f;
 
             // Bottom Action Buttons: DRIVE THIS BUS + BACK
-            MakeBtn(panel, "DriveNowBtn", "HIT THE ROAD WITH THIS BUS ►", 22f, y, 496f, 56f, Palette.UiAccentGreen, () =>
+            MakeBtn(panel, "DriveNowBtn", "HIT THE ROAD WITH THIS BUS ►", 22f, y, 496f, 48f, Palette.UiAccentGreen, () =>
             {
                 CloseGarage(startDriving: true);
             }, Palette.Hex("#0B1610"));
-            y -= 66f;
+            y -= 56f;
 
-            MakeBtn(panel, "BackBtn", "CLOSE GARAGE [ESC]", 22f, y, 496f, 42f, Palette.UiAccentRed, () =>
+            MakeBtn(panel, "BackBtn", "CLOSE GARAGE [G / ESC]", 22f, y, 496f, 38f, Palette.UiAccentRed, () =>
             {
                 CloseGarage(startDriving: false);
             });
@@ -501,9 +556,9 @@ namespace KenyaStreetSim
         {
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            return kb != null && kb.f4Key.wasPressedThisFrame;
+            return kb != null && (kb.gKey.wasPressedThisFrame || kb.f4Key.wasPressedThisFrame);
 #else
-            return Input.GetKeyDown(KeyCode.F4);
+            return Input.GetKeyDown(KeyCode.G) || Input.GetKeyDown(KeyCode.F4);
 #endif
         }
     }
