@@ -232,27 +232,27 @@ namespace KenyaStreetSim.RealWorld
             {
                 float med = MedianHalfWidthMeters();
                 if (roadClass == RealRoadClass.Motorway)
-                    return med + 3 * 3.35f + 0.95f; // ~11.72 m half-width = majestic 23.4 m 6-lane divided Expressway!
+                    return med + 3 * 3.85f + 1.20f; // ~13.53 m half-width = grand 27.1 m 6-lane Nairobi Expressway!
                 int perSide = Math.Max(2, n / 2);
-                float lw = roadClass <= RealRoadClass.Primary ? 3.35f : 3.15f;
-                return med + perSide * lw + (inCity ? 0.55f : 1.05f); // ~8.2 m half-width = majestic 16.4 m divided boulevard!
+                float lw = roadClass <= RealRoadClass.Primary ? 4.05f : 3.75f;
+                return med + perSide * lw + (inCity ? 1.05f : 1.45f); // ~10.4 m half-width = generous 20.8 m divided superhighway!
             }
             if (roadClass == RealRoadClass.Motorway)
-                return IsLinkRamp ? 4.45f : 5.85f;
+                return IsLinkRamp ? 5.10f : 6.85f;
             if (IsOneWay && inCity)
             {
-                return n >= 3 ? 5.25f : 4.15f;
+                return n >= 3 ? 6.25f : 4.95f;
             }
             float laneW = roadClass switch
             {
-                RealRoadClass.Trunk => inCity ? 3.55f : 3.85f,
-                RealRoadClass.Primary => inCity ? 3.45f : 3.70f,
-                RealRoadClass.Secondary => inCity ? 3.35f : 3.55f,
-                RealRoadClass.UrbanArterial => 3.25f,
-                _ => 3.05f,
+                RealRoadClass.Trunk         => inCity ? 4.25f : 4.45f,
+                RealRoadClass.Primary       => inCity ? 4.05f : 4.25f,
+                RealRoadClass.Secondary     => inCity ? 3.85f : 4.00f,
+                RealRoadClass.UrbanArterial => 3.65f,
+                _                           => 3.45f,
             };
-            float shoulder = roadClass <= RealRoadClass.Primary ? (inCity ? 0.65f : 1.45f) : (inCity ? 0.55f : 0.90f);
-            return Mathf.Clamp(n * laneW * 0.5f + shoulder, 3.85f, 7.65f);
+            float shoulder = roadClass <= RealRoadClass.Primary ? (inCity ? 1.15f : 1.85f) : (inCity ? 0.90f : 1.25f);
+            return Mathf.Clamp(n * laneW * 0.5f + shoulder, 4.35f, 9.25f);
         }
     }
 
@@ -1845,33 +1845,32 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // Pass 2: Pin true elevated Expressway mainline nodes strictly at >= 8.2 m (never dragged onto Mombasa Road!)
+            // Pass 2: Pin ALL true elevated Expressway mainline nodes strictly at >= 8.2 m (NEVER drop onto Uhuru Hwy / Mombasa Rd!)
             var pinnedHigh = new bool[nCount];
             for (int i = 0; i < nCount; i++)
             {
-                if (Nodes[i].Layer >= 1 && touchesMotorwayMain[i] && !touchesSurfaceStreet[i] && visDeg[i] >= 2)
+                if (Nodes[i].Layer >= 1 && touchesMotorwayMain[i] && !touchesSurfaceStreet[i])
                 {
                     pinnedHigh[i] = true;
                     NodeEffectiveLift[i] = Nodes[i].DeckLiftMeters();
                 }
             }
 
-            // Pass 3: Heal short OSM Layer=0 tag dropouts on elevated Expressway mainline
-            for (int iter = 0; iter < 4; iter++)
+            // Pass 3: Heal OSM Layer=0 tag dropouts on elevated Expressway mainline (keep Nairobi Expressway continuous overhead!)
+            for (int iter = 0; iter < 6; iter++)
             {
                 for (int i = 0; i < Edges.Length; i++)
                 {
                     var e = Edges[i];
                     if (e.IsMeshSuppressed || e.roadClass != RealRoadClass.Motorway || e.IsLinkRamp) continue;
-                    if (e.worldLengthM > 55f) continue;
                     int u = e.startNode, v = e.endNode;
                     if (u < 0 || v < 0) continue;
-                    if (NodeEffectiveLift[u] >= 7.5f && NodeEffectiveLift[v] < 1.5f && !touchesSurfaceStreet[v] && visDeg[v] >= 2)
+                    if (NodeEffectiveLift[u] >= 7.5f && NodeEffectiveLift[v] < 7.5f && !touchesSurfaceStreet[v])
                     {
                         NodeEffectiveLift[v] = NodeEffectiveLift[u];
                         pinnedHigh[v] = true;
                     }
-                    else if (NodeEffectiveLift[v] >= 7.5f && NodeEffectiveLift[u] < 1.5f && !touchesSurfaceStreet[u] && visDeg[u] >= 2)
+                    else if (NodeEffectiveLift[v] >= 7.5f && NodeEffectiveLift[u] < 7.5f && !touchesSurfaceStreet[u])
                     {
                         NodeEffectiveLift[u] = NodeEffectiveLift[v];
                         pinnedHigh[u] = true;
@@ -1879,17 +1878,7 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // Pass 4: Ground any remaining elevated dead-end stub >=75 m smoothly to 0.08 m so it lands on earth instead of mid-air!
-            for (int n = 0; n < nCount; n++)
-            {
-                if (NodeEffectiveLift[n] > 1.5f && visDeg[n] == 1)
-                {
-                    NodeEffectiveLift[n] = 0.08f;
-                    pinnedHigh[n] = false;
-                }
-            }
-
-            // Pass 5: Grade-clamp relaxation ONLY on unpinned ramp transition nodes (NEVER drags pinned >=8.2m mainline down!)
+            // Pass 4: Grade-clamp relaxation ONLY on unpinned ramp transition nodes (NEVER drags pinned >=8.2m mainline down!)
             const float MaxGrade = 0.095f;
             for (int iter = 0; iter < 24; iter++)
             {
@@ -1938,41 +1927,78 @@ namespace KenyaStreetSim.RealWorld
                 if (!anyChanged) break;
             }
 
-            // Pass 6: Eliminate dangerous low-hovering ramp/motorway blades & steep cliff ramps (>14% grade) directly colliding with ground roads!
-            for (int i = 0; i < Edges.Length; i++)
+            // Pass 5: ELIMINATE ALL ROAD-BLOCKING ELEVATED LEFTOVERS & CONCRETE GUILLOTINE WALLS ACROSS ALL OF KENYA!
+            // Any elevated/ramp segment that encroaches onto ANY ground road at bus-blocking height [0.40m .. 6.2m]:
+            // - Mainline elevated deck: promoted cleanly to >= 8.2m overhead so full buses drive underneath freely!
+            // - Unreal/overlapping link-ramp leftover (Nyayo Stadium, Capital Centre, Museum Hill, Southern Bypass, Westlands):
+            //   cleanly suppressed so ZERO concrete barriers ever block Uhuru Highway, Mombasa Road, Waiyaki Way or city trunks!
+            for (int iter = 0; iter < 3; iter++)
             {
-                var e = Edges[i];
-                if (e.IsMeshSuppressed || e.points == null || e.points.Length < 2) continue;
-                int u = e.startNode, v = e.endNode;
-                if (u < 0 || v < 0) continue;
-                float lu = NodeEffectiveLift[u], lv = NodeEffectiveLift[v];
-                if (lu <= 0.25f && lv <= 0.25f) continue;
-
-                float grade = Mathf.Abs(lu - lv) / Mathf.Max(4f, e.worldLengthM);
-                // Suppress broken short OSM vertical-cliff ramp fragments (e.g. 11m-39m dropping 8.2m straight into Mombasa Rd!)
-                if (e.IsLinkRamp && grade > 0.145f && e.worldLengthM < 55f)
+                for (int i = 0; i < Edges.Length; i++)
                 {
-                    e.flags |= RealRoadFlags.SuppressMesh;
-                    visDeg[u] = Mathf.Max(0, visDeg[u] - 1);
-                    visDeg[v] = Mathf.Max(0, visDeg[v] - 1);
-                    continue;
-                }
+                    var e = Edges[i];
+                    if (e.IsMeshSuppressed || e.points == null || e.points.Length < 2) continue;
+                    int u = e.startNode, v = e.endNode;
+                    if (u < 0 || v < 0) continue;
+                    float lu = NodeEffectiveLift[u], lv = NodeEffectiveLift[v];
+                    if (lu <= 0.30f && lv <= 0.30f) continue;
 
-                if (pinnedHigh[u] || pinnedHigh[v]) continue;
-                float maxL = Mathf.Max(lu, lv);
-                if (maxL < 5.2f)
-                {
-                    Vector2 mid = e.points[e.points.Length / 2];
-                    if (IsNearUnrelatedGroundRoad(mid, e.id, u, v, 5.5f))
+                    // Suppress broken short OSM vertical-cliff ramp fragments (>14.5% grade)
+                    float grade = Mathf.Abs(lu - lv) / Mathf.Max(4f, e.worldLengthM);
+                    if (e.IsLinkRamp && grade > 0.145f && e.worldLengthM < 60f)
                     {
-                        if (!pinnedHigh[u]) NodeEffectiveLift[u] = 0.08f;
-                        if (!pinnedHigh[v]) NodeEffectiveLift[v] = 0.08f;
+                        e.flags |= RealRoadFlags.SuppressMesh;
+                        visDeg[u] = Mathf.Max(0, visDeg[u] - 1);
+                        visDeg[v] = Mathf.Max(0, visDeg[v] - 1);
+                        continue;
+                    }
+
+                    if (DoesElevatedEdgeBlockAnyGroundRoad(i, e, lu, lv, out int blockedGroundEdgeId))
+                    {
+                        // Synthetic regional city flyover ramp: if it only crosses a minor side-street stub, keep our smooth flyover clean;
+                        // if it blocks a real major ground road, suppress that conflicting ground fragment or keep mainline high!
+                        bool isSynthCityFlyover = e.routeRef == "EXP" && e.name != null &&
+                            (e.name.Contains("MOMBASA") || e.name.Contains("KISUMU") || e.name.Contains("NAKURU") || e.name.Contains("ELDORET"));
+                        if (isSynthCityFlyover && blockedGroundEdgeId >= 0)
+                        {
+                            var bg = Edges[blockedGroundEdgeId];
+                            if (bg.roadClass >= RealRoadClass.Secondary)
+                            {
+                                bg.flags |= RealRoadFlags.SuppressMesh;
+                                continue;
+                            }
+                            else
+                            {
+                                // Keep our city flyover ramp completely clear of major trunk intersections by suppressing this conflicting ramp+flyover
+                                e.flags |= RealRoadFlags.SuppressMesh;
+                                visDeg[u] = Mathf.Max(0, visDeg[u] - 1);
+                                visDeg[v] = Mathf.Max(0, visDeg[v] - 1);
+                                continue;
+                            }
+                        }
+
+                        if (!e.IsLinkRamp && (lu >= 7.0f || lv >= 7.0f) && !touchesSurfaceStreet[u] && !touchesSurfaceStreet[v])
+                        {
+                            // Keep Nairobi Expressway mainline high overhead (>= 8.2m) so ZERO concrete blocks Uhuru Hwy / Mombasa Rd!
+                            float safeH = Mathf.Max(8.2f, Mathf.Max(lu, lv));
+                            NodeEffectiveLift[u] = safeH;
+                            NodeEffectiveLift[v] = safeH;
+                            pinnedHigh[u] = true;
+                            pinnedHigh[v] = true;
+                        }
+                        else
+                        {
+                            // Remove the unreal blocking elevated ramp / low leftover completely so the ground highway is 100% WIDE OPEN!
+                            e.flags |= RealRoadFlags.SuppressMesh;
+                            visDeg[u] = Mathf.Max(0, visDeg[u] - 1);
+                            visDeg[v] = Mathf.Max(0, visDeg[v] - 1);
+                        }
                     }
                 }
             }
 
-            // Pass 7: Final sweep — suppress any remaining short elevated dead-end sky stub (<75 m) & ground any longer stub!
-            for (int pass = 0; pass < 3; pass++)
+            // Pass 6: Suppress any orphaned floating elevated stubs left after removing blocking ramps (NEVER pull mainline down into ground roads!)
+            for (int pass = 0; pass < 4; pass++)
             {
                 for (int i = 0; i < Edges.Length; i++)
                 {
@@ -1982,27 +2008,81 @@ namespace KenyaStreetSim.RealWorld
                     bool eDead = NodeEffectiveLift[e.endNode] > 1.2f && visDeg[e.endNode] == 1;
                     if (sDead || eDead)
                     {
-                        if (e.worldLengthM < 75f)
+                        if (e.IsLinkRamp || e.worldLengthM < 120f)
                         {
                             e.flags |= RealRoadFlags.SuppressMesh;
                             visDeg[e.startNode] = Mathf.Max(0, visDeg[e.startNode] - 1);
                             visDeg[e.endNode]   = Mathf.Max(0, visDeg[e.endNode] - 1);
                         }
-                        else
-                        {
-                            if (sDead) NodeEffectiveLift[e.startNode] = 0.08f;
-                            if (eDead) NodeEffectiveLift[e.endNode] = 0.08f;
-                        }
                     }
                 }
             }
 
-            // Flag any remaining elevated dead-end (guaranteed 0!)
+            // Flag any remaining elevated dead-end so TileStreamer seals it cleanly with a guardrail barrier
             for (int n = 0; n < nCount; n++)
             {
                 if (NodeEffectiveLift[n] > 1.5f && visDeg[n] == 1)
                     NodeIsElevatedDeadEnd[n] = true;
             }
+        }
+
+        private bool DoesElevatedEdgeBlockAnyGroundRoad(int edgeIdx, RoadEdge e, float sl, float el, out int hitGroundEdgeId)
+        {
+            hitGroundEdgeId = -1;
+            float totalLen = Mathf.Max(1f, e.worldLengthM);
+            float acc = 0f;
+            for (int k = 0; k < e.points.Length - 1; k++)
+            {
+                Vector2 a = e.points[k], b = e.points[k + 1];
+                float seg = Vector2.Distance(a, b);
+                int steps = Mathf.Max(1, Mathf.CeilToInt(seg / 6f));
+                for (int s = 0; s <= steps; s++)
+                {
+                    float f = Mathf.Clamp01((acc + seg * s / steps) / totalLen);
+                    float sm = f * f * (3f - 2f * f);
+                    float lift = Mathf.Lerp(sl, el, sm);
+                    if (lift < 0.40f || lift > 6.2f) continue;
+
+                    Vector2 pt = Vector2.Lerp(a, b, (float)s / steps);
+                    int cx = Mathf.FloorToInt(pt.x / SpatialCellSize);
+                    int cz = Mathf.FloorToInt(pt.y / SpatialCellSize);
+                    for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++)
+                    {
+                        var ids = GetEdgesInCell(cx + dx, cz + dz);
+                        for (int j = 0; j < ids.Count; j++)
+                        {
+                            int oid = ids[j];
+                            if (oid == edgeIdx) continue;
+                            var o = Edges[oid];
+                            if (o.IsMeshSuppressed || o.points == null || o.points.Length < 2) continue;
+                            if (NodeEffectiveLift[o.startNode] > 0.5f || NodeEffectiveLift[o.endNode] > 0.5f) continue;
+
+                            // Allow clean flush merge ONLY right at a shared ground endpoint within 14 m where lift < 1.0 m
+                            bool sharesGroundEnd = (sl < 0.4f && (o.startNode == e.startNode || o.endNode == e.startNode) && Vector2.Distance(pt, Nodes[e.startNode].xz) < 15f)
+                                                || (el < 0.4f && (o.startNode == e.endNode || o.endNode == e.endNode) && Vector2.Distance(pt, Nodes[e.endNode].xz) < 15f);
+                            if (sharesGroundEnd && lift < 1.0f) continue;
+
+                            float ohw = o.HalfWidthMeters() + e.HalfWidthMeters() * 0.72f + 1.2f;
+                            if (pt.x < o.boundsMin.x - ohw || pt.x > o.boundsMax.x + ohw ||
+                                pt.y < o.boundsMin.y - ohw || pt.y > o.boundsMax.y + ohw) continue;
+                            for (int p = 0; p < o.points.Length - 1; p++)
+                            {
+                                Vector2 ab2 = o.points[p + 1] - o.points[p];
+                                float l2 = ab2.sqrMagnitude;
+                                Vector2 q = l2 < 1e-6f ? o.points[p] : (o.points[p] + ab2 * Mathf.Clamp01(Vector2.Dot(pt - o.points[p], ab2) / l2));
+                                if (Vector2.Distance(pt, q) < ohw)
+                                {
+                                    hitGroundEdgeId = oid;
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                acc += seg;
+            }
+            return false;
         }
 
         private bool IsNearUnrelatedGroundRoad(Vector2 pt, int ignoreEdgeId, int ignoreNodeA, int ignoreNodeB, float maxDist)
