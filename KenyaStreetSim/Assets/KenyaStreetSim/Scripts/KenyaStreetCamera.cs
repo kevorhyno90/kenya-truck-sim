@@ -156,6 +156,17 @@ namespace KenyaStreetSim
             }
         }
 
+        private float GetLiveGroundHeight(Vector3 scenePos)
+        {
+            var rw = RealWorld.KenyaRealWorldDriveController.Instance;
+            if (rw != null && rw.World != null && rw.floatingOrigin != null)
+            {
+                Vector2 wXZ = rw.floatingOrigin.SceneToWorldXZ(scenePos);
+                return RealWorld.KenyaRealWorldElevation.SampleElevationAtWorld(rw.World, wXZ);
+            }
+            return KenyaNetworkData.GetElevationAt(scenePos.x, scenePos.z);
+        }
+
         public void SnapToTarget()
         {
             if (targetVehicle == null && StreetGameLoop.Instance != null)
@@ -174,7 +185,7 @@ namespace KenyaStreetSim
                     hasChaseYaw = true;
                     Quaternion orbitRot = Quaternion.Euler(orbitPitchOffset, smoothedChaseYaw, 0f);
                     Vector3 desiredPos = t.position + Vector3.up * chaseHeight - (orbitRot * Vector3.forward) * chaseDistance;
-                    float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
+                    float groundH = GetLiveGroundHeight(desiredPos);
                     desiredPos.y = Mathf.Max(groundH + 1.4f, desiredPos.y);
                     transform.position = desiredPos;
                     Vector3 lookTarget = t.position + Vector3.up * chaseLookHeight + t.forward * 4.5f;
@@ -282,7 +293,7 @@ namespace KenyaStreetSim
             // Clean pillar-free concourse angle right beside the OPEN PASSENGER DOOR, OPEN LUGGAGE BAY,
             // waiting/alighting passengers & Station Luggage Helper!
             Vector3 desiredPos = t.position - t.right * 4.85f + t.forward * 6.35f + Vector3.up * 2.38f;
-            float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
+            float groundH = GetLiveGroundHeight(desiredPos);
             desiredPos.y = Mathf.Max(groundH + 1.4f, desiredPos.y);
 
             Vector3 lookTarget = t.position - t.right * 1.15f + t.forward * 1.15f + Vector3.up * 1.42f;
@@ -431,7 +442,7 @@ namespace KenyaStreetSim
             Vector3 normalPos = busCenter - (orbitRot * Vector3.forward) * chaseDistance + Vector3.up * 1.15f;
             Vector3 reversePos = t.position + t.forward * 7.8f + t.right * 2.4f + Vector3.up * 5.35f;
             Vector3 desiredPos = Vector3.Lerp(normalPos, reversePos, reverseCamBlend);
-            float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
+            float groundH = GetLiveGroundHeight(desiredPos);
             desiredPos.y = Mathf.Max(groundH + 1.25f, desiredPos.y);
 
             // Chase Camera SphereCast Deocclusion: prevents clipping inside footbridges, canopies, gantries & buildings!
@@ -453,7 +464,7 @@ namespace KenyaStreetSim
                 if (nearestValid < castDist - 0.1f)
                 {
                     desiredPos = busCenter + dirNorm * Mathf.Max(4.2f, nearestValid - 0.35f);
-                    desiredPos.y = Mathf.Max(KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z) + 1.15f, desiredPos.y);
+                    desiredPos.y = Mathf.Max(GetLiveGroundHeight(desiredPos) + 1.15f, desiredPos.y);
                 }
             }
 
@@ -483,7 +494,7 @@ namespace KenyaStreetSim
             float sideOff = targetVehicle.isCoach ? -2.35f : -1.85f;
             float height = targetVehicle.isCoach ? 2.28f : 1.85f;
             Vector3 desiredPos = t.position + t.forward * fwdDist + t.right * sideOff + Vector3.up * height;
-            float groundH = KenyaNetworkData.GetElevationAt(desiredPos.x, desiredPos.z);
+            float groundH = GetLiveGroundHeight(desiredPos);
             desiredPos.y = Mathf.Max(groundH + 1.3f, desiredPos.y);
 
             Vector3 lookTarget = t.position + t.forward * (targetVehicle.isCoach ? 2.6f : 1.1f) + Vector3.up * (targetVehicle.isCoach ? 1.85f : 1.25f);

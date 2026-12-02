@@ -3730,13 +3730,18 @@ namespace KenyaStreetSim.Editor
                     ctrl.steeringWheelSpinAxis = Vector3.up;
                 }
 
-                // Kenyan Scania MF 1200 LED Destination Strip & Yellow License Plates (KDK 057M)
+                // Kenyan Scania MF 1200 LED Destination Strip & Clean Single Yellow License Plates (KDK 057M)
+                // Flush dark backing + auto-sized clipped LED text so it NEVER bleeds past the windshield or reads backwards from behind!
                 CreateBox("EnaLedBoardBacking", body, new Vector3(0f, 3.24f, 7.12f), new Vector3(2.12f, 0.28f, 0.08f), matBlack, false);
-                CreateWorldSignText("EnaLedRouteTxt", body, "SCANIA MF 1200  •  KDK 057M  •  EXPRESS", new Vector3(0f, 3.24f, 7.18f), new Vector2(2.05f, 0.26f), 1.45f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
-                CreateBox("FrontPlate", body, new Vector3(0f, 0.56f, 7.45f), new Vector3(0.68f, 0.19f, 0.05f), matPlate, false);
-                CreateWorldSignText("FrontPlateTxt", body, "KDK 057M", new Vector3(0f, 0.56f, 7.49f), new Vector2(0.66f, 0.18f), 1.3f, Palette.EnaStripeBlack, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
-                CreateBox("RearPlate", body, new Vector3(0f, 0.72f, -7.45f), new Vector3(0.72f, 0.20f, 0.05f), matPlate, false);
-                CreateWorldSignText("RearPlateTxt", body, "KDK 057M", new Vector3(0f, 0.72f, -7.49f), new Vector2(0.70f, 0.18f), 1.3f, Palette.EnaStripeBlack, Quaternion.identity, noWrap: true);
+                var ledTmp = CreateWorldSignText("EnaLedRouteTxt", body, "ENA COACH • NAIROBI → MOMBASA", new Vector3(0f, 3.24f, 7.18f), new Vector2(1.96f, 0.24f), 1.05f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
+                ledTmp.enableAutoSizing = true;
+                ledTmp.fontSizeMin = 0.55f;
+                ledTmp.fontSizeMax = 1.15f;
+                ledTmp.overflowMode = TMPro.TextOverflowModes.Ellipsis;
+                CreateBox("FrontPlate", body, new Vector3(0f, 0.56f, 7.45f), new Vector3(0.76f, 0.22f, 0.05f), matPlate, false);
+                CreateWorldSignText("FrontPlateTxt", body, "KDK 057M", new Vector3(0f, 0.56f, 7.49f), new Vector2(0.72f, 0.20f), 1.3f, Palette.EnaStripeBlack, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
+                CreateBox("RearPlate", body, new Vector3(0f, 0.77f, -7.47f), new Vector3(0.84f, 0.25f, 0.06f), matPlate, false);
+                CreateWorldSignText("RearPlateTxt", body, "KDK 057M", new Vector3(0f, 0.77f, -7.51f), new Vector2(0.78f, 0.22f), 1.35f, Palette.EnaStripeBlack, Quaternion.identity, noWrap: true);
 
                 // 100% STOCK SCANIA LIGHTS & DOORS (ZERO glued-on fake light boxes, ZERO fake protruding doors!):
                 // Wire directly to Scania's own sculpted factory Headlamps, Foglights, Rear Tail/Brake LEDs, Reverse Lights & Stock Indicators!
@@ -4983,15 +4988,15 @@ namespace KenyaStreetSim.Editor
             cCtrl.wiperPivotL = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotL", new Vector3(-0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
             cCtrl.wiperPivotR = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotR", new Vector3( 0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
 
-            // 9. BOTH WORKING LIVE ETS2 LEFT & RIGHT SIDE MIRRORS (symmetrically 100% inside 16:9 viewport!)
+            // 9. BOTH WORKING LIVE ETS2 LEFT & RIGHT SIDE MIRRORS (sleek outboard ETS2 arms for unobstructed panoramic road view!)
             var mirL = BuildLiveSideMirrorHousing(cockpitRig, "Ets2MirrorL",
-                new Vector3(driverX - 0.88f, 0.28f, 0.56f),
-                new Vector3(-1.26f, 0.28f, 0.64f),
-                new Vector3(0f, -24f, 0f), new Vector2(0.21f, 0.42f), matBlack, matChrome);
+                new Vector3(driverX - 1.00f, 0.28f, 0.62f),
+                new Vector3(-1.26f, 0.28f, 0.66f),
+                new Vector3(0f, -22f, 0f), new Vector2(0.16f, 0.34f), matBlack, matChrome);
             var mirR = BuildLiveSideMirrorHousing(cockpitRig, "Ets2MirrorR",
-                new Vector3(driverX + 0.86f, 0.28f, 0.52f),
-                new Vector3( 1.24f, 0.28f, 0.62f),
-                new Vector3(0f,  26f, 0f), new Vector2(0.21f, 0.42f), matBlack, matChrome);
+                new Vector3(driverX + 0.96f, 0.28f, 0.58f),
+                new Vector3( 1.24f, 0.28f, 0.64f),
+                new Vector3(0f,  24f, 0f), new Vector2(0.16f, 0.34f), matBlack, matChrome);
 
             var camL = new GameObject("Ets2MirrorCamAnchorL").transform;
             camL.SetParent(veh.transform, false);

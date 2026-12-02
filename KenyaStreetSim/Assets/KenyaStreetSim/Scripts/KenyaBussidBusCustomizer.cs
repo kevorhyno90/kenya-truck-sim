@@ -233,7 +233,16 @@ namespace KenyaStreetSim
                     string dest = gps != null
                         ? gps.FinalDestinationName
                         : (rwActive ? RealWorld.KenyaRealWorldDriveController.CurrentRouteDestinationStatic : "MOMBASA");
-                    dynamicLedText.text = $"{sacco}  •  {nextStop} → {dest}";
+                    string shortStop = nextStop != null && nextStop.Length > 14 ? nextStop.Split(',')[0].Trim() : (nextStop ?? "NAIROBI");
+                    string shortDest = dest != null && dest.Length > 14 ? dest.Split(',')[0].Trim() : (dest ?? "MOMBASA");
+                    string shortSacco = sacco != null && sacco.Length > 14 ? sacco.Substring(0, 14).Trim() : (sacco ?? "ENA EXPRESS");
+                    dynamicLedText.text = $"{shortSacco} • {shortStop} → {shortDest}";
+                    dynamicLedText.enableAutoSizing = true;
+                    dynamicLedText.fontSizeMin = 0.55f;
+                    dynamicLedText.fontSizeMax = 1.15f;
+                    dynamicLedText.textWrappingMode = TextWrappingModes.NoWrap;
+                    dynamicLedText.overflowMode = TextOverflowModes.Ellipsis;
+                    dynamicLedText.rectTransform.sizeDelta = new Vector2(1.96f, 0.24f);
                 }
             }
         }

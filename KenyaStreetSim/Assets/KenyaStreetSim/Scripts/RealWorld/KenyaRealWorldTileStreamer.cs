@@ -92,16 +92,37 @@ namespace KenyaStreetSim.RealWorld
             "SUNSET APARTMENTS", "MABATI PLAZA", "PALM VIEW ESTATE", "NYAYO COURT"
         };
 
-        private static readonly string[] KenyanBillboards =
+        private static readonly string[] KenyanNationalBillboards =
         {
             "MAGICAL KENYA\nDISCOVER NAIROBI • MOMBASA • MAASAI MARA",
             "SAFARICOM 5G\nSUPERFAST FIBRE ACROSS KENYA",
             "KENYA AIRWAYS\nTHE PRIDE OF AFRICA • JKIA HUB",
             "ENA COACH & DREAMLINE\nDAILY LUXURY EXPRESS COACHES",
-            "NAIROBI CITY COUNTY\nGREEN CITY IN THE SUN — DRIVE SAFELY",
             "EQUITY BANK KENYA\nBANKING ACROSS EAST AFRICA",
-            "KENYA HIGHWAYS (KeNHA)\nOBSERVE LANE DISCIPLINE • 80 KPH MAX"
+            "KENYA HIGHWAYS (KeNHA)\nOBSERVE LANE DISCIPLINE • 80 KPH MAX",
+            "KCB BANK KENYA\nFOR PEOPLE. FOR BETTER."
         };
+
+        private static string PickRegionalBillboard(string nearestTownName, RealKenyaBiome biome, System.Random rng)
+        {
+            if (rng.Next(2) == 0)
+            {
+                string tn = (nearestTownName ?? "").ToUpperInvariant();
+                if (tn.Contains("NAIROBI") || tn.Contains("KIAMBU") || tn.Contains("RUIRU") || tn.Contains("THIKA"))
+                    return "NAIROBI CITY COUNTY\nGREEN CITY IN THE SUN — DRIVE SAFELY";
+                if (biome == RealKenyaBiome.Coast || tn.Contains("MOMBASA") || tn.Contains("MALINDI") || tn.Contains("KILIFI"))
+                    return "MOMBASA COUNTY • KARIBU PWANI\nINDIAN OCEAN GATEWAY — DRIVE SAFELY";
+                if (biome == RealKenyaBiome.TsavoBush || tn.Contains("VOI") || tn.Contains("MTITO"))
+                    return "TAITA TAVETA COUNTY • TSAVO\nPROTECT KENYA'S WILDLIFE — 80 KPH MAX";
+                if (biome == RealKenyaBiome.LakeVictoria || tn.Contains("KISUMU") || tn.Contains("MIGORI"))
+                    return "KISUMU LAKESIDE CITY\nLAKE VICTORIA REGION — DRIVE SAFELY";
+                if (tn.Contains("NAKURU") || tn.Contains("NAIVASHA") || tn.Contains("NAROK") || biome == RealKenyaBiome.RiftSavanna)
+                    return "GREAT RIFT VALLEY • KENYA\nSCENIC ESCARPMENT — WATCH STEEP BENDS";
+                if (biome == RealKenyaBiome.TeaHighlands || tn.Contains("KERICHO") || tn.Contains("ELDORET"))
+                    return "KENYA TEA HIGHLANDS\nHOME OF CHAMPIONS — DRIVE SAFELY";
+            }
+            return KenyanNationalBillboards[rng.Next(KenyanNationalBillboards.Length)];
+        }
 
         public void Initialize(KenyaWorldData world, KenyaRealWorldAssetBank assets, KenyaFloatingOrigin floatingOrigin)
         {
@@ -207,6 +228,26 @@ namespace KenyaStreetSim.RealWorld
             {
                 lastCenterCx = ccx;
                 lastCenterCz = ccz;
+
+                // GUARANTEE ZERO FALL-THROUGH: Immediately synchronize the 3x3 ring directly under & around the bus!
+                bool builtImmediate = false;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    for (int dz = -1; dz <= 1; dz++)
+                    {
+                        int tx = ccx + dx;
+                        int tz = ccz + dz;
+                        long k = KenyaWorldData.CellKey(tx, tz);
+                        if (!loadedTiles.ContainsKey(k))
+                        {
+                            queuedKeys.Remove(k);
+                            loadedTiles[k] = BuildTile(tx, tz, k);
+                            builtImmediate = true;
+                        }
+                    }
+                }
+                if (builtImmediate) Physics.SyncTransforms();
+
                 EnqueueMissingTiles(ccx, ccz);
 
                 unloadBuf.Clear();
@@ -238,6 +279,7 @@ namespace KenyaStreetSim.RealWorld
                 loadedTiles[key] = BuildTile(cx, cz, key);
                 built++;
             }
+            if (built > 0) Physics.SyncTransforms();
         }
 
         private void EnqueueMissingTiles(int ccx, int ccz)
@@ -291,19 +333,60 @@ namespace KenyaStreetSim.RealWorld
             var tileEdgeIndices = World.GetEdgesInCell(cx, cz);
             var tileEdges = new List<RoadEdge>(tileEdgeIndices.Count);
             var groundEdges = new List<RoadEdge>(tileEdgeIndices.Count);
-            var allGroundEdges = new List<RoadEdge>(tileEdgeIndices.Count); // Includes suppressed twins for 100% road clearance checks!
             var elevatedEdges = new List<RoadEdge>(16);
             for (int i = 0; i < tileEdgeIndices.Count; i++)
             {
                 var ed = World.Edges[tileEdgeIndices[i]];
-                bool isElev = IsElevatedEdge(ed) || (ed.roadClass == RealRoadClass.Motorway && (GetNodeLift(ed.startNode) > 1.2f || GetNodeLift(ed.endNode) > 1.2f));
-                if (!isElev) allGroundEdges.Add(ed);
-                if (ed.IsMeshSuppressed) continue; // Unified into its FL_DIVIDED centerline twin (kept in World.Edges for A* & clearance!)
+                if (ed.IsMeshSuppressed) continue; // Unified into its FL_DIVIDED centerline twin
                 tileEdges.Add(ed);
-                if (isElev)
-                    elevatedEdges.Add(ed);
-                else
-                    groundEdges.Add(ed);
+                bool isElev = IsElevatedEdge(ed) || (ed.roadClass == RealRoadClass.Motorway && (GetNodeLift(ed.startNode) > 1.2f || GetNodeLift(ed.endNode) > 1.2f));
+                if (isElev) elevatedEdges.Add(ed);
+                else groundEdges.Add(ed);
+            }
+
+            // 3x3 NEIGHBORHOOD ROAD & ROUNDABOUT CACHE (with 72 m overlap padding):
+            // Guarantees ZERO objects/trees/buildings/curbs can EVER touch a road or roundabout across a 512 m tile seam!
+            var nearGroundEdges = new List<RoadEdge>(tileEdgeIndices.Count + 64);
+            var nearElevatedEdges = new List<RoadEdge>(elevatedEdges.Count + 16);
+            var nearRoundabouts = new List<KenyaRoundabout>(16);
+            var seenE = new HashSet<int>();
+            var seenR = new HashSet<int>();
+            const float padW = 72f;
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    var ids = World.GetEdgesInCell(cx + dx, cz + dz);
+                    for (int i = 0; i < ids.Count; i++)
+                    {
+                        int eid = ids[i];
+                        if (!seenE.Add(eid)) continue;
+                        var ed = World.Edges[eid];
+                        if (ed.boundsMax.x < tileMinW.x - padW || ed.boundsMin.x > tileMaxW.x + padW ||
+                            ed.boundsMax.y < tileMinW.y - padW || ed.boundsMin.y > tileMaxW.y + padW) continue;
+                        bool isElev = IsElevatedEdge(ed) || (ed.roadClass == RealRoadClass.Motorway && (GetNodeLift(ed.startNode) > 1.2f || GetNodeLift(ed.endNode) > 1.2f));
+                        if (isElev)
+                        {
+                            if (!ed.IsMeshSuppressed) nearElevatedEdges.Add(ed);
+                        }
+                        else
+                        {
+                            nearGroundEdges.Add(ed); // Includes suppressed dual-cw twins for 100% road clearance!
+                        }
+                    }
+
+                    var rIds = World.GetRoundaboutsInCell(cx + dx, cz + dz);
+                    for (int i = 0; i < rIds.Count; i++)
+                    {
+                        int rid = rIds[i];
+                        if (!seenR.Add(rid)) continue;
+                        var rb = World.Roundabouts[rid];
+                        float rPad = rb.OuterRadius + padW;
+                        if (rb.centerXZ.x < tileMinW.x - rPad || rb.centerXZ.x > tileMaxW.x + rPad ||
+                            rb.centerXZ.y < tileMinW.y - rPad || rb.centerXZ.y > tileMaxW.y + rPad) continue;
+                        nearRoundabouts.Add(rb);
+                    }
+                }
             }
 
             var rbtIndices = World.GetRoundaboutsInCell(cx, cz);
@@ -315,20 +398,20 @@ namespace KenyaStreetSim.RealWorld
             RealKenyaBiome biome = KenyaRealWorldElevation.ClassifyBiome((float)cLat, (float)cLon);
 
             var arch = new KenyaArchitectureMeshBuilder();
-            var occupiedZones = new List<(Vector2 pos, float radius)>(32);
+            var occupiedZones = new List<(Vector2 pos, float radius)>(48);
 
-            // Reserve generous space around every roundabout so buildings NEVER encroach on roundabout rings or outer guardrails!
-            for (int i = 0; i < tileRoundabouts.Count; i++)
-                occupiedZones.Add((tileRoundabouts[i].centerXZ, tileRoundabouts[i].OuterRadius + 9.0f));
+            // Reserve generous space around every roundabout in the 3x3 neighborhood so buildings NEVER encroach!
+            for (int i = 0; i < nearRoundabouts.Count; i++)
+                occupiedZones.Add((nearRoundabouts[i].centerXZ, nearRoundabouts[i].OuterRadius + 10.5f));
 
-            // 1. 3D Kenyan Terrain Patch (natural sunlit highland verge & urban concrete paving shading, parks protected!)
-            BuildTileTerrain(tile, tileMinW, allGroundEdges, tileRoundabouts);
+            // 1. High-Res 40x40 3D Kenyan Terrain Patch (zero tile cracks, clean roundabout/road carving & urban cabro shading!)
+            BuildTileTerrain(tile, tileMinW, nearGroundEdges, nearRoundabouts);
 
-            // 2. Clean Continuous Mitered ETS2 Roads, Flower/Tree Central Medians, Modern Box-Girder Expressway,
-            //    Guarded Seamless Roundabouts & Heavy-Vehicle Side-Street Restriction Portals!
+            // 2. Silk-Smooth Bezier-Curved ETS2 Roads, Tapered Modern Box-Girder Expressways, Right-Side-Up 3D Roundabouts!
+            var poiApronMb = new MeshBuilder();
             if (tileEdges.Count > 0 || tileRoundabouts.Count > 0)
             {
-                BuildTileRoadsAndRoundabouts(tile, tileMinW, tileMaxW, tileEdges, groundEdges, allGroundEdges, elevatedEdges, tileRoundabouts, biome, arch);
+                BuildTileRoadsAndRoundabouts(tile, tileMinW, tileMaxW, tileEdges, groundEdges, nearGroundEdges, nearElevatedEdges, tileRoundabouts, nearRoundabouts, biome, arch);
             }
 
             // 3. Water plane near Indian Ocean or major lakes
@@ -337,26 +420,28 @@ namespace KenyaStreetSim.RealWorld
                 BuildWaterPlane(tile, tileMinW, cell, (float)cLat, (float)cLon);
             }
 
-            // 4. Town Identity Welcome Signs for every Kenyan settlement in this tile (never on tarmac or piercing Expressway!)
+            // 4. Town Identity Welcome Signs (strictly off-road verified; elevated city expressways are now real drivable roads in World.Edges!)
             var setIndices = World.GetSettlementsInCell(cx, cz);
             for (int i = 0; i < setIndices.Count; i++)
             {
-                BuildSettlementIdentitySign(tile, tileMinW, World.Settlements[setIndices[i]], allGroundEdges, elevatedEdges, tileRoundabouts);
+                var st = World.Settlements[setIndices[i]];
+                BuildSettlementIdentitySign(tile, tileMinW, st, nearGroundEdges, nearElevatedEdges, nearRoundabouts);
             }
 
-            // 5. Realistic POIs & Sculpted Kenyan Landmarks (strictly verified clear of ALL roads & roundabouts!)
+            // 5. Realistic POIs & Sculpted Kenyan Landmarks (strictly 9-point off-road verified + paved tarmac driveways!)
             var poiIndices = World.GetPoisInCell(cx, cz);
             for (int i = 0; i < poiIndices.Count; i++)
             {
                 var poi = World.Pois[poiIndices[i]];
-                BuildPoiStructure(tile, tileMinW, poi, tileEdges, allGroundEdges, elevatedEdges, tileRoundabouts, occupiedZones, arch);
+                BuildPoiStructure(tile, tileMinW, poi, tileEdges, nearGroundEdges, nearElevatedEdges, nearRoundabouts, occupiedZones, arch, poiApronMb);
             }
+            EmitTileMesh(tile, "Roads_PoiDriveways", poiApronMb, Assets != null ? Assets.matTarmac : null, withCollider: true);
 
             // 6. Real OSM Cantilever Traffic Signals in this tile (strictly off road tarmac & clear of Expressway!)
-            BuildTileTrafficSignals(tileMinW, allGroundEdges, elevatedEdges, tileRoundabouts, cx, cz, arch);
+            BuildTileTrafficSignals(tileMinW, nearGroundEdges, nearElevatedEdges, nearRoundabouts, cx, cz, arch);
 
-            // 7. Authentic District-Driven Kenyan Buildings, Dwellings & Street Decorations (FULL 9-point footprint clearance!)
-            BuildContextPropsAndFlora(tile, tileMinW, tileMaxW, tileEdges, allGroundEdges, elevatedEdges, tileRoundabouts, biome, occupiedZones, cx, cz, arch);
+            // 7. Authentic District-Driven Kenyan Buildings, Dwellings & Street Decorations (3x3 exact clearance!)
+            BuildContextPropsAndFlora(tile, tileMinW, tileMaxW, tileEdges, nearGroundEdges, nearElevatedEdges, nearRoundabouts, biome, occupiedZones, cx, cz, arch);
 
             // 8. Emit all batched architectural & street-furniture meshes for this 512 m tile (~15 draw calls total!)
             arch.EmitAllMeshes(tile.root.transform, $"{cx}_{cz}", Assets, tile.ownedMeshes, GetFallbackLitMat());
@@ -368,21 +453,21 @@ namespace KenyaStreetSim.RealWorld
         {
             if (edge.startNode < 0 || edge.endNode < 0 || edge.startNode >= World.Nodes.Length || edge.endNode >= World.Nodes.Length)
                 return false;
-            return World.Nodes[edge.startNode].Layer > 0 && World.Nodes[edge.endNode].Layer > 0;
+            return GetNodeLift(edge.startNode) > 1.2f && GetNodeLift(edge.endNode) > 1.2f;
         }
 
         private float GetNodeLift(int nodeId)
         {
-            if (nodeId < 0 || nodeId >= World.Nodes.Length) return 0.08f;
-            return World.Nodes[nodeId].DeckLiftMeters();
+            if (World == null || nodeId < 0 || nodeId >= World.Nodes.Length) return 0.08f;
+            return World.GetNodeEffectiveLift(nodeId);
         }
 
         // =====================================================================
-        // 1. TERRAIN MESH (WITH URBAN PAVING SHADING & PARK PROTECTION!)
+        // 1. SEAMLESS HIGH-RES 40x40 TERRAIN MESH (ZERO TILE CRACKS & CLEAN CARVING!)
         // =====================================================================
-        private void BuildTileTerrain(StreamedTile tile, Vector2 tileMinW, List<RoadEdge> groundEdges, List<KenyaRoundabout> rbts)
+        private void BuildTileTerrain(StreamedTile tile, Vector2 tileMinW, List<RoadEdge> seamEdges, List<KenyaRoundabout> nearRbts)
         {
-            const int N = 16;
+            const int N = 40;
             float cell = KenyaWorldData.SpatialCellSize;
             float step = cell / N;
 
@@ -397,10 +482,10 @@ namespace KenyaStreetSim.RealWorld
             };
             tile.ownedTextures.Add(biomeTex);
 
-            Color urbanPave = new Color(0.32f, 0.32f, 0.31f, 1f);
-            Color residentialEarth = new Color(0.28f, 0.34f, 0.21f, 1f);
-            Color industrialPave = new Color(0.37f, 0.35f, 0.32f, 1f);
-            Color naturalVerge = new Color(0.27f, 0.33f, 0.19f, 1f);
+            Color urbanPave = new Color(0.45f, 0.44f, 0.41f, 1f);
+            Color residentialEarth = new Color(0.30f, 0.37f, 0.22f, 1f);
+            Color industrialPave = new Color(0.44f, 0.41f, 0.37f, 1f);
+            Color naturalVerge = new Color(0.28f, 0.36f, 0.19f, 1f);
 
             for (int iz = 0; iz <= N; iz++)
             {
@@ -412,25 +497,24 @@ namespace KenyaStreetSim.RealWorld
                     World.Projection.WorldToLatLon(w, out double lat, out double lon);
                     float y = KenyaRealWorldElevation.SampleElevationAtLatLon((float)lat, (float)lon);
 
-                    float roadDist = MinDistToEdges(w, groundEdges, out float nearHalfW);
+                    float edgeClear = MinEdgeClearance(w, seamEdges);
                     float depress = 0f;
-                    if (roadDist < nearHalfW + 7f)
-                        depress = Mathf.Max(depress, Mathf.Clamp01(1f - Mathf.Max(0f, roadDist - nearHalfW) / 7f));
-                    for (int r = 0; r < rbts.Count; r++)
+                    if (edgeClear < 8.5f)
+                        depress = Mathf.Max(depress, Mathf.Clamp01(1f - Mathf.Max(0f, edgeClear) / 8.5f));
+                    for (int r = 0; r < nearRbts.Count; r++)
                     {
-                        float dr = Vector2.Distance(w, rbts[r].centerXZ);
-                        if (dr < rbts[r].OuterRadius + 6f)
-                            depress = Mathf.Max(depress, Mathf.Clamp01(1f - Mathf.Max(0f, dr - rbts[r].OuterRadius) / 6f));
+                        float dr = Vector2.Distance(w, nearRbts[r].centerXZ);
+                        if (dr < nearRbts[r].OuterRadius + 10f)
+                            depress = Mathf.Max(depress, Mathf.Clamp01(1f - Mathf.Max(0f, dr - nearRbts[r].OuterRadius) / 10f));
                     }
-                    y -= 0.25f * depress;
+                    y -= 0.34f * depress;
 
                     int idx = iz * (N + 1) + ix;
                     verts[idx] = new Vector3(lx, y, lz);
                     uvs[idx] = new Vector2((float)ix / N, (float)iz / N);
 
                     Color col = KenyaRealWorldElevation.GetBiomeGroundColor((float)lat, (float)lon, w);
-                    // Tone down overly bright turf to realistic sunlit East African earth/highland grass
-                    col = Color.Lerp(col, naturalVerge, 0.22f);
+                    col = Color.Lerp(col, naturalVerge, 0.14f);
                     if (!World.IsInsideAnyPark(w))
                     {
                         var dz = World.FindDistrictAt(w);
@@ -438,12 +522,13 @@ namespace KenyaStreetSim.RealWorld
                         {
                             float dRatio = Mathf.Clamp01(1f - Vector2.Distance(w, dz.xz) / Mathf.Max(1f, dz.radiusM));
                             float blend = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(dRatio * 1.45f));
-                            if (dz.kind == KenyaDistrictKind.CBDCore || dz.kind == KenyaDistrictKind.FinancialHighrise || dz.kind == KenyaDistrictKind.CommercialDense)
-                                col = Color.Lerp(col, urbanPave, blend * 0.88f);
+                            if (dz.kind == KenyaDistrictKind.CBDCore || dz.kind == KenyaDistrictKind.FinancialHighrise ||
+                                dz.kind == KenyaDistrictKind.CommercialDense || dz.kind == KenyaDistrictKind.CoastalSwahili)
+                                col = Color.Lerp(col, urbanPave, blend * 0.92f);
                             else if (dz.kind == KenyaDistrictKind.IndustrialWarehouse)
-                                col = Color.Lerp(col, industrialPave, blend * 0.85f);
+                                col = Color.Lerp(col, industrialPave, blend * 0.88f);
                             else if (dz.kind == KenyaDistrictKind.ResidentialApartments)
-                                col = Color.Lerp(col, residentialEarth, blend * 0.62f);
+                                col = Color.Lerp(col, residentialEarth, blend * 0.52f);
                         }
                     }
                     biomeTex.SetPixel(ix, iz, col);
@@ -539,37 +624,22 @@ namespace KenyaStreetSim.RealWorld
 
         private List<RoadSpineSample> BuildSmoothedRoadSpine(RoadEdge edge, float startLift, float endLift, bool humpBridge)
         {
-            // 1) Gentle Chaikin corner smoothing on interior vertices (locks exact start & end junction nodes!)
-            var raw = edge.points;
-            var smooth = new List<Vector2>(raw.Length * 2);
-            smooth.Add(raw[0]);
-            if (raw.Length >= 3)
-            {
-                for (int k = 0; k < raw.Length - 1; k++)
-                {
-                    Vector2 p0 = raw[k];
-                    Vector2 p1 = raw[k + 1];
-                    float d = Vector2.Distance(p0, p1);
-                    if (k > 0 && d > 3.0f) smooth.Add(Vector2.Lerp(p0, p1, 0.22f));
-                    if (k < raw.Length - 2 && d > 3.0f) smooth.Add(Vector2.Lerp(p0, p1, 0.78f));
-                }
-            }
-            smooth.Add(raw[raw.Length - 1]);
-
-            // 2) Uniformly subdivide into crisp ~6.5 m continuous spine samples
-            var pts = new List<Vector2>(smooth.Count * 2);
+            // edge.points already has exact C1-continuous symmetric Quadratic-Bezier fillets baked globally
+            // in KenyaWorldData.SmoothRoadNetworkGeometry() — uniformly subdivide into crisp ~4.5 m spine samples!
+            var smooth = edge.points;
+            var pts = new List<Vector2>(smooth.Length * 2);
             pts.Add(smooth[0]);
-            for (int k = 0; k < smooth.Count - 1; k++)
+            for (int k = 0; k < smooth.Length - 1; k++)
             {
                 Vector2 a = smooth[k];
                 Vector2 b = smooth[k + 1];
                 float len = Vector2.Distance(a, b);
-                if (len < 0.25f) continue;
-                int sub = Mathf.Max(1, Mathf.CeilToInt(len / 6.5f));
+                if (len < 0.20f) continue;
+                int sub = Mathf.Max(1, Mathf.CeilToInt(len / 4.5f));
                 for (int s = 1; s <= sub; s++)
                     pts.Add(Vector2.Lerp(a, b, (float)s / sub));
             }
-            if (pts.Count < 2) pts.Add(raw[raw.Length - 1]);
+            if (pts.Count < 2) pts.Add(edge.points[edge.points.Length - 1]);
 
             float totalLen = 0f;
             var arcs = new float[pts.Count];
@@ -596,16 +666,15 @@ namespace KenyaStreetSim.RealWorld
                 Vector2 fwd = avgFwd.sqrMagnitude > 1e-5f ? avgFwd.normalized : dNext;
                 Vector2 right = new Vector2(fwd.y, -fwd.x);
 
-                // Exact clamped miter vector so continuous road quads meet with ZERO V-gaps and ZERO inner-corner spikes!
                 Vector2 mSum = rPrev + rNext;
                 Vector2 miterDir = mSum.sqrMagnitude > 1e-5f ? mSum.normalized : right;
-                float miterDot = Mathf.Clamp(Vector2.Dot(miterDir, rNext), 0.72f, 1.0f);
+                float miterDot = Mathf.Clamp(Vector2.Dot(miterDir, rNext), 0.78f, 1.0f);
                 Vector2 miterR = miterDir / miterDot;
 
                 float f = Mathf.Clamp01(arcs[i] / totalLen);
                 float lift = ComputeSmoothDeckLift(startLift, endLift, f, humpBridge);
                 float gY = KenyaRealWorldElevation.SampleElevationAtWorld(World, p);
-                bool elev = lift > 1.2f;
+                bool elev = lift > 0.45f;
                 spine.Add(new RoadSpineSample
                 {
                     pos = p,
@@ -624,8 +693,8 @@ namespace KenyaStreetSim.RealWorld
 
         private void BuildTileRoadsAndRoundabouts(
             StreamedTile tile, Vector2 tileMinW, Vector2 tileMaxW,
-            List<RoadEdge> tileEdges, List<RoadEdge> groundEdges, List<RoadEdge> allGroundEdges, List<RoadEdge> elevatedEdges,
-            List<KenyaRoundabout> tileRoundabouts, RealKenyaBiome biome,
+            List<RoadEdge> tileEdges, List<RoadEdge> groundEdges, List<RoadEdge> nearGroundEdges, List<RoadEdge> nearElevatedEdges,
+            List<KenyaRoundabout> tileRoundabouts, List<KenyaRoundabout> nearRoundabouts, RealKenyaBiome biome,
             KenyaArchitectureMeshBuilder arch)
         {
             var tarmacMb        = new MeshBuilder();
@@ -642,27 +711,33 @@ namespace KenyaStreetSim.RealWorld
 
             var junctionNodes = new Dictionary<int, (float halfW, float lift, float prioY, int degree, bool hasRamp)>();
 
-            // Precompute all ground & elevated junction nodes across visible roads in this tile
-            for (int ei = 0; ei < tileEdges.Count; ei++)
+            // Precompute all ground & elevated junction nodes across 3x3 neighborhood visible roads
+            for (int ei = 0; ei < nearGroundEdges.Count; ei++)
             {
-                var ed = tileEdges[ei];
+                var ed = nearGroundEdges[ei];
+                if (ed.IsMeshSuppressed) continue;
+                float hw = ed.HalfWidthMeters();
+                float py = ed.PriorityLayerOffset();
+                AccumNodeInfo(ed.startNode, hw, GetNodeLift(ed.startNode), py, ed.IsLinkRamp, junctionNodes);
+                AccumNodeInfo(ed.endNode,   hw, GetNodeLift(ed.endNode),   py, ed.IsLinkRamp, junctionNodes);
+            }
+            for (int ei = 0; ei < nearElevatedEdges.Count; ei++)
+            {
+                var ed = nearElevatedEdges[ei];
                 float hw = ed.HalfWidthMeters();
                 float py = ed.PriorityLayerOffset();
                 AccumNodeInfo(ed.startNode, hw, GetNodeLift(ed.startNode), py, ed.IsLinkRamp, junctionNodes);
                 AccumNodeInfo(ed.endNode,   hw, GetNodeLift(ed.endNode),   py, ed.IsLinkRamp, junctionNodes);
             }
 
-            var groundJunctionCenters = new List<(Vector2 pos, float clearR)>(48);
+            var groundJunctionCenters = new List<(Vector2 pos, float clearR)>(64);
             var elevatedMergeNodes = new List<Vector2>(16);
 
-            // Include degree>=3 junction nodes from ALL edges in this cell (including suppressed dual-cw twins!)
-            // so cross-streets entering the far side of a unified FL_DIVIDED boulevard ALWAYS cleanly open the
-            // green central median & lane lines across the entire intersection box!
-            var allCellEdgeIds = World.GetEdgesInCell(tile.cx, tile.cz);
-            var fullNodeDeg = new Dictionary<int, (int deg, float maxHw, float lift)>(64);
-            for (int i = 0; i < allCellEdgeIds.Count; i++)
+            // Include degree>=3 junction nodes from ALL ground edges in 3x3 neighborhood (including suppressed dual-cw twins!)
+            var fullNodeDeg = new Dictionary<int, (int deg, float maxHw, float lift)>(96);
+            for (int i = 0; i < nearGroundEdges.Count; i++)
             {
-                var ed = World.Edges[allCellEdgeIds[i]];
+                var ed = nearGroundEdges[i];
                 if (ed.IsRoundabout) continue;
                 float hw = ed.HalfWidthMeters();
                 int sn = ed.startNode, en = ed.endNode;
@@ -677,7 +752,7 @@ namespace KenyaStreetSim.RealWorld
                 if (kv.Value.lift < 1.2f && kv.Value.deg >= 3)
                 {
                     Vector2 nw = World.Nodes[kv.Key].xz;
-                    groundJunctionCenters.Add((nw, Mathf.Clamp(kv.Value.maxHw + 3.4f, 8.0f, 13.5f)));
+                    groundJunctionCenters.Add((nw, Mathf.Clamp(kv.Value.maxHw + 3.6f, 8.2f, 14.0f)));
                 }
             }
             foreach (var kv in junctionNodes)
@@ -689,23 +764,24 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            int pierBudget = 44;
+            int pierBudget = 56;
             int lampBudget = 200;
             int guardrailBudget = 60;
             int medianTreeBudget = 72;
-            int restrictionGateBudget = 28;
+            int restrictionGateBudget = 24;
             var placedLampPoints = new List<Vector2>(96);
             var placedMedianTrees = new List<Vector2>(48);
             var paintedCrosswalks = new List<Vector2>(48);
-            var majorGroundEdges = new List<RoadEdge>(groundEdges.Count);
-            for (int i = 0; i < allGroundEdges.Count; i++)
-                if (allGroundEdges[i].IsMajorHeavyRoute) majorGroundEdges.Add(allGroundEdges[i]);
+            var majorGroundEdges = new List<RoadEdge>(nearGroundEdges.Count);
+            for (int i = 0; i < nearGroundEdges.Count; i++)
+                if (nearGroundEdges[i].IsMajorHeavyRoute) majorGroundEdges.Add(nearGroundEdges[i]);
 
+            // STRICT BIOME-ACCURATE MEDIAN AVENUE TREES (NEVER coconut palms in Nakuru/Highlands/Rift!)
             GameObject medianTreePrefab = biome == RealKenyaBiome.Coast
                 ? (Assets?.treePalm ?? Assets?.treeJacaranda)
-                : (biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.AridNorth
-                    ? (Assets?.treeAcacia ?? Assets?.treePalm)
-                    : (Assets?.treeJacaranda ?? Assets?.treePalm));
+                : (biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.AridNorth || biome == RealKenyaBiome.RiftSavanna
+                    ? (Assets?.treeAcacia ?? Assets?.treeJacaranda)
+                    : (Assets?.treeJacaranda ?? Assets?.treePine));
 
             for (int ei = 0; ei < tileEdges.Count; ei++)
             {
@@ -716,7 +792,7 @@ namespace KenyaStreetSim.RealWorld
                 if (edge.IsRoundabout)
                 {
                     Vector2 rMid = edge.points[edge.points.Length / 2];
-                    if (FindNearestRoundabout(rMid, tileRoundabouts, 16f) != null) continue;
+                    if (FindNearestRoundabout(rMid, nearRoundabouts, 16f) != null) continue;
                 }
 
                 float halfW = edge.HalfWidthMeters();
@@ -730,11 +806,29 @@ namespace KenyaStreetSim.RealWorld
 
                 float startLift = GetNodeLift(edge.startNode);
                 float endLift   = GetNodeLift(edge.endNode);
-                bool humpBridge = isMotorway && edge.IsBridge && startLift < 1f && endLift < 1f;
+                // NEVER inflate ground motorway bridges into roller-coaster humps!
+                bool humpBridge = false;
 
                 var spine = BuildSmoothedRoadSpine(edge, startLift, endLift, humpBridge);
                 if (spine.Count < 2) continue;
                 float totalEdgeLen = spine[spine.Count - 1].arc;
+
+                // SEAL ANY ELEVATED DEAD-END STUB WITH A SOLID CRASH BARRIER SO NO COACH EVER FALLS FROM THE SKY!
+                if (World.NodeIsElevatedDeadEnd != null)
+                {
+                    if (edge.startNode >= 0 && edge.startNode < World.NodeIsElevatedDeadEnd.Length && World.NodeIsElevatedDeadEnd[edge.startNode])
+                    {
+                        var sp0 = spine[0];
+                        if (sp0.pos.x >= tileMinW.x && sp0.pos.x < tileMaxW.x && sp0.pos.y >= tileMinW.y && sp0.pos.y < tileMaxW.y)
+                            PlaceElevatedDeadEndBarrier(tile, tileMinW, sp0.pos, sp0.y, Mathf.Atan2(sp0.fwd.x, sp0.fwd.y), halfW, arch);
+                    }
+                    if (edge.endNode >= 0 && edge.endNode < World.NodeIsElevatedDeadEnd.Length && World.NodeIsElevatedDeadEnd[edge.endNode])
+                    {
+                        var spN = spine[spine.Count - 1];
+                        if (spN.pos.x >= tileMinW.x && spN.pos.x < tileMaxW.x && spN.pos.y >= tileMinW.y && spN.pos.y < tileMaxW.y)
+                            PlaceElevatedDeadEndBarrier(tile, tileMinW, spN.pos, spN.y, Mathf.Atan2(-spN.fwd.x, -spN.fwd.y), halfW, arch);
+                    }
+                }
 
                 bool startIsJunc = junctionNodes.TryGetValue(edge.startNode, out var sInfo) && sInfo.degree >= 3 && sInfo.lift < 1.2f;
                 bool endIsJunc   = junctionNodes.TryGetValue(edge.endNode,   out var eInfo) && eInfo.degree >= 3 && eInfo.lift < 1.2f;
@@ -743,16 +837,15 @@ namespace KenyaStreetSim.RealWorld
                 bool startCrosswalkDone = false;
                 bool endCrosswalkDone = false;
 
-                // HEAVY-VEHICLE SIDE-STREET RESTRICTION PORTAL (MAX 2.6m — SMALL CARS ONLY!)
-                // Placed cleanly inside minor side streets branching off Major Bus/Trailer/Cargo Routes!
-                if (!isMajorRoute && !edge.IsRoundabout && startLift < 1.2f && endLift < 1.2f &&
-                    totalEdgeLen >= 13f && restrictionGateBudget > 0 && World.NodeOnMajorRoute != null)
+                // Keep city CBD & urban intersections open & visually complete — only place height gates on suburban narrow lanes!
+                if (!isMajorRoute && edge.context >= RoadContext.PeriUrban && !edge.IsRoundabout && startLift < 1.2f && endLift < 1.2f &&
+                    totalEdgeLen >= 18f && restrictionGateBudget > 0 && World.NodeOnMajorRoute != null)
                 {
                     TryPlaceSideStreetRestrictionGate(tile, tileMinW, tileMaxW, edge, spine, startEnd: true,
-                        fullNodeDeg, majorGroundEdges, elevatedEdges, tileRoundabouts, arch, ref restrictionGateBudget);
+                        fullNodeDeg, majorGroundEdges, nearElevatedEdges, nearRoundabouts, arch, ref restrictionGateBudget);
                     if (restrictionGateBudget > 0)
                         TryPlaceSideStreetRestrictionGate(tile, tileMinW, tileMaxW, edge, spine, startEnd: false,
-                            fullNodeDeg, majorGroundEdges, elevatedEdges, tileRoundabouts, arch, ref restrictionGateBudget);
+                            fullNodeDeg, majorGroundEdges, nearElevatedEdges, nearRoundabouts, arch, ref restrictionGateBudget);
                 }
 
                 float pierArcAccum = 14f;
@@ -780,10 +873,7 @@ namespace KenyaStreetSim.RealWorld
                     bool segElevated = sa.elevated || sb.elevated;
 
                     // SEAMLESS ROUNDABOUT TARMAC TRANSITION (ZERO GRASS GAPS AROUND ROUNDABOUTS!)
-                    // Instead of dropping whole 6–15 m approach segments near the outer rim, clip the inner endpoint
-                    // smoothly onto the roundabout ring midline at (rbtBaseY - 0.006 m) so every approach road
-                    // tucks invisibly & continuously underneath the 3D circular roundabout carriageway!
-                    KenyaRoundabout nearRbt = !segElevated ? FindNearestRoundabout(wMid, tileRoundabouts, 11.0f) : null;
+                    KenyaRoundabout nearRbt = !segElevated ? FindNearestRoundabout(wMid, nearRoundabouts, 11.0f) : null;
                     if (nearRbt != null)
                     {
                         float da = Vector2.Distance(sa.pos, nearRbt.centerXZ);
@@ -794,7 +884,7 @@ namespace KenyaStreetSim.RealWorld
                             prevHadMedian = false;
                             continue;
                         }
-                        float rbtY = KenyaRealWorldElevation.SampleElevationAtWorld(World, nearRbt.centerXZ) + 0.112f;
+                        float rbtY = KenyaRealWorldElevation.SampleElevationAtWorld(World, nearRbt.centerXZ) + 0.145f;
                         if (da < nearRbt.OuterRadius + 1.5f)
                         {
                             if (da < nearRbt.ringRadius)
@@ -802,7 +892,7 @@ namespace KenyaStreetSim.RealWorld
                                 Vector2 radial = (sa.pos - nearRbt.centerXZ);
                                 if (radial.sqrMagnitude > 1e-4f) sa.pos = nearRbt.centerXZ + radial.normalized * nearRbt.ringRadius;
                             }
-                            sa.y = rbtY - 0.006f;
+                            sa.y = Mathf.Max(rbtY, sa.groundY + 0.14f) - 0.008f;
                         }
                         if (db < nearRbt.OuterRadius + 1.5f)
                         {
@@ -811,7 +901,7 @@ namespace KenyaStreetSim.RealWorld
                                 Vector2 radial = (sb.pos - nearRbt.centerXZ);
                                 if (radial.sqrMagnitude > 1e-4f) sb.pos = nearRbt.centerXZ + radial.normalized * nearRbt.ringRadius;
                             }
-                            sb.y = rbtY - 0.006f;
+                            sb.y = Mathf.Max(rbtY, sb.groundY + 0.14f) - 0.008f;
                         }
                         wMid = (sa.pos + sb.pos) * 0.5f;
                     }
@@ -829,20 +919,19 @@ namespace KenyaStreetSim.RealWorld
                     else
                         tarmacMb.AddQuad(aL, aR, bL, bR, new Vector2(0f, v0), new Vector2(isDivided ? 3.5f : 2f, v0), new Vector2(0f, v1), new Vector2(isDivided ? 3.5f : 2f, v1));
 
-                    bool inJunctionClear = !segElevated && IsNearAnyJunction(wMid, groundJunctionCenters, 0.45f);
+                    bool inJunctionClear = !segElevated && IsNearAnyJunction(wMid, groundJunctionCenters, 2.25f);
                     bool inRbtApron = nearRbt != null && Vector2.Distance(wMid, nearRbt.centerXZ) < nearRbt.OuterRadius + 6.5f;
-                    bool underExpressway = !segElevated && IsUnderElevatedExpressway(wMid, elevatedEdges, 17.5f);
+                    bool underExpressway = !segElevated && IsUnderElevatedExpressway(wMid, nearElevatedEdges, 17.5f);
                     float segYawRad = Mathf.Atan2(sa.fwd.x, sa.fwd.y);
-                    float segYawDeg = segYawRad * Mathf.Rad2Deg;
 
                     if (segElevated)
                     {
-                        // MODERN CIVIL-ENGINEERING PRECAST SEGMENTAL TRAPEZOIDAL BOX-GIRDER ELEVATED EXPRESSWAY!
-                        float wingOutW = halfW + 0.52f;    // Cantilevered deck overhang slab
-                        float fasciaDrop = 0.42f;          // Crisp concrete deck fascia edge
-                        float spineTopW = Mathf.Max(2.6f, halfW * 0.68f);
-                        float spineBotW = Mathf.Max(2.1f, halfW * 0.52f);
-                        float boxDepth = 1.62f;            // Deep structural concrete box-girder spine
+                        // SMOOTH TAPERED PRECAST SEGMENTAL TRAPEZOIDAL BOX-GIRDER ELEVATED EXPRESSWAY!
+                        // Smoothly tapers box depth & parapet walls along ramp climbs so ZERO 1.62m concrete cliffs drop onto ground tarmac!
+                        float minLift = Mathf.Min(sa.lift, sb.lift);
+                        float avgLift = (sa.lift + sb.lift) * 0.5f;
+                        float wingOutW = halfW + 0.52f;
+                        float fasciaDrop = Mathf.Lerp(0.18f, 0.42f, Mathf.Clamp01((avgLift - 0.35f) / 2.0f));
 
                         Vector3 wALTop = new Vector3(sa.pos.x - sa.miterR.x * wingOutW - tileMinW.x, sa.y + 0.02f,       sa.pos.y - sa.miterR.y * wingOutW - tileMinW.y);
                         Vector3 wARTop = new Vector3(sa.pos.x + sa.miterR.x * wingOutW - tileMinW.x, sa.y + 0.02f,       sa.pos.y + sa.miterR.y * wingOutW - tileMinW.y);
@@ -854,67 +943,95 @@ namespace KenyaStreetSim.RealWorld
                         Vector3 wBLBot = new Vector3(sb.pos.x - sb.miterR.x * wingOutW - tileMinW.x, sb.y - fasciaDrop,  sb.pos.y - sb.miterR.y * wingOutW - tileMinW.y);
                         Vector3 wBRBot = new Vector3(sb.pos.x + sb.miterR.x * wingOutW - tileMinW.x, sb.y - fasciaDrop,  sb.pos.y + sb.miterR.y * wingOutW - tileMinW.y);
 
-                        Vector3 hAL    = new Vector3(sa.pos.x - sa.miterR.x * spineTopW - tileMinW.x, sa.y - 0.72f,      sa.pos.y - sa.miterR.y * spineTopW - tileMinW.y);
-                        Vector3 hAR    = new Vector3(sa.pos.x + sa.miterR.x * spineTopW - tileMinW.x, sa.y - 0.72f,      sa.pos.y + sa.miterR.y * spineTopW - tileMinW.y);
-                        Vector3 hBL    = new Vector3(sb.pos.x - sb.miterR.x * spineTopW - tileMinW.x, sb.y - 0.72f,      sb.pos.y - sb.miterR.y * spineTopW - tileMinW.y);
-                        Vector3 hBR    = new Vector3(sb.pos.x + sb.miterR.x * spineTopW - tileMinW.x, sb.y - 0.72f,      sb.pos.y + sb.miterR.y * spineTopW - tileMinW.y);
-
-                        Vector3 uAL    = new Vector3(sa.pos.x - sa.miterR.x * spineBotW - tileMinW.x, sa.y - boxDepth,   sa.pos.y - sa.miterR.y * spineBotW - tileMinW.y);
-                        Vector3 uAR    = new Vector3(sa.pos.x + sa.miterR.x * spineBotW - tileMinW.x, sa.y - boxDepth,   sa.pos.y + sa.miterR.y * spineBotW - tileMinW.y);
-                        Vector3 uBL    = new Vector3(sb.pos.x - sb.miterR.x * spineBotW - tileMinW.x, sb.y - boxDepth,   sb.pos.y - sb.miterR.y * spineBotW - tileMinW.y);
-                        Vector3 uBR    = new Vector3(sb.pos.x + sb.miterR.x * spineBotW - tileMinW.x, sb.y - boxDepth,   sb.pos.y + sb.miterR.y * spineBotW - tileMinW.y);
-
-                        // Concrete cantilevered top shoulders, vertical edge fascias, sloped wing haunches, sloped box webs & flat box soffit!
                         viaductMb.AddQuad(wALTop, aL,     wBLTop, bL,     new Vector2(0f, v0), new Vector2(0.35f, v0), new Vector2(0f, v1), new Vector2(0.35f, v1));
                         viaductMb.AddQuad(aR,     wARTop, bR,     wBRTop, new Vector2(0f, v0), new Vector2(0.35f, v0), new Vector2(0f, v1), new Vector2(0.35f, v1));
                         viaductMb.AddQuad(wALTop, wALBot, wBLTop, wBLBot, new Vector2(0f, v0), new Vector2(0.4f, v0),  new Vector2(0f, v1), new Vector2(0.4f, v1));
                         viaductMb.AddQuad(wARBot, wARTop, wBRBot, wBRTop, new Vector2(0f, v0), new Vector2(0.4f, v0),  new Vector2(0f, v1), new Vector2(0.4f, v1));
-                        viaductMb.AddQuad(wALBot, hAL,    wBLBot, hBL,    new Vector2(0f, v0), new Vector2(1.0f, v0),  new Vector2(0f, v1), new Vector2(1.0f, v1));
-                        viaductMb.AddQuad(hAR,    wARBot, hBR,    wBRBot, new Vector2(0f, v0), new Vector2(1.0f, v0),  new Vector2(0f, v1), new Vector2(1.0f, v1));
-                        viaductMb.AddQuad(hAL,    uAL,    hBL,    uBL,    new Vector2(0f, v0), new Vector2(0.8f, v0),  new Vector2(0f, v1), new Vector2(0.8f, v1));
-                        viaductMb.AddQuad(uAR,    hAR,    uBR,    hBR,    new Vector2(0f, v0), new Vector2(0.8f, v0),  new Vector2(0f, v1), new Vector2(0.8f, v1));
-                        viaductMb.AddQuad(uAR,    uAL,    uBR,    uBL,    new Vector2(0f, v0), new Vector2(2.0f, v0),  new Vector2(0f, v1), new Vector2(2.0f, v1));
+
+                        float boxDepth = 0.42f;
+                        if (minLift >= 2.2f)
+                        {
+                            // Full tapered precast box-girder spine cleanly elevated above ground traffic!
+                            float spineTopW = Mathf.Max(2.6f, halfW * 0.68f);
+                            float spineBotW = Mathf.Max(2.1f, halfW * 0.52f);
+                            float boxScale = Mathf.Clamp01((minLift - 2.2f) / 3.0f);
+                            boxDepth = Mathf.Lerp(0.55f, 1.62f, boxScale);
+                            float haunchDrop = Mathf.Lerp(0.46f, 0.72f, boxScale);
+
+                            Vector3 hAL = new Vector3(sa.pos.x - sa.miterR.x * spineTopW - tileMinW.x, sa.y - haunchDrop, sa.pos.y - sa.miterR.y * spineTopW - tileMinW.y);
+                            Vector3 hAR = new Vector3(sa.pos.x + sa.miterR.x * spineTopW - tileMinW.x, sa.y - haunchDrop, sa.pos.y + sa.miterR.y * spineTopW - tileMinW.y);
+                            Vector3 hBL = new Vector3(sb.pos.x - sb.miterR.x * spineTopW - tileMinW.x, sb.y - haunchDrop, sb.pos.y - sb.miterR.y * spineTopW - tileMinW.y);
+                            Vector3 hBR = new Vector3(sb.pos.x + sb.miterR.x * spineTopW - tileMinW.x, sb.y - haunchDrop, sb.pos.y + sb.miterR.y * spineTopW - tileMinW.y);
+
+                            Vector3 uAL = new Vector3(sa.pos.x - sa.miterR.x * spineBotW - tileMinW.x, sa.y - boxDepth,   sa.pos.y - sa.miterR.y * spineBotW - tileMinW.y);
+                            Vector3 uAR = new Vector3(sa.pos.x + sa.miterR.x * spineBotW - tileMinW.x, sa.y - boxDepth,   sa.pos.y + sa.miterR.y * spineBotW - tileMinW.y);
+                            Vector3 uBL = new Vector3(sb.pos.x - sb.miterR.x * spineBotW - tileMinW.x, sb.y - boxDepth,   sb.pos.y - sb.miterR.y * spineBotW - tileMinW.y);
+                            Vector3 uBR = new Vector3(sb.pos.x + sb.miterR.x * spineBotW - tileMinW.x, sb.y - boxDepth,   sb.pos.y + sb.miterR.y * spineBotW - tileMinW.y);
+
+                            viaductMb.AddQuad(wALBot, hAL,    wBLBot, hBL,    new Vector2(0f, v0), new Vector2(1.0f, v0),  new Vector2(0f, v1), new Vector2(1.0f, v1));
+                            viaductMb.AddQuad(hAR,    wARBot, hBR,    wBRBot, new Vector2(0f, v0), new Vector2(1.0f, v0),  new Vector2(0f, v1), new Vector2(1.0f, v1));
+                            viaductMb.AddQuad(hAL,    uAL,    hBL,    uBL,    new Vector2(0f, v0), new Vector2(0.8f, v0),  new Vector2(0f, v1), new Vector2(0.8f, v1));
+                            viaductMb.AddQuad(uAR,    hAR,    uBR,    hBR,    new Vector2(0f, v0), new Vector2(0.8f, v0),  new Vector2(0f, v1), new Vector2(0.8f, v1));
+                            viaductMb.AddQuad(uAR,    uAL,    uBR,    uBL,    new Vector2(0f, v0), new Vector2(2.0f, v0),  new Vector2(0f, v1), new Vector2(2.0f, v1));
+
+                            ribArcAccum += slen;
+                            if (!edge.IsLinkRamp && !IsNearAnyPoint(wMid, elevatedMergeNodes, 34f) && ribArcAccum >= 14f && minLift >= 5.0f)
+                            {
+                                ribArcAccum = 0f;
+                                Vector3 ribPos = new Vector3(sa.pos.x - tileMinW.x, sa.y - boxDepth + 0.08f, sa.pos.y - tileMinW.y);
+                                KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, ribPos, segYawRad, Vector3.zero, new Vector3(spineBotW * 1.94f, 0.12f, 0.28f));
+                            }
+                        }
+                        else if (avgLift >= 0.40f && IsStrictlyOffTarmac(wMid, nearGroundEdges, nearRoundabouts, 0.5f))
+                        {
+                            // Clean solid concrete ramp abutment embankment down to earth ONLY when NOT above another ground road!
+                            Vector3 gAL = new Vector3(sa.pos.x - sa.miterR.x * (wingOutW + 0.35f) - tileMinW.x, sa.groundY - 0.55f, sa.pos.y - sa.miterR.y * (wingOutW + 0.35f) - tileMinW.y);
+                            Vector3 gAR = new Vector3(sa.pos.x + sa.miterR.x * (wingOutW + 0.35f) - tileMinW.x, sa.groundY - 0.55f, sa.pos.y + sa.miterR.y * (wingOutW + 0.35f) - tileMinW.y);
+                            Vector3 gBL = new Vector3(sb.pos.x - sb.miterR.x * (wingOutW + 0.35f) - tileMinW.x, sb.groundY - 0.55f, sb.pos.y - sb.miterR.y * (wingOutW + 0.35f) - tileMinW.y);
+                            Vector3 gBR = new Vector3(sb.pos.x + sb.miterR.x * (wingOutW + 0.35f) - tileMinW.x, sb.groundY - 0.55f, sb.pos.y + sb.miterR.y * (wingOutW + 0.35f) - tileMinW.y);
+                            viaductMb.AddQuad(wALBot, gAL, wBLBot, gBL, new Vector2(0f, v0), new Vector2(1f, v0), new Vector2(0f, v1), new Vector2(1f, v1));
+                            viaductMb.AddQuad(gAR, wARBot, gBR, wBRBot, new Vector2(0f, v0), new Vector2(1f, v0), new Vector2(0f, v1), new Vector2(1f, v1));
+                        }
 
                         bool nearElevMerge = IsNearAnyPoint(wMid, elevatedMergeNodes, 34f);
-                        // Flush structural concrete underside seam ribs ONLY on wide main Expressway viaducts (never protruding past narrow ramps!)
-                        ribArcAccum += slen;
-                        if (!edge.IsLinkRamp && !nearElevMerge && ribArcAccum >= 14f && sa.lift >= 4.5f)
+                        float wallScale = Mathf.Clamp01((avgLift - 0.45f) / 1.75f);
+                        if (wallScale > 0.15f)
                         {
-                            ribArcAccum = 0f;
-                            Vector3 ribPos = new Vector3(sa.pos.x - tileMinW.x, sa.y - boxDepth + 0.08f, sa.pos.y - tileMinW.y);
-                            KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, ribPos, segYawRad, Vector3.zero, new Vector3(spineBotW * 1.94f, 0.12f, 0.28f));
-                        }
+                            if (!nearElevMerge && !edge.IsLinkRamp)
+                            {
+                                AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, -(halfW + 0.24f), 0.24f, 1.08f * wallScale, v0, v1);
+                                AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, +(halfW + 0.24f), 0.24f, 1.08f * wallScale, v0, v1);
+                                if (wallScale > 0.7f)
+                                {
+                                    AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, -(halfW + 0.24f), 1.32f, 0.09f);
+                                    AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, -(halfW + 0.24f), 1.56f, 0.08f);
+                                    AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, +(halfW + 0.24f), 1.32f, 0.09f);
+                                    AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, +(halfW + 0.24f), 1.56f, 0.08f);
+                                }
+                            }
+                            else if (edge.IsLinkRamp && !IsNearAnyPoint(wMid, elevatedMergeNodes, 24f))
+                            {
+                                AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, -(halfW + 0.20f), 0.20f, 1.00f * wallScale, v0, v1);
+                                AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, +(halfW + 0.20f), 0.20f, 1.00f * wallScale, v0, v1);
+                                if (wallScale > 0.7f)
+                                {
+                                    AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, -(halfW + 0.20f), 1.24f, 0.08f);
+                                    AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, +(halfW + 0.20f), 1.24f, 0.08f);
+                                }
+                            }
 
-                        if (!nearElevMerge && !edge.IsLinkRamp)
-                        {
-                            AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, -(halfW + 0.24f), 0.24f, 1.08f, v0, v1);
-                            AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, +(halfW + 0.24f), 0.24f, 1.08f, v0, v1);
-                            // Modern galvanized twin-rail steel crash barrier topper above concrete parapet!
-                            AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, -(halfW + 0.24f), 1.32f, 0.09f);
-                            AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, -(halfW + 0.24f), 1.56f, 0.08f);
-                            AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, +(halfW + 0.24f), 1.32f, 0.09f);
-                            AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, +(halfW + 0.24f), 1.56f, 0.08f);
-                        }
-                        else if (edge.IsLinkRamp && !IsNearAnyPoint(wMid, elevatedMergeNodes, 24f))
-                        {
-                            AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, -(halfW + 0.20f), 0.20f, 1.00f, v0, v1);
-                            AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, +(halfW + 0.20f), 0.20f, 1.00f, v0, v1);
-                            AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, -(halfW + 0.20f), 1.24f, 0.08f);
-                            AddMiteredSteelTopRail(steelRailMb, sa, sb, tileMinW, +(halfW + 0.20f), 1.24f, 0.08f);
-                        }
-
-                        // Central sloped concrete New Jersey barrier separating opposing 3-lane Expressway decks!
-                        if (isDivided && !nearElevMerge)
-                        {
-                            AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, 0f, medHalfW * 0.48f, 1.12f, v0, v1);
+                            if (isDivided && !nearElevMerge && wallScale > 0.5f)
+                            {
+                                AddMiteredJerseyWall(viaductMb, sa, sb, tileMinW, 0f, medHalfW * 0.48f, 1.12f * wallScale, v0, v1);
+                            }
                         }
 
                         pierArcAccum += slen;
-                        if (pierArcAccum >= 30f && pierBudget > 0 && sa.lift >= 4.2f && !nearElevMerge &&
-                            FindNearestRoundabout(sa.pos, tileRoundabouts, 14f) == null)
+                        if (pierArcAccum >= 26f && pierBudget > 0 && sa.lift >= 4.0f && !nearElevMerge &&
+                            FindNearestRoundabout(sa.pos, nearRoundabouts, 12f) == null)
                         {
                             pierArcAccum = 0f;
-                            if (BuildClearanceSafeViaductPier(arch, sa.pos, sa.right, segYawRad, halfW, edge.IsLinkRamp, sa.groundY, sa.lift - boxDepth, tileMinW, allGroundEdges, tileRoundabouts))
+                            if (BuildClearanceSafeViaductPier(arch, sa.pos, sa.right, segYawRad, halfW, edge.IsLinkRamp, sa.groundY, sa.lift - boxDepth, tileMinW, nearGroundEdges, nearRoundabouts))
                                 pierBudget--;
                         }
                     }
@@ -929,14 +1046,11 @@ namespace KenyaStreetSim.RealWorld
                             AddMiteredCentralMedian(viaductMb, rbtGrassMb, sa, sb, tileMinW, medHalfW, 0.26f, v0, v1);
                             Vector3 medCenterLocal = new Vector3(wMid.x - tileMinW.x, (sa.y + sb.y) * 0.5f + 0.26f, wMid.y - tileMinW.y);
 
-                            // Continuous mid-road sculpted evergreen hedges + Nairobi Bougainvillea & Marigold flowerbeds!
                             if (medHalfW >= 0.72f && slen >= 1.6f)
                             {
                                 arch.AddMedianFlowerBedAndHedge(medCenterLocal, segYawRad, Mathf.Min(slen, 7.2f), medHalfW, ei * 31 + i);
                             }
 
-                            // Avenue trees (Jacarandas / Royal Palms / Acacias) planted cleanly down the center median!
-                            // Automatically stays lush low flowers under the Elevated Expressway so zero branches clip the viaduct!
                             medianTreeAccum += slen;
                             if (medianTreeAccum >= 18f && medianTreeBudget > 0 && !underExpressway && medianTreePrefab != null &&
                                 medHalfW >= 0.85f && !IsNearAnyPoint(wMid, placedLampPoints, 7.5f) && !IsNearAnyPoint(wMid, placedMedianTrees, 15f))
@@ -948,7 +1062,6 @@ namespace KenyaStreetSim.RealWorld
                                     medCenterLocal + Vector3.up * 0.06f, ((ei * 73 + i * 29) % 360), 0.78f);
                             }
 
-                            // Clean rounded concrete bullnose start cap
                             if (!prevHadMedian)
                                 AddMedianBullnoseCap(arch, new Vector3(sa.pos.x - tileMinW.x, sa.y, sa.pos.y - tileMinW.y), segYawRad, medHalfW);
                             prevHadMedian = true;
@@ -966,10 +1079,10 @@ namespace KenyaStreetSim.RealWorld
                             {
                                 float swW = isMajorRoute ? (edge.roadClass <= RealRoadClass.Primary ? 3.2f : 2.5f) : 1.75f;
                                 float kerbH = 0.22f;
-                                // STRICT PER-SIDE CLEARANCE CHECK against ALL ground roads & roundabouts!
-                                if (IsSidewalkClearOfOtherRoads(wMid, -sa.right, halfW, swW, edge, allGroundEdges, tileRoundabouts))
+                                // STRICT MULTI-POINT PER-SIDE CLEARANCE CHECK against ALL 3x3 ground roads & roundabouts!
+                                if (IsSidewalkClearOfOtherRoads(sa.pos, wMid, sb.pos, -sa.right, halfW, swW, edge, nearGroundEdges, nearRoundabouts))
                                     AddMiteredCitySidewalk(cabroMb, viaductMb, sa, sb, tileMinW, -1f, halfW, swW, kerbH, v0, v1);
-                                if (IsSidewalkClearOfOtherRoads(wMid, sa.right, halfW, swW, edge, allGroundEdges, tileRoundabouts))
+                                if (IsSidewalkClearOfOtherRoads(sa.pos, wMid, sb.pos, sa.right, halfW, swW, edge, nearGroundEdges, nearRoundabouts))
                                     AddMiteredCitySidewalk(cabroMb, viaductMb, sa, sb, tileMinW, +1f, halfW, swW, kerbH, v0, v1);
                             }
                         }
@@ -983,11 +1096,29 @@ namespace KenyaStreetSim.RealWorld
                             Vector3 sBR = new Vector3(sb.pos.x + sb.miterR.x * (halfW + shW) - tileMinW.x, sb.y + drop, sb.pos.y + sb.miterR.y * (halfW + shW) - tileMinW.y);
                             murramMb.AddQuad(sAL, aL - Vector3.up * 0.03f, sBL, bL - Vector3.up * 0.03f, new Vector2(0f, v0), new Vector2(1f, v0), new Vector2(0f, v1), new Vector2(1f, v1));
                             murramMb.AddQuad(aR - Vector3.up * 0.03f, sAR, bR - Vector3.up * 0.03f, sBR, new Vector2(0f, v0), new Vector2(1f, v0), new Vector2(0f, v1), new Vector2(1f, v1));
+
+                            if (isMajorRoute && guardrailBudget > 0 && slen >= 3.5f)
+                            {
+                                float turnDot = Vector2.Dot(sa.fwd, sb.fwd);
+                                if (turnDot < 0.992f)
+                                {
+                                    float crossZ = sa.fwd.x * sb.fwd.y - sa.fwd.y * sb.fwd.x;
+                                    float outerSign = crossZ > 0f ? +1f : -1f;
+                                    Vector2 grW = wMid + sa.right * (outerSign * (halfW + 0.75f));
+                                    if (IsStrictlyOffTarmac(grW, nearGroundEdges, nearRoundabouts, 0.45f))
+                                    {
+                                        Vector3 grLocal = new Vector3(grW.x - tileMinW.x, (sa.y + sb.y) * 0.5f, grW.y - tileMinW.y);
+                                        arch.AddHighwayCurveGuardrail(grLocal, segYawRad + (outerSign < 0f ? Mathf.PI : 0f), Mathf.Min(slen + 0.4f, 6.5f), addChevron: (i % 2 == 0));
+                                        guardrailBudget--;
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // CRISP MITERED ETS2 ROAD MARKINGS (ZERO crisscrossing inside junctions/roundabouts!)
-                    if (!edge.IsUnpaved && !inJunctionClear && !inRbtApron)
+                    // CRISP MITERED ETS2 ROAD MARKINGS (ZERO crisscrossing inside junctions/roundabouts/zebra crosswalks!)
+                    bool nearPaintedCrosswalk = !segElevated && IsNearAnyPoint(wMid, paintedCrosswalks, 5.8f);
+                    if (!edge.IsUnpaved && !inJunctionClear && !inRbtApron && !nearPaintedCrosswalk)
                     {
                         float lineY = 0.032f;
                         float edgeOff = Mathf.Max(1.6f, halfW - 0.38f);
@@ -1045,7 +1176,6 @@ namespace KenyaStreetSim.RealWorld
                             }
                         }
 
-                        // SINGLE DEDUPLICATED ZEBRA CROSSWALK, KEEP-LEFT STOP BAR & LANE ARROW ON MAJOR ROUTES!
                         if (inCity && isMajorRoute && !segElevated && totalEdgeLen >= 26f && (nearRbt == null || Vector2.Distance(wMid, nearRbt.centerXZ) > nearRbt.OuterRadius + 10f))
                         {
                             float arcMid = (sa.arc + sb.arc) * 0.5f;
@@ -1070,7 +1200,7 @@ namespace KenyaStreetSim.RealWorld
                     lampArcAccum += slen;
                     float lampSpacing = segElevated ? 34f : (edge.context == RoadContext.CBD ? 28f : 34f);
                     if (lampArcAccum >= lampSpacing && lampBudget > 0 && !inJunctionClear && !inRbtApron &&
-                        (segElevated || (inCity && isMajorRoute)))
+                        ((segElevated && sa.lift >= 3.5f) || (!segElevated && inCity && isMajorRoute)))
                     {
                         lampArcAccum = 0f;
                         if (segElevated)
@@ -1101,8 +1231,8 @@ namespace KenyaStreetSim.RealWorld
                         }
                         else
                         {
-                            Vector2 lposW = sa.pos + sa.right * (halfW + 1.25f);
-                            if (IsStrictlyOffTarmac(lposW, allGroundEdges, tileRoundabouts, 0.75f) && !IsNearAnyPoint(lposW, placedLampPoints, 18f))
+                            Vector2 lposW = sa.pos + sa.right * (halfW + 1.45f);
+                            if (IsStrictlyOffTarmac(lposW, nearGroundEdges, nearRoundabouts, 1.05f) && !IsNearAnyPoint(lposW, placedLampPoints, 18f))
                             {
                                 placedLampPoints.Add(lposW);
                                 Vector3 lp = new Vector3(lposW.x - tileMinW.x, sa.y + 0.22f, lposW.y - tileMinW.y);
@@ -1115,23 +1245,23 @@ namespace KenyaStreetSim.RealWorld
                         }
                     }
 
-                    // 100% OFF-TARMAC PEDESTRIAN SIDEWALK GUARDRAILS (ONLY on genuine wide outer sidewalks, NEVER between parallel lanes or near junctions!)
+                    // 100% OFF-TARMAC PEDESTRIAN SIDEWALK GUARDRAILS (ONLY on genuine wide outer sidewalks, NEVER near junctions!)
                     railArcAccum += slen;
                     if (!segElevated && inCity && isMajorRoute && !inJunctionClear && !inRbtApron &&
-                        railArcAccum >= 20f && guardrailBudget > 0 &&
+                        railArcAccum >= 22f && guardrailBudget > 0 &&
                         (!startIsJunc || sa.arc > startCutR + 14.0f) &&
                         (!endIsJunc   || (totalEdgeLen - sb.arc) > endCutR + 14.0f))
                     {
                         railArcAccum = 0f;
                         float rLen = Mathf.Min(5.8f, slen * 0.80f);
-                        if (rLen >= 2.4f && IsSidewalkClearOfOtherRoads(wMid, sa.right, halfW, 3.0f, edge, allGroundEdges, tileRoundabouts))
+                        if (rLen >= 2.4f && IsSidewalkClearOfOtherRoads(sa.pos, wMid, sb.pos, sa.right, halfW, 3.0f, edge, nearGroundEdges, nearRoundabouts))
                         {
-                            Vector2 gCenter = wMid + sa.right * (halfW + 1.15f);
+                            Vector2 gCenter = wMid + sa.right * (halfW + 1.25f);
                             Vector2 gA = gCenter - sa.fwd * (rLen * 0.5f);
                             Vector2 gB = gCenter + sa.fwd * (rLen * 0.5f);
-                            if (IsSegmentStrictlyOffTarmac(gA, gB, allGroundEdges, tileRoundabouts, 1.85f) &&
-                                !IsNearAnyJunction(gA, groundJunctionCenters, 9.0f) &&
-                                !IsNearAnyJunction(gB, groundJunctionCenters, 9.0f) &&
+                            if (IsSegmentStrictlyOffTarmac(gA, gB, nearGroundEdges, nearRoundabouts, 1.15f) &&
+                                !IsNearAnyJunction(gA, groundJunctionCenters, 10.0f) &&
+                                !IsNearAnyJunction(gB, groundJunctionCenters, 10.0f) &&
                                 !IsNearAnyPoint(gCenter, paintedCrosswalks, 12.0f))
                             {
                                 arch.AddKenyanPedestrianGuardrail(new Vector3(gCenter.x - tileMinW.x, (sa.y + sb.y) * 0.5f + 0.22f, gCenter.y - tileMinW.y), segYawRad, rLen);
@@ -1142,14 +1272,15 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // Generously seal ALL non-roundabout intersections with crisp dark tarmac pads (ZERO grass gaps or corner cracks!)
+            // Clean flush intersection tarmac pads ONLY at genuine >=3-way junctions (plus neat flush cul-de-sac caps at deg==1; NO protruding lollipop blobs!)
             foreach (var kv in junctionNodes)
             {
+                if (kv.Value.degree == 2) continue; // Degree-2 joints are already C1-Bezier-continuous with zero gaps!
                 Vector2 nw = World.Nodes[kv.Key].xz;
                 if (nw.x < tileMinW.x || nw.x >= tileMaxW.x || nw.y < tileMinW.y || nw.y >= tileMaxW.y) continue;
-                if (kv.Value.lift < 1.2f && FindNearestRoundabout(nw, tileRoundabouts, 6.5f) != null) continue;
+                if (kv.Value.lift < 1.2f && FindNearestRoundabout(nw, nearRoundabouts, 7.5f) != null) continue;
 
-                float r = kv.Value.halfW + 1.55f;
+                float r = kv.Value.degree >= 3 ? (kv.Value.halfW + 0.72f) : (kv.Value.halfW * 0.96f);
                 float lift = kv.Value.lift;
                 float y = KenyaRealWorldElevation.SampleElevationAtWorld(World, nw) + lift + (lift > 1.2f ? -0.005f : (kv.Value.prioY - 0.005f));
                 Vector3 c = new Vector3(nw.x - tileMinW.x, y, nw.y - tileMinW.y);
@@ -1173,16 +1304,15 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // FIRST-CLASS REAL 3D GUARDED KENYAN ROUNDABOUTS (Seamless Tarmac Ring + Outer Apron + Outer Curved Guardrails
-            // + Alternating Black/White Kerb + Directional Chevron Boards + Floral Domed Lawn + Monument & Trees!)
+            // FIRST-CLASS REAL 3D GUARDED KENYAN ROUNDABOUTS (Fixed upward winding — ALL 153 roundabouts visible & driveable!)
             for (int ri = 0; ri < tileRoundabouts.Count; ri++)
             {
                 var rbt = tileRoundabouts[ri];
                 if (rbt.centerXZ.x < tileMinW.x || rbt.centerXZ.x >= tileMaxW.x ||
                     rbt.centerXZ.y < tileMinW.y || rbt.centerXZ.y >= tileMaxW.y) continue;
-                bool rbtUnderExp = IsUnderElevatedExpressway(rbt.centerXZ, elevatedEdges, rbt.OuterRadius + 10f);
+                bool rbtUnderExp = IsUnderElevatedExpressway(rbt.centerXZ, nearElevatedEdges, rbt.OuterRadius + 10f);
                 BuildReal3DKenyanRoundabout(
-                    tile, tileMinW, rbt, biome, rbtUnderExp, allGroundEdges,
+                    tile, tileMinW, rbt, biome, rbtUnderExp, nearGroundEdges,
                     tarmacMb, cabroMb, whiteMb, viaductMb, rbtBlackKerbMb, rbtGrassMb, rbtFlowerMagMb, rbtFlowerGoldMb, arch);
             }
 
@@ -1234,7 +1364,7 @@ namespace KenyaStreetSim.RealWorld
             if (FindNearestRoundabout(gateW, tileRoundabouts, 7.5f) != null) return;
             if (IsNearAnyPoint(gateW, tile.restrictedGates, 14f)) return;
             // Must be strictly clear of EVERY Major Bus/Cargo Route so no restriction portal ever intrudes onto a major highway!
-            if (MinDistToEdges(gateW, majorGroundEdges, out float mhw) < mhw + 3.2f) return;
+            if (MinEdgeClearance(gateW, majorGroundEdges) < 3.4f) return;
             if (IsUnderElevatedExpressway(gateW, elevatedEdges, 10f)) return;
 
             float minorHw = minorEdge.HalfWidthMeters();
@@ -1274,19 +1404,28 @@ namespace KenyaStreetSim.RealWorld
             KenyaArchitectureMeshBuilder arch)
         {
             const int segs = 36;
-            float baseY = KenyaRealWorldElevation.SampleElevationAtWorld(World, rbt.centerXZ) + 0.112f;
+            // Sample max local ground elevation around the roundabout ring so sloped terrain NEVER swallows tarmac!
+            float maxRimGroundY = KenyaRealWorldElevation.SampleElevationAtWorld(World, rbt.centerXZ);
+            for (int k = 0; k < 8; k++)
+            {
+                float a = (k / 8f) * Mathf.PI * 2f;
+                Vector2 rp = rbt.centerXZ + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rbt.OuterRadius;
+                float ry = KenyaRealWorldElevation.SampleElevationAtWorld(World, rp);
+                if (ry > maxRimGroundY) maxRimGroundY = ry;
+            }
+            float baseY = maxRimGroundY + 0.145f;
             Vector3 c = new Vector3(rbt.centerXZ.x - tileMinW.x, baseY, rbt.centerXZ.y - tileMinW.y);
 
             float inR = rbt.InnerRadius;
             float outR = rbt.OuterRadius;
-            float apronOutR = outR + 0.95f;
+            float apronOutR = outR + 1.05f;
             float swOutR = apronOutR + 2.65f;
             float midR = (inR + outR) * 0.5f;
             float kerbInner = Mathf.Max(2.2f, inR - 0.85f);
             float kerbH = 0.28f;
             float outerKerbH = 0.22f;
 
-            // 1. Seamless 36-segment circular tarmac annulus + outer paved shoulder apron + crisp lane lines + outer guardrails!
+            // 1. Seamless 36-segment UPWARD-FACING circular tarmac annulus + outer paved shoulder + crisp lane lines + outer guardrails!
             for (int i = 0; i < segs; i++)
             {
                 float a0 = (i / (float)segs) * Mathf.PI * 2f;
@@ -1300,7 +1439,8 @@ namespace KenyaStreetSim.RealWorld
                 Vector3 i1 = new Vector3(c.x + c1 * inR,       baseY, c.z + s1 * inR);
                 Vector3 o0 = new Vector3(c.x + c0 * apronOutR, baseY, c.z + s0 * apronOutR);
                 Vector3 o1 = new Vector3(c.x + c1 * apronOutR, baseY, c.z + s1 * apronOutR);
-                tarmacMb.AddQuad(o0, i0, o1, i1, new Vector2(0f, i * 0.35f), new Vector2(2.4f, i * 0.35f), new Vector2(0f, (i + 1) * 0.35f), new Vector2(2.4f, (i + 1) * 0.35f));
+                // Winding (i0, o0, i1, o1) => normal points STRICTLY +Y UPWARD!
+                tarmacMb.AddQuad(i0, o0, i1, o1, new Vector2(0f, i * 0.35f), new Vector2(2.4f, i * 0.35f), new Vector2(0f, (i + 1) * 0.35f), new Vector2(2.4f, (i + 1) * 0.35f));
 
                 // Inner crisp white edge ring + dashed circular lane divider(s) + dashed outer GIVE-WAY yield ring
                 float ly = baseY + 0.042f;
@@ -1323,9 +1463,9 @@ namespace KenyaStreetSim.RealWorld
                 Vector2 outCheck0 = rbt.centerXZ + new Vector2(c0, s0) * (apronOutR + 1.15f);
                 Vector2 outCheckM = rbt.centerXZ + new Vector2(cm, sm) * (apronOutR + 1.15f);
                 Vector2 outCheck1 = rbt.centerXZ + new Vector2(c1, s1) * (apronOutR + 1.15f);
-                bool arcClearOfRoads = IsPointClearOfNonRoundaboutRoads(outCheck0, allGroundEdges, 1.35f)
-                                    && IsPointClearOfNonRoundaboutRoads(outCheckM, allGroundEdges, 1.35f)
-                                    && IsPointClearOfNonRoundaboutRoads(outCheck1, allGroundEdges, 1.35f);
+                bool arcClearOfRoads = IsPointClearOfNonRoundaboutRoads(outCheck0, allGroundEdges, 1.45f)
+                                    && IsPointClearOfNonRoundaboutRoads(outCheckM, allGroundEdges, 1.45f)
+                                    && IsPointClearOfNonRoundaboutRoads(outCheck1, allGroundEdges, 1.45f);
                 if (arcClearOfRoads)
                 {
                     Vector3 okB0 = new Vector3(c.x + c0 * apronOutR, baseY - 0.02f,      c.z + s0 * apronOutR);
@@ -1334,15 +1474,15 @@ namespace KenyaStreetSim.RealWorld
                     Vector3 okT1 = new Vector3(c.x + c1 * apronOutR, baseY + outerKerbH, c.z + s1 * apronOutR);
                     Vector3 sw0  = new Vector3(c.x + c0 * swOutR,    baseY + outerKerbH, c.z + s0 * swOutR);
                     Vector3 sw1  = new Vector3(c.x + c1 * swOutR,    baseY + outerKerbH, c.z + s1 * swOutR);
-                    Vector3 sk0  = new Vector3(c.x + c0 * (swOutR + 1.1f), baseY - 0.55f, c.z + s0 * (swOutR + 1.1f));
-                    Vector3 sk1  = new Vector3(c.x + c1 * (swOutR + 1.1f), baseY - 0.55f, c.z + s1 * (swOutR + 1.1f));
+                    Vector3 sk0  = new Vector3(c.x + c0 * (swOutR + 1.2f), baseY - 0.65f, c.z + s0 * (swOutR + 1.2f));
+                    Vector3 sk1  = new Vector3(c.x + c1 * (swOutR + 1.2f), baseY - 0.65f, c.z + s1 * (swOutR + 1.2f));
 
                     MeshBuilder okb = (i % 2 == 0) ? whiteKerbMb : blackKerbMb;
-                    okb.AddQuad(okB1, okT1, okB0, okT0, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
-                    cabroMb.AddQuad(sw0, okT0, sw1, okT1, new Vector2(0f, i * 0.4f), new Vector2(1.2f, i * 0.4f), new Vector2(0f, (i + 1) * 0.4f), new Vector2(1.2f, (i + 1) * 0.4f));
-                    cabroMb.AddQuad(sk0, sw0, sk1, sw1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                    // Outer kerb face points inward toward carriageway; cabro sidewalk top points +Y UPWARD; outer skirt points outward/upward!
+                    okb.AddQuad(okB0, okT0, okB1, okT1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                    cabroMb.AddQuad(okT0, sw0, okT1, sw1, new Vector2(0f, i * 0.4f), new Vector2(1.2f, i * 0.4f), new Vector2(0f, (i + 1) * 0.4f), new Vector2(1.2f, (i + 1) * 0.4f));
+                    cabroMb.AddQuad(sw0, sk0, sw1, sk1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
 
-                    // Guard the roundabout perimeter with crisp curved steel + yellow/black safety guardrails!
                     float grR = apronOutR + 0.42f;
                     Vector3 grA = new Vector3(c.x + c0 * grR, baseY + outerKerbH, c.z + s0 * grR);
                     Vector3 grB = new Vector3(c.x + c1 * grR, baseY + outerKerbH, c.z + s1 * grR);
@@ -1358,15 +1498,16 @@ namespace KenyaStreetSim.RealWorld
                 Vector3 kInT0  = new Vector3(c.x + c0 * kerbInner, baseY + kerbH, c.z + s0 * kerbInner);
                 Vector3 kInT1  = new Vector3(c.x + c1 * kerbInner, baseY + kerbH, c.z + s1 * kerbInner);
 
-                kb.AddQuad(kOutT0, kInT0, kOutT1, kInT1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
-                kb.AddQuad(kOutB0, kOutT0, kOutB1, kOutT1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                // Top of kerb points +Y UPWARD; outer kerb wall faces OUTWARD toward roundabout tarmac!
+                kb.AddQuad(kInT0, kOutT0, kInT1, kOutT1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                kb.AddQuad(kOutB1, kOutT1, kOutB0, kOutT0, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
 
                 // 3. Manicured Lush Green Domed Center Island Lawn
                 float domeY = baseY + kerbH + Mathf.Clamp(kerbInner * 0.055f, 0.20f, 0.72f);
                 Vector3 domeCenter = new Vector3(c.x, domeY, c.z);
                 grassMb.AddTri(domeCenter, kInT1, kInT0, new Vector2(0.5f, 0.5f), new Vector2(1, 0), new Vector2(0, 0));
 
-                // 4. Concentric Kenyan Bougainvillea (Magenta) & Marigold (Gold) Ornamental Flowerbeds!
+                // 4. Concentric Kenyan Bougainvillea (Magenta) & Marigold (Gold) Ornamental Flowerbeds (facing +Y UPWARD!)
                 if (kerbInner >= 3.2f)
                 {
                     float flR1 = kerbInner * 0.78f;
@@ -1377,7 +1518,7 @@ namespace KenyaStreetSim.RealWorld
                     Vector3 fA1 = new Vector3(c.x + c1 * flR1, fy, c.z + s1 * flR1);
                     Vector3 fB0 = new Vector3(c.x + c0 * flR2, fy + 0.16f, c.z + s0 * flR2);
                     Vector3 fB1 = new Vector3(c.x + c1 * flR2, fy + 0.16f, c.z + s1 * flR2);
-                    fb.AddQuad(fA0, fB0, fA1, fB1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                    fb.AddQuad(fB0, fA0, fB1, fA1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
                 }
             }
 
@@ -1417,10 +1558,12 @@ namespace KenyaStreetSim.RealWorld
                 KenyaArchitectureMeshBuilder.AddBox(arch.lampGlow, centerOrigin, 0f, new Vector3(0f, 1.0f, 0f), new Vector3(0.55f, 0.55f, 0.55f));
             }
 
-            // Blooming Jacarandas (Nairobi/Highlands) or Royal Palms (Mombasa/Coast) around the landscaped island!
+            // Blooming Jacarandas (Nairobi/Highlands), Acacias (Rift/Savanna), or Coastal Palms (Mombasa/Coast ONLY!)
             GameObject rbtTree = biome == RealKenyaBiome.Coast
                 ? (Assets?.treePalm ?? Assets?.treeJacaranda)
-                : (Assets?.treeJacaranda ?? Assets?.treePalm);
+                : (biome == RealKenyaBiome.RiftSavanna || biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.AridNorth
+                    ? (Assets?.treeAcacia ?? Assets?.treeJacaranda)
+                    : (Assets?.treeJacaranda ?? Assets?.treePine));
             if (rbtTree != null && inR >= 5.0f)
             {
                 int tCount = inR >= 16f ? 6 : (inR >= 9f ? 4 : 2);
@@ -1475,11 +1618,12 @@ namespace KenyaStreetSim.RealWorld
             float c0 = Mathf.Cos(a0), s0 = Mathf.Sin(a0);
             float c1 = Mathf.Cos(a1), s1 = Mathf.Sin(a1);
             float rIn = r - halfW, rOut = r + halfW;
+            // Winding (rIn, rOut, rIn, rOut) => normal points STRICTLY +Y UPWARD!
             mb.AddQuad(
-                new Vector3(c.x + c0 * rOut, y, c.z + s0 * rOut),
                 new Vector3(c.x + c0 * rIn,  y, c.z + s0 * rIn),
-                new Vector3(c.x + c1 * rOut, y, c.z + s1 * rOut),
+                new Vector3(c.x + c0 * rOut, y, c.z + s0 * rOut),
                 new Vector3(c.x + c1 * rIn,  y, c.z + s1 * rIn),
+                new Vector3(c.x + c1 * rOut, y, c.z + s1 * rOut),
                 Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
         }
 
@@ -1559,28 +1703,37 @@ namespace KenyaStreetSim.RealWorld
         }
 
         private static bool IsSidewalkClearOfOtherRoads(
-            Vector2 roadMid, Vector2 sideDir, float selfHalfW, float swW,
+            Vector2 saPos, Vector2 roadMid, Vector2 sbPos, Vector2 sideDir, float selfHalfW, float swW,
             RoadEdge self, List<RoadEdge> groundEdges, List<KenyaRoundabout> rbts)
         {
-            Vector2 swOuter = roadMid + sideDir * (selfHalfW + swW * 0.65f);
-            for (int r = 0; r < rbts.Count; r++)
+            // Check 3 longitudinal points (sa, mid, sb) x 2 lateral depths (curb edge & outer sidewalk edge)
+            // against EVERY other ground road & roundabout so raised curbs NEVER poke into cross-streets!
+            for (int p = 0; p < 3; p++)
             {
-                float lim = rbts[r].OuterRadius + 1.8f;
-                if ((swOuter - rbts[r].centerXZ).sqrMagnitude < lim * lim) return false;
-            }
-            for (int i = 0; i < groundEdges.Count; i++)
-            {
-                var other = groundEdges[i];
-                if (other.id == self.id || other.IsRoundabout) continue;
-                float ohw = other.HalfWidthMeters();
-                float pad = ohw + 1.8f;
-                if (swOuter.x < other.boundsMin.x - pad || swOuter.x > other.boundsMax.x + pad ||
-                    swOuter.y < other.boundsMin.y - pad || swOuter.y > other.boundsMax.y + pad) continue;
-                var pts = other.points;
-                for (int k = 0; k < pts.Length - 1; k++)
+                Vector2 basePt = p == 0 ? saPos : (p == 1 ? roadMid : sbPos);
+                for (int l = 0; l < 2; l++)
                 {
-                    if (DistPointSegment(swOuter, pts[k], pts[k + 1], out _) < ohw + 0.65f)
-                        return false;
+                    Vector2 check = basePt + sideDir * (selfHalfW + (l == 0 ? 0.65f : swW + 0.15f));
+                    for (int r = 0; r < rbts.Count; r++)
+                    {
+                        float lim = rbts[r].OuterRadius + 2.0f;
+                        if ((check - rbts[r].centerXZ).sqrMagnitude < lim * lim) return false;
+                    }
+                    for (int i = 0; i < groundEdges.Count; i++)
+                    {
+                        var other = groundEdges[i];
+                        if (other.id == self.id || other.IsRoundabout) continue;
+                        float ohw = other.HalfWidthMeters();
+                        float pad = ohw + 2.0f;
+                        if (check.x < other.boundsMin.x - pad || check.x > other.boundsMax.x + pad ||
+                            check.y < other.boundsMin.y - pad || check.y > other.boundsMax.y + pad) continue;
+                        var pts = other.points;
+                        for (int k = 0; k < pts.Length - 1; k++)
+                        {
+                            if (DistPointSegment(check, pts[k], pts[k + 1], out _) < ohw + 0.85f)
+                                return false;
+                        }
+                    }
                 }
             }
             return true;
@@ -1611,12 +1764,11 @@ namespace KenyaStreetSim.RealWorld
             {
                 for (int i = 0; i < rbts.Count; i++)
                 {
-                    float lim = rbts[i].OuterRadius + extraMargin + 1.5f;
+                    float lim = rbts[i].OuterRadius + extraMargin + 1.8f;
                     if ((worldXZ - rbts[i].centerXZ).sqrMagnitude < lim * lim) return false;
                 }
             }
-            float d = MinDistToEdges(worldXZ, groundEdges, out float hw);
-            return d >= hw + extraMargin;
+            return MinEdgeClearance(worldXZ, groundEdges) >= extraMargin;
         }
 
         private static bool IsPointClearOfNonRoundaboutRoads(Vector2 worldXZ, List<RoadEdge> groundEdges, float extraMargin)
@@ -1833,39 +1985,104 @@ namespace KenyaStreetSim.RealWorld
             mb.AddQuad(aTR, aBR, bTR, bBR, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
         }
 
+        private void PlaceElevatedDeadEndBarrier(
+            StreamedTile tile, Vector2 tileMinW, Vector2 posW, float deckY, float yawRad, float halfW, KenyaArchitectureMeshBuilder arch)
+        {
+            Vector3 localPos = new Vector3(posW.x - tileMinW.x, deckY, posW.y - tileMinW.y);
+            arch.AddElevatedDeadEndBarrier(localPos, yawRad, halfW);
+            var colGo = new GameObject("ElevatedDeadEndBarrier");
+            colGo.transform.SetParent(tile.root.transform, false);
+            colGo.transform.localPosition = localPos;
+            colGo.transform.localRotation = Quaternion.Euler(0f, yawRad * Mathf.Rad2Deg, 0f);
+            var bc = colGo.AddComponent<BoxCollider>();
+            bc.center = new Vector3(0f, 1.35f, 0f);
+            bc.size = new Vector3(halfW * 2.05f + 0.6f, 2.7f, 1.0f);
+        }
+
+        private static bool IsInsideDividedMedian(Vector2 worldXZ, List<RoadEdge> allGroundEdges, out Vector2 snappedMedianCenter)
+        {
+            snappedMedianCenter = worldXZ;
+            for (int i = 0; i < allGroundEdges.Count; i++)
+            {
+                var e = allGroundEdges[i];
+                if (!e.IsDivided || e.IsRoundabout || e.points == null || e.points.Length < 2) continue;
+                float medW = e.MedianHalfWidthMeters();
+                if (medW < 0.75f) continue;
+                float pad = e.HalfWidthMeters() + 2f;
+                if (worldXZ.x < e.boundsMin.x - pad || worldXZ.x > e.boundsMax.x + pad ||
+                    worldXZ.y < e.boundsMin.y - pad || worldXZ.y > e.boundsMax.y + pad) continue;
+                var pts = e.points;
+                for (int k = 0; k < pts.Length - 1; k++)
+                {
+                    float d = DistPointSegment(worldXZ, pts[k], pts[k + 1], out Vector2 closest);
+                    if (d <= medW + 1.5f)
+                    {
+                        snappedMedianCenter = closest;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         private static bool BuildClearanceSafeViaductPier(
             KenyaArchitectureMeshBuilder arch, Vector2 centerW, Vector2 right2, float yawRad, float deckHalfW,
             bool isLinkRamp, float groundY, float clearHeight, Vector2 tileMinW, List<RoadEdge> allGroundEdges, List<KenyaRoundabout> rbts)
         {
-            if (clearHeight < 2.2f) return false;
+            if (clearHeight < 1.8f) return false;
             Vector3 baseLocal = new Vector3(centerW.x - tileMinW.x, groundY, centerW.y - tileMinW.y);
 
-            // Narrow on/off-ramps use ONLY a sleek single circular column (NEVER wide portal crossheads over roads!)
+            // Narrow on/off-ramps: single circular column cleanly grounded off tarmac (check center, verge & wider verge so ZERO ramps float!)
             if (isLinkRamp)
             {
-                if (!IsStrictlyOffTarmac(centerW, allGroundEdges, rbts, 1.35f)) return false;
-                arch.AddExpresswaySingleRampColumn(baseLocal, yawRad, clearHeight, deckHalfW);
-                return true;
+                if (IsStrictlyOffTarmac(centerW, allGroundEdges, rbts, 0.70f))
+                {
+                    arch.AddExpresswaySingleRampColumn(baseLocal, yawRad, clearHeight, deckHalfW);
+                    return true;
+                }
+                float[] sideOffs = { deckHalfW + 1.6f, deckHalfW + 3.4f, deckHalfW + 5.2f };
+                for (int oi = 0; oi < sideOffs.Length; oi++)
+                {
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        Vector2 cand = centerW + right2 * (s * sideOffs[oi]);
+                        if (IsStrictlyOffTarmac(cand, allGroundEdges, rbts, 0.70f))
+                        {
+                            arch.AddExpresswaySingleRampColumn(new Vector3(cand.x - tileMinW.x, groundY, cand.y - tileMinW.y), yawRad, clearHeight, deckHalfW);
+                            return true;
+                        }
+                    }
+                }
+                return false;
             }
 
-            // Main Expressway viaduct: check if a central Hammerhead Y-pier fits strictly off tarmac
-            bool centerClear = IsStrictlyOffTarmac(centerW, allGroundEdges, rbts, 1.35f);
-            if (centerClear)
+            // 1) Main Nairobi Expressway viaduct: central Green-Garden Hammerhead pier if strictly off tarmac!
+            if (IsStrictlyOffTarmac(centerW, allGroundEdges, rbts, 1.10f))
             {
                 arch.AddExpresswayHammerheadPier(baseLocal, yawRad, clearHeight, deckHalfW);
                 return true;
             }
 
-            // Otherwise span cleanly over the ground highway ONLY if BOTH outer legs sit strictly OFF tarmac within a tight architectural span!
+            // 2) REAL NAIROBI UHURU HWY / MOMBASA RD LAYOUT: plant the Green-Garden Hammerhead pier directly inside
+            //    the central divided boulevard median (clear of driving lanes on BOTH sides!) just like real 2025/2026 Nairobi!
+            if (IsInsideDividedMedian(centerW, allGroundEdges, out Vector2 medCenter) &&
+                FindNearestRoundabout(medCenter, rbts, 10f) == null)
+            {
+                Vector3 medLocal = new Vector3(medCenter.x - tileMinW.x, groundY, medCenter.y - tileMinW.y);
+                arch.AddExpresswayHammerheadPier(medLocal, yawRad, clearHeight, deckHalfW);
+                return true;
+            }
+
+            // 3) Otherwise span cleanly over the ground highway with a twin-column concrete portal bent!
             MinDistToEdges(centerW, allGroundEdges, out float gHalfW);
-            float spanHalf = Mathf.Max(deckHalfW + 1.4f, gHalfW + 3.0f);
-            float maxTightSpan = deckHalfW + 5.2f;
-            for (int tries = 0; tries < 2 && spanHalf <= maxTightSpan; tries++)
+            float spanHalf = Mathf.Max(deckHalfW + 1.4f, gHalfW + 2.4f);
+            float maxSpan = deckHalfW + 9.5f;
+            for (int tries = 0; tries < 4 && spanHalf <= maxSpan; tries++)
             {
                 Vector2 legLW = centerW - right2 * spanHalf;
                 Vector2 legRW = centerW + right2 * spanHalf;
-                bool lClear = IsStrictlyOffTarmac(legLW, allGroundEdges, rbts, 1.25f);
-                bool rClear = IsStrictlyOffTarmac(legRW, allGroundEdges, rbts, 1.25f);
+                bool lClear = IsStrictlyOffTarmac(legLW, allGroundEdges, rbts, 0.90f);
+                bool rClear = IsStrictlyOffTarmac(legRW, allGroundEdges, rbts, 0.90f);
                 if (lClear && rClear)
                 {
                     arch.AddExpresswayPortalBent(baseLocal, yawRad, clearHeight, spanHalf, true, true);
@@ -1873,7 +2090,7 @@ namespace KenyaStreetSim.RealWorld
                 }
                 spanHalf += 2.2f;
             }
-            return false; // Let the segmental box-girder clear-span cleanly over wide junctions/roundabouts!
+            return false;
         }
 
         private static void AddRibbonStrip(
@@ -1904,11 +2121,11 @@ namespace KenyaStreetSim.RealWorld
         }
 
         // =====================================================================
-        // 3. WATER PLANES
+        // 3. NON-FLOODING REAL LAKE POLYGONS & INDIAN OCEAN WATER (ZERO FLOODED CITIES!)
         // =====================================================================
         private bool ShouldPlaceWaterPlane(float lat, float lon, Vector2 tileMinW, Vector2 tileMaxW)
         {
-            if (lon > 39.55f && lat < -1.55f) return true;
+            if (lon > 39.62f && lat < -1.55f) return true;
             if (World.Lakes != null)
             {
                 for (int i = 0; i < World.Lakes.Length; i++)
@@ -1924,17 +2141,91 @@ namespace KenyaStreetSim.RealWorld
 
         private void BuildWaterPlane(StreamedTile tile, Vector2 tileMinW, float cell, float lat, float lon)
         {
-            float waterY = (lon > 39.55f && lat < -1.55f)
-                ? 0.65f
-                : KenyaRealWorldElevation.SampleElevationAtLatLon(lat, lon) - 0.85f;
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Destroy(go.GetComponent<Collider>());
-            go.name = "KenyaWater";
-            go.transform.SetParent(tile.root.transform, false);
-            go.transform.localPosition = new Vector3(cell * 0.5f, waterY, cell * 0.5f);
-            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            go.transform.localScale = new Vector3(cell, cell, 1f);
-            go.GetComponent<Renderer>().sharedMaterial = Assets != null && Assets.matWater != null ? Assets.matWater : GetFallbackLitMat();
+            // Render ONLY actual Lake polygon basins & deep Indian Ocean water strictly BELOW all roads & city streets!
+            // NEVER floods Kisumu CBD, Mombasa CBD, or lakeside towns with a blind 512m quad!
+            var waterMb = new MeshBuilder();
+            const int G = 16;
+            float step = cell / G;
+            bool isOceanTile = (lon > 39.62f && lat < -1.55f);
+
+            // Pre-find lakes overlapping this tile
+            var tileLakes = new List<WaterOrParkPolygon>();
+            if (World.Lakes != null)
+            {
+                Vector2 tileMaxW = tileMinW + new Vector2(cell, cell);
+                for (int i = 0; i < World.Lakes.Length; i++)
+                {
+                    var l = World.Lakes[i];
+                    if (l.boundsMax.x >= tileMinW.x && l.boundsMin.x <= tileMaxW.x &&
+                        l.boundsMax.y >= tileMinW.y && l.boundsMin.y <= tileMaxW.y)
+                        tileLakes.Add(l);
+                }
+            }
+
+            if (tileLakes.Count == 0 && !isOceanTile) return;
+
+            var tileEdgeIds = World.GetEdgesInCell(tile.cx, tile.cz);
+            var roadCheck = new List<RoadEdge>(tileEdgeIds.Count);
+            for (int i = 0; i < tileEdgeIds.Count; i++) roadCheck.Add(World.Edges[tileEdgeIds[i]]);
+
+            for (int iz = 0; iz < G; iz++)
+            {
+                for (int ix = 0; ix < G; ix++)
+                {
+                    float lx0 = ix * step, lz0 = iz * step;
+                    float lx1 = lx0 + step, lz1 = lz0 + step;
+                    Vector2 wc = tileMinW + new Vector2(lx0 + step * 0.5f, lz0 + step * 0.5f);
+
+                    bool inLake = false;
+                    for (int li = 0; li < tileLakes.Count && !inLake; li++)
+                    {
+                        var l = tileLakes[li];
+                        for (int r = 0; r < l.rings.Length; r++)
+                        {
+                            if (IsPointInRing(wc, l.rings[r])) { inLake = true; break; }
+                        }
+                    }
+
+                    bool inOcean = false;
+                    if (!inLake && isOceanTile)
+                    {
+                        World.Projection.WorldToLatLon(wc, out double pLat, out double pLon);
+                        float gy = KenyaRealWorldElevation.SampleElevationAtLatLon((float)pLat, (float)pLon);
+                        // Only ocean cells strictly off all land roads at true coastal sea edge!
+                        if (pLon > 39.68f && gy <= 1.25f && MinDistToEdges(wc, roadCheck, out float hw) > hw + 28f)
+                            inOcean = true;
+                    }
+
+                    if (!inLake && !inOcean) continue;
+                    // Never flood any road!
+                    if (MinDistToEdges(wc, roadCheck, out float rhw) < rhw + 12f) continue;
+
+                    float groundY = KenyaRealWorldElevation.SampleElevationAtWorld(World, wc);
+                    float wy = inOcean ? 0.28f : (groundY - 0.12f);
+                    waterMb.AddQuad(
+                        new Vector3(lx0, wy, lz0), new Vector3(lx1, wy, lz0),
+                        new Vector3(lx0, wy, lz1), new Vector3(lx1, wy, lz1),
+                        new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1));
+                }
+            }
+
+            EmitTileMesh(tile, "KenyaWater", waterMb, Assets != null ? Assets.matWater : null, withCollider: false);
+        }
+
+        private static bool IsPointInRing(Vector2 pt, Vector2[] poly)
+        {
+            if (poly == null || poly.Length < 3) return false;
+            bool inside = false;
+            int n = poly.Length;
+            for (int i = 0, j = n - 1; i < n; j = i++)
+            {
+                if (((poly[i].y > pt.y) != (poly[j].y > pt.y)) &&
+                    (pt.x < (poly[j].x - poly[i].x) * (pt.y - poly[i].y) / ((poly[j].y - poly[i].y) + 1e-6f) + poly[i].x))
+                {
+                    inside = !inside;
+                }
+            }
+            return inside;
         }
 
         // =====================================================================
@@ -1957,17 +2248,20 @@ namespace KenyaStreetSim.RealWorld
                 _                           => "TRADING CENTRE",
             };
             Vector3 localPos = new Vector3(onRoad.x - tileMinW.x, y, onRoad.y - tileMinW.y);
-            // NEVER build an 8.2 m ground gantry underneath the 8.2 m Elevated Nairobi Expressway!
-            if (s.tier <= SettlementTier.RegionalTown && !IsUnderElevatedExpressway(onRoad, elevatedEdges, 22f))
+            Vector2 right = new Vector2(fwd.y, -fwd.x);
+            // NEVER build an 8.2 m ground gantry underneath the 8.2 m Elevated Expressway OR with legs on crossing tarmac!
+            float gSpan = Mathf.Max(9.5f, hw + 2.4f);
+            bool gantryLegsClear = IsStrictlyOffTarmac(onRoad - right * gSpan, groundEdges, rbts, 1.0f)
+                                && IsStrictlyOffTarmac(onRoad + right * gSpan, groundEdges, rbts, 1.0f);
+            if (s.tier <= SettlementTier.RegionalTown && gantryLegsClear && !IsUnderElevatedExpressway(onRoad, elevatedEdges, 22f))
             {
-                BuildKeNhaGantry(tile.root.transform, localPos, yaw, hw + 2.4f,
+                BuildKeNhaGantry(tile.root.transform, localPos, yaw, gSpan,
                     $"WELCOME TO {s.name.ToUpperInvariant()} {tierLbl}\n{s.biome.ToString().ToUpperInvariant()} REGION • DRIVE SAFELY");
             }
             else
             {
-                Vector2 right = new Vector2(fwd.y, -fwd.x);
-                Vector2 signW = onRoad - right * (hw + 4.5f);
-                if (!IsStrictlyOffTarmac(signW, groundEdges, rbts, 1.5f) || IsUnderElevatedExpressway(signW, elevatedEdges, 16f)) return;
+                Vector2 signW = onRoad - right * (hw + 4.8f);
+                if (!IsStrictlyOffTarmac(signW, groundEdges, rbts, 2.2f) || IsUnderElevatedExpressway(signW, elevatedEdges, 16f)) return;
                 float sy = KenyaRealWorldElevation.SampleElevationAtWorld(World, signW);
                 BuildRoadsidePlaceSign(tile.root.transform, new Vector3(signW.x - tileMinW.x, sy, signW.y - tileMinW.y), yaw,
                     $"{s.name.ToUpperInvariant()}\n{tierLbl}", Assets != null ? Assets.matSignGreen : null);
@@ -1976,64 +2270,113 @@ namespace KenyaStreetSim.RealWorld
 
         // =====================================================================
         // 5. REALISTIC POIs & SCULPTED ARCHITECTURAL KENYAN LANDMARKS
+        //    (TRUE MEASURED FOOTPRINTS + 9-POINT CLEARANCE + PAVED TARMAC APRONS!)
         // =====================================================================
         private void BuildPoiStructure(
             StreamedTile tile, Vector2 tileMinW, KenyaPoi poi,
-            List<RoadEdge> allEdges, List<RoadEdge> allGroundEdges, List<RoadEdge> elevatedEdges,
-            List<KenyaRoundabout> tileRoundabouts, List<(Vector2 pos, float radius)> occupiedZones,
-            KenyaArchitectureMeshBuilder arch)
+            List<RoadEdge> allEdges, List<RoadEdge> nearGroundEdges, List<RoadEdge> nearElevatedEdges,
+            List<KenyaRoundabout> nearRoundabouts, List<(Vector2 pos, float radius)> occupiedZones,
+            KenyaArchitectureMeshBuilder arch, MeshBuilder poiApronMb)
         {
             if (Assets == null) return;
-            bool isTollPlaza = poi.name.ToLowerInvariant().Contains("toll plaza");
-            var searchEdges = isTollPlaza ? allEdges : (allGroundEdges.Count > 0 ? allGroundEdges : allEdges);
-            FindNearestEdgeDirection(poi.xz, searchEdges, out Vector2 nearestOnRoad, out Vector2 roadFwd, out float roadHalfW);
+            string lowName = poi.name.ToLowerInvariant();
+            bool isTollPlaza = lowName.Contains("toll plaza");
+            var searchEdges = isTollPlaza ? (nearElevatedEdges.Count > 0 ? nearElevatedEdges : allEdges)
+                                          : (nearGroundEdges.Count > 0 ? nearGroundEdges : allEdges);
+            if (searchEdges.Count == 0) return;
+
+            FindNearestEdgeDirection(poi.xz, searchEdges, out Vector2 nearestOnRoad, out Vector2 roadFwd, out float roadHalfW, out RoadEdge nearestEdge);
             float yaw = Mathf.Atan2(roadFwd.x, roadFwd.y) * Mathf.Rad2Deg;
             Vector2 right = new Vector2(roadFwd.y, -roadFwd.x);
 
-            bool spansRoad = poi.kind == KenyaPoiKind.Weighbridge || poi.name.Contains("Tusks") || isTollPlaza;
-            float poiFootprintR = poi.kind == KenyaPoiKind.BusTerminal ? 18f
-                                : poi.kind == KenyaPoiKind.HighwayHotel ? 15f
-                                : poi.kind == KenyaPoiKind.Landmark ? 14f
-                                : 11f;
+            bool spansRoad = poi.kind == KenyaPoiKind.Weighbridge || lowName.Contains("tusks") || isTollPlaza;
+
+            // Exact true measured bounding extents (width perpendicular to road, length along road)
+            float fullW, fullL;
+            switch (poi.kind)
+            {
+                case KenyaPoiKind.BusTerminal:   fullW = 28f; fullL = 56f; break;
+                case KenyaPoiKind.HighwayHotel:  fullW = 28f; fullL = 44f; break;
+                case KenyaPoiKind.FuelStation:   fullW = 23f; fullL = 30f; break;
+                case KenyaPoiKind.TownStage:     fullW = 6.5f; fullL = 13f; break;
+                case KenyaPoiKind.Landmark:
+                    if (lowName.Contains("stadium")) { fullW = 68f; fullL = 54f; }
+                    else if (lowName.Contains("kicc") || lowName.Contains("parliament")) { fullW = 46f; fullL = 38f; }
+                    else if (lowName.Contains("fort jesus") || lowName.Contains("port") || lowName.Contains("kilindini")) { fullW = 44f; fullL = 38f; }
+                    else { fullW = 26f; fullL = 24f; }
+                    break;
+                default: fullW = 14f; fullL = 18f; break;
+            }
+            float poiFootprintR = Mathf.Sqrt(fullW * fullW + fullL * fullL) * 0.5f;
+
             Vector2 siteW;
+            float liftY = 0f;
             if (spansRoad)
             {
                 siteW = nearestOnRoad;
+                if (FindNearestRoundabout(siteW, nearRoundabouts, 18f) != null) return;
+                if (isTollPlaza && nearestEdge != null)
+                {
+                    liftY = (GetNodeLift(nearestEdge.startNode) + GetNodeLift(nearestEdge.endNode)) * 0.5f;
+                    // On ground roads, verify both toll canopy pillars sit STRICTLY off tarmac!
+                    if (liftY < 1.5f)
+                    {
+                        float span = Mathf.Max(13f, roadHalfW + 3.5f);
+                        if (!IsStrictlyOffTarmac(siteW - right * span, nearGroundEdges, nearRoundabouts, 0.9f) ||
+                            !IsStrictlyOffTarmac(siteW + right * span, nearGroundEdges, nearRoundabouts, 0.9f))
+                            return;
+                    }
+                }
+                else
+                {
+                    float span = Mathf.Max(10.5f, roadHalfW + 2.6f);
+                    if (!IsStrictlyOffTarmac(siteW - right * span, nearGroundEdges, nearRoundabouts, 0.9f) ||
+                        !IsStrictlyOffTarmac(siteW + right * span, nearGroundEdges, nearRoundabouts, 0.9f))
+                        return;
+                    if (IsUnderElevatedExpressway(siteW, nearElevatedEdges, 18f)) return;
+                }
             }
-            else if (!FindClearPoiSite(poi.xz, nearestOnRoad, right, roadHalfW, poiFootprintR, allGroundEdges, elevatedEdges, tileRoundabouts, out siteW))
+            else
             {
-                // Skip squeezing a non-spanning roadside fuel station or stage onto an adjacent road!
-                if (poi.kind == KenyaPoiKind.FuelStation || poi.kind == KenyaPoiKind.TownStage || poi.kind == KenyaPoiKind.RoadsidePickup)
+                // STRICT 9-POINT ROTATED CLEARANCE AGAINST ALL 3x3 ROADS, ELEVATED DECKS, ROUNDABOUTS & OCCUPIED ZONES!
+                // NEVER falls back to blind PushClearOfRoad — guarantees ZERO POIs EVER clip ANY road!
+                if (!FindClearPoiSite(nearestOnRoad, roadFwd, right, roadHalfW, fullW, fullL, yaw * Mathf.Deg2Rad,
+                    nearGroundEdges, nearElevatedEdges, nearRoundabouts, occupiedZones, out siteW))
                     return;
-                siteW = PushClearOfRoad(poi.xz, nearestOnRoad, right, roadHalfW + poiFootprintR + 8f);
             }
 
-            float occR = poi.kind == KenyaPoiKind.BusTerminal ? 36f
-                       : (poi.name.Contains("Park") ? 72f : poiFootprintR + 12f);
+            float occR = poi.name.Contains("Park") ? 64f : (poiFootprintR + 5.0f);
             occupiedZones.Add((siteW, occR));
 
-            float y = KenyaRealWorldElevation.SampleElevationAtWorld(World, siteW);
+            float y = KenyaRealWorldElevation.SampleElevationAtWorld(World, siteW) + liftY;
             Vector3 localPos = new Vector3(siteW.x - tileMinW.x, y, siteW.y - tileMinW.y);
+
+            // Emit a smooth paved TARMAC ENTRANCE/EXIT DRIVEWAY APRON connecting Bus Terminals, Stages, Petrol Stations & Hotels to the highway!
+            if (!spansRoad && (poi.kind == KenyaPoiKind.BusTerminal || poi.kind == KenyaPoiKind.FuelStation ||
+                               poi.kind == KenyaPoiKind.HighwayHotel || poi.kind == KenyaPoiKind.TownStage))
+            {
+                AddPoiPavedDrivewayApron(poiApronMb, tileMinW, nearestOnRoad, siteW, roadFwd, roadHalfW, fullW, fullL);
+            }
 
             switch (poi.kind)
             {
                 case KenyaPoiKind.BusTerminal:
-                    SpawnPrefabScaled(Assets.prefabBusTerminal, tile.root.transform, $"Terminal_{poi.name}", localPos, yaw, 1.35f);
+                    SpawnPrefabScaled(Assets.prefabBusTerminal, tile.root.transform, $"Terminal_{poi.name}", localPos, yaw, 1.20f);
                     BuildOverheadSignBoard(tile.root.transform, localPos + Vector3.up * 8.2f, yaw,
                         $"MAIN BUS TERMINAL\n{poi.name.ToUpperInvariant()}", new Vector2(15f, 3.2f), Assets.matSignGreen);
-                    SpawnWaitingPassengers(tile.root.transform, localPos, yaw, 8, poi.id);
+                    SpawnWaitingPassengers(tile.root.transform, tileMinW, siteW, localPos, yaw, 8, poi.id, nearGroundEdges, nearRoundabouts);
                     break;
 
                 case KenyaPoiKind.TownStage:
                     SpawnPrefabScaled(Assets.prefabBusStage, tile.root.transform, $"Stage_{poi.name}", localPos, yaw, 1.0f);
                     BuildOverheadSignBoard(tile.root.transform, localPos + Vector3.up * 5.2f, yaw,
                         poi.name.ToUpperInvariant(), new Vector2(9.5f, 2.1f), Assets.matSignGreen);
-                    SpawnWaitingPassengers(tile.root.transform, localPos, yaw, 4, poi.id);
+                    SpawnWaitingPassengers(tile.root.transform, tileMinW, siteW, localPos, yaw, 4, poi.id, nearGroundEdges, nearRoundabouts);
                     break;
 
                 case KenyaPoiKind.HighwayHotel:
-                    SpawnPrefabScaled(Assets.prefabHighwayHotel, tile.root.transform, $"Hotel_{poi.name}", localPos, yaw, 1.25f);
-                    if (poi.name.ToLowerInvariant().Contains("sikh"))
+                    SpawnPrefabScaled(Assets.prefabHighwayHotel, tile.root.transform, $"Hotel_{poi.name}", localPos, yaw, 1.15f);
+                    if (lowName.Contains("sikh"))
                     {
                         CreatePrimitiveBox(tile.root.transform, "GurdwaraHall", localPos + Vector3.up * 5f, new Vector3(22f, 10f, 18f), Assets.matTusksWhite);
                         CreatePrimitiveSphere(tile.root.transform, "GurdwaraDome", localPos + Vector3.up * 12f, new Vector3(9f, 7f, 9f), Assets.matTusksWhite);
@@ -2048,7 +2391,7 @@ namespace KenyaStreetSim.RealWorld
                     break;
 
                 case KenyaPoiKind.FuelStation:
-                    SpawnPrefabScaled(Assets.prefabPetrolStation, tile.root.transform, $"Fuel_{poi.name}", localPos, yaw, 1.05f);
+                    SpawnPrefabScaled(Assets.prefabPetrolStation, tile.root.transform, $"Fuel_{poi.name}", localPos, yaw, 1.0f);
                     BuildOverheadSignBoard(tile.root.transform, localPos + Vector3.up * 6.8f, yaw,
                         poi.name.ToUpperInvariant(), new Vector2(8.5f, 1.6f), Assets.matCraneRed);
                     break;
@@ -2057,6 +2400,47 @@ namespace KenyaStreetSim.RealWorld
                     BuildSculptedKenyanLandmark(tile.root.transform, localPos, yaw, roadHalfW, poi, arch);
                     break;
             }
+        }
+
+        /// <summary>
+        /// Emits a clean flush paved tarmac forecourt + tapered entry/exit slip apron connecting
+        /// a Bus Terminal, Petrol Station, Town Stage or Highway Hotel directly to the adjacent road!
+        /// </summary>
+        private void AddPoiPavedDrivewayApron(
+            MeshBuilder tarmacMb, Vector2 tileMinW, Vector2 roadPt, Vector2 siteW,
+            Vector2 roadFwd, float roadHalfW, float fullW, float fullL)
+        {
+            Vector2 toSite = siteW - roadPt;
+            float dist = toSite.magnitude;
+            if (dist < 1f || dist > 56f) return;
+            Vector2 sideDir = toSite / dist;
+            // Ensure roadFwd is perpendicular to sideDir
+            Vector2 along = new Vector2(-sideDir.y, sideDir.x);
+
+            float roadEdgeDist = Mathf.Max(0.5f, roadHalfW - 0.5f);
+            float siteFarDist = dist + fullW * 0.42f;
+            float halfLRoad = Mathf.Clamp(fullL * 0.48f, 6.5f, 24f);
+            float halfLSite = Mathf.Clamp(fullL * 0.44f, 5.5f, 22f);
+
+            Vector2 rA = roadPt + sideDir * roadEdgeDist - along * halfLRoad;
+            Vector2 rB = roadPt + sideDir * roadEdgeDist + along * halfLRoad;
+            Vector2 sA = roadPt + sideDir * siteFarDist  - along * halfLSite;
+            Vector2 sB = roadPt + sideDir * siteFarDist  + along * halfLSite;
+
+            float yR = KenyaRealWorldElevation.SampleElevationAtWorld(World, roadPt) + 0.082f;
+            float yS = KenyaRealWorldElevation.SampleElevationAtWorld(World, siteW) + 0.075f;
+
+            Vector3 vRA = new Vector3(rA.x - tileMinW.x, yR, rA.y - tileMinW.y);
+            Vector3 vRB = new Vector3(rB.x - tileMinW.x, yR, rB.y - tileMinW.y);
+            Vector3 vSA = new Vector3(sA.x - tileMinW.x, yS, sA.y - tileMinW.y);
+            Vector3 vSB = new Vector3(sB.x - tileMinW.x, yS, sB.y - tileMinW.y);
+
+            // Check orientation so quad normal points +Y UPWARD!
+            Vector3 nrm = Vector3.Cross(vSA - vRA, vRB - vRA);
+            if (nrm.y >= 0f)
+                tarmacMb.AddQuad(vRA, vRB, vSA, vSB, new Vector2(0, 0), new Vector2(3, 0), new Vector2(0, 3), new Vector2(3, 3));
+            else
+                tarmacMb.AddQuad(vRB, vRA, vSB, vSA, new Vector2(0, 0), new Vector2(3, 0), new Vector2(0, 3), new Vector2(3, 3));
         }
 
         private void BuildSculptedKenyanLandmark(
@@ -2334,14 +2718,14 @@ namespace KenyaStreetSim.RealWorld
         {
             if (Assets == null) return;
             var rng = new System.Random((cx * 73856093) ^ (cz * 19349663) ^ 1337);
-            int buildingBudget = 135;
-            int treeBudget = 75;
-            int pedBudget = 28;
-            int streetSignBudget = 16;
-            int planterBudget = 44;
-            int shelterBudget = 8;
+            int buildingBudget = 240;
+            int treeBudget = 136;
+            int pedBudget = 58;
+            int streetSignBudget = 18;
+            int planterBudget = 54;
+            int shelterBudget = 14;
             int billboardBudget = 6;
-            int benchBudget = 18;
+            int benchBudget = 24;
             int kplcPoleBudget = 32;
             bool gantryPlacedInTile = false;
             bool footbridgePlaced = false;
@@ -2356,43 +2740,69 @@ namespace KenyaStreetSim.RealWorld
                 float halfW = edge.HalfWidthMeters();
                 RoadContext ctx = edge.context;
 
-                // 1) KeNHA Green / Expressway Blue Overhead Highway Gantry (ONLY on clear mid-block stretches, NEVER over intersections or below Expressway!)
-                if (!gantryPlacedInTile && edge.roadClass <= RealRoadClass.Trunk && edge.points.Length >= 2 && edge.worldLengthM >= 45f)
+                // 1) KeNHA Green / Expressway Blue Overhead Highway Gantry (legs STRICTLY verified off ALL tarmac & clear of junctions!)
+                if (!gantryPlacedInTile && edge.roadClass <= RealRoadClass.Trunk && edge.points.Length >= 2 && edge.worldLengthM >= 60f)
                 {
                     Vector2 gp = edge.points[edge.points.Length / 2];
-                    bool farFromEnds = Vector2.Distance(gp, edge.points[0]) >= 18f && Vector2.Distance(gp, edge.points[edge.points.Length - 1]) >= 18f;
+                    bool farFromEnds = Vector2.Distance(gp, edge.points[0]) >= 26f && Vector2.Distance(gp, edge.points[edge.points.Length - 1]) >= 26f;
                     if (farFromEnds && gp.x >= tileMinW.x && gp.x < tileMaxW.x && gp.y >= tileMinW.y && gp.y < tileMaxW.y &&
-                        FindNearestRoundabout(gp, tileRoundabouts, 22f) == null &&
-                        (edgeElev || !IsUnderElevatedExpressway(gp, elevatedEdges, 22f)))
+                        FindNearestRoundabout(gp, tileRoundabouts, 26f) == null &&
+                        (edgeElev || !IsUnderElevatedExpressway(gp, elevatedEdges, 24f)))
                     {
                         Vector2 dir = (edge.points[Mathf.Min(edge.points.Length - 1, edge.points.Length / 2 + 1)] - edge.points[Mathf.Max(0, edge.points.Length / 2 - 1)]).normalized;
-                        float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-                        float lift = edgeElev ? GetNodeLift(edge.startNode) : 0f;
-                        float gy = KenyaRealWorldElevation.SampleElevationAtWorld(World, gp) + lift;
-                        string rCode = string.IsNullOrEmpty(edge.routeRef) ? (edge.roadClass == RealRoadClass.Motorway ? "EXP" : "A8") : edge.routeRef;
-                        string rTitle = string.IsNullOrEmpty(edge.name) ? "KENYA NATIONAL HIGHWAY" : edge.name.ToUpperInvariant();
-                        BuildKeNhaGantry(tile.root.transform, new Vector3(gp.x - tileMinW.x, gy, gp.y - tileMinW.y), yaw, halfW + 2.2f,
-                            $"{rCode}  •  {rTitle}\nKEEP LEFT  •  NTSA 80 KPH MAX",
-                            edge.roadClass == RealRoadClass.Motorway ? Assets.matExpresswayCanopy : Assets.matSignGreen);
-                        gantryPlacedInTile = true;
+                        Vector2 rightG = new Vector2(dir.y, -dir.x);
+                        float gSpan = Mathf.Max(9.5f, halfW + 2.4f);
+                        bool legsClear = edgeElev ||
+                            (IsStrictlyOffTarmac(gp - rightG * gSpan, groundEdges, tileRoundabouts, 1.15f) &&
+                             IsStrictlyOffTarmac(gp + rightG * gSpan, groundEdges, tileRoundabouts, 1.15f));
+                        if (legsClear)
+                        {
+                            float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                            float lift = edgeElev ? (GetNodeLift(edge.startNode) + GetNodeLift(edge.endNode)) * 0.5f : 0f;
+                            float gy = KenyaRealWorldElevation.SampleElevationAtWorld(World, gp) + lift;
+                            string rCode = string.IsNullOrEmpty(edge.routeRef) ? (edge.roadClass == RealRoadClass.Motorway ? "EXP" : "A8") : edge.routeRef;
+                            string rTitle = string.IsNullOrEmpty(edge.name) ? "KENYA NATIONAL HIGHWAY" : edge.name.ToUpperInvariant();
+                            BuildKeNhaGantry(tile.root.transform, new Vector3(gp.x - tileMinW.x, gy, gp.y - tileMinW.y), yaw, gSpan,
+                                $"{rCode}  •  {rTitle}\nKEEP LEFT  •  NTSA 80 KPH MAX",
+                                edge.roadClass == RealRoadClass.Motorway ? Assets.matExpresswayCanopy : Assets.matSignGreen);
+                            gantryPlacedInTile = true;
+                        }
                     }
                 }
 
-                // 1b) Pedestrian Footbridge over wide urban ground trunks (NEVER underneath Elevated Expressway!)
+                // 1b) Pedestrian Footbridge over wide straight urban ground trunks (STRICTLY >=48m from ends & BOTH stair landings 100% off ALL roads!)
                 if (!footbridgePlaced && !edgeElev && ctx <= RoadContext.PeriUrban && edge.roadClass == RealRoadClass.Trunk &&
-                    Assets.prefabFootbridge != null && edge.points.Length >= 3)
+                    Assets.prefabFootbridge != null && edge.points.Length >= 3 && edge.worldLengthM >= 110f)
                 {
-                    Vector2 fp = edge.points[edge.points.Length / 3];
-                    if (fp.x >= tileMinW.x && fp.x < tileMaxW.x && fp.y >= tileMinW.y && fp.y < tileMaxW.y &&
-                        FindNearestRoundabout(fp, tileRoundabouts, 24f) == null &&
-                        !IsUnderElevatedExpressway(fp, elevatedEdges, 22f))
+                    int midIdx = edge.points.Length / 2;
+                    Vector2 fp = edge.points[midIdx];
+                    bool farFromEnds = Vector2.Distance(fp, edge.points[0]) >= 48f && Vector2.Distance(fp, edge.points[edge.points.Length - 1]) >= 48f;
+                    if (farFromEnds && fp.x >= tileMinW.x && fp.x < tileMaxW.x && fp.y >= tileMinW.y && fp.y < tileMaxW.y &&
+                        FindNearestRoundabout(fp, tileRoundabouts, 32f) == null &&
+                        !IsUnderElevatedExpressway(fp, elevatedEdges, 26f))
                     {
-                        Vector2 dir = (edge.points[Mathf.Min(edge.points.Length - 1, edge.points.Length / 3 + 1)] - fp).normalized;
-                        float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-                        float fy = KenyaRealWorldElevation.SampleElevationAtWorld(World, fp);
-                        SpawnPrefabScaled(Assets.prefabFootbridge, tile.root.transform, "KenyaPedFootbridge",
-                            new Vector3(fp.x - tileMinW.x, fy, fp.y - tileMinW.y), yaw, 1.15f);
-                        footbridgePlaced = true;
+                        Vector2 dir = (edge.points[Mathf.Min(edge.points.Length - 1, midIdx + 1)] - edge.points[Mathf.Max(0, midIdx - 1)]).normalized;
+                        Vector2 rightF = new Vector2(dir.y, -dir.x);
+                        // Footbridge GLB span is 30 m along local X (scaled 1.0x -> +-15 m) with stairs extending -9 m along local Z!
+                        // Verify BOTH left & right support towers + stair landings are STRICTLY clear of ALL ground roads & roundabouts!
+                        float towerSpan = Mathf.Max(halfW + 3.8f, 13.5f);
+                        Vector2 legL  = fp - rightF * towerSpan;
+                        Vector2 legR  = fp + rightF * towerSpan;
+                        Vector2 stL   = legL - dir * 8.5f;
+                        Vector2 stR   = legR - dir * 8.5f;
+                        if (IsStrictlyOffTarmac(legL, groundEdges, tileRoundabouts, 1.8f) &&
+                            IsStrictlyOffTarmac(legR, groundEdges, tileRoundabouts, 1.8f) &&
+                            IsStrictlyOffTarmac(stL,  groundEdges, tileRoundabouts, 1.8f) &&
+                            IsStrictlyOffTarmac(stR,  groundEdges, tileRoundabouts, 1.8f))
+                        {
+                            float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                            float fy = KenyaRealWorldElevation.SampleElevationAtWorld(World, fp);
+                            SpawnPrefabScaled(Assets.prefabFootbridge, tile.root.transform, "KenyaPedFootbridge",
+                                new Vector3(fp.x - tileMinW.x, fy, fp.y - tileMinW.y), yaw, 1.05f);
+                            occupied.Add((legL, 6.5f));
+                            occupied.Add((legR, 6.5f));
+                            footbridgePlaced = true;
+                        }
                     }
                 }
 
@@ -2421,10 +2831,10 @@ namespace KenyaStreetSim.RealWorld
 
                 if (edgeElev) continue;
 
-                float stepM = ctx == RoadContext.CBD ? 23f
-                            : ctx == RoadContext.Urban ? 28f
-                            : ctx == RoadContext.PeriUrban || ctx == RoadContext.TradingCentre ? 42f
-                            : 56f;
+                float stepM = ctx == RoadContext.CBD ? 16.5f
+                            : ctx == RoadContext.Urban ? 20.5f
+                            : ctx == RoadContext.PeriUrban || ctx == RoadContext.TradingCentre ? 34f
+                            : 52f;
 
                 float distAcc = 6f;
                 for (int k = 0; k < edge.points.Length - 1; k++)
@@ -2449,12 +2859,12 @@ namespace KenyaStreetSim.RealWorld
                         for (int side = -1; side <= 1; side += 2)
                         {
                             // BOULEVARD STREET DECORATIONS (Planters + Jacarandas/Palms, Bus Shelters, Benches, Billboards, KPLC Poles)
-                            // Focused cleanly on Major Bus & Cargo Routes, with strict multi-point off-tarmac clearance!
-                            Vector2 swPos = p + right * (side * (halfW + 2.55f));
+                            // Focused cleanly on Major Bus & Cargo Routes, with strict 3x3 exact signed MinEdgeClearance!
+                            Vector2 swPos = p + right * (side * (halfW + 2.75f));
                             bool swUnderExp = IsUnderElevatedExpressway(swPos, elevatedEdges, 15f);
                             if (ctx <= RoadContext.Urban && edge.IsMajorHeavyRoute &&
-                                IsStrictlyOffTarmac(swPos, groundEdges, tileRoundabouts, 1.35f) &&
-                                IsClearOfRoadsAndOccupied(swPos, 1.55f, groundEdges, occupied))
+                                IsStrictlyOffTarmac(swPos, groundEdges, tileRoundabouts, 1.85f) &&
+                                IsClearOfRoadsAndOccupied(swPos, 1.85f, groundEdges, tileRoundabouts, occupied))
                             {
                                 float swY = KenyaRealWorldElevation.SampleElevationAtWorld(World, swPos) + 0.22f;
                                 Vector3 swLocal = new Vector3(swPos.x - tileMinW.x, swY, swPos.y - tileMinW.y);
@@ -2464,26 +2874,34 @@ namespace KenyaStreetSim.RealWorld
                                 {
                                     arch.AddConcreteTreePlanter(swLocal, faceRad);
                                     GameObject blvdTree = biome == RealKenyaBiome.Coast
-                                        ? (Assets.treePalm ?? Assets.treeJacaranda)
-                                        : (rng.Next(3) != 0 ? Assets.treeJacaranda : Assets.treePalm);
+                                        ? (Assets.treePalm ?? Assets.treeRainforest)
+                                        : (biome == RealKenyaBiome.RiftSavanna || biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.AridNorth
+                                            ? (Assets.treeAcacia ?? Assets.treeJacaranda)
+                                            : (rng.Next(3) != 0 ? Assets.treeJacaranda : Assets.treeRainforest));
                                     if (blvdTree != null)
                                         SpawnPrefabScaled(blvdTree, tile.root.transform, "BoulevardTree", swLocal + Vector3.up * 0.48f, (float)rng.NextDouble() * 360f, 0.72f);
+                                    occupied.Add((swPos, 1.8f));
                                     planterBudget--;
                                 }
                                 else if (shelterBudget > 0 && !swUnderExp && edge.roadClass <= RealRoadClass.Primary && rng.Next(9) == 0)
                                 {
-                                    Vector2 shA = swPos - fwd * 3.2f;
-                                    Vector2 shB = swPos + fwd * 3.2f;
-                                    if (IsSegmentStrictlyOffTarmac(shA, shB, groundEdges, tileRoundabouts, 1.25f))
+                                    Vector2 shCenter = p + right * (side * (halfW + 3.15f));
+                                    Vector2 shA = shCenter - fwd * 3.2f;
+                                    Vector2 shB = shCenter + fwd * 3.2f;
+                                    if (IsSegmentStrictlyOffTarmac(shA, shB, groundEdges, tileRoundabouts, 2.0f) &&
+                                        IsClearOfRoadsAndOccupied(shCenter, 2.2f, groundEdges, tileRoundabouts, occupied))
                                     {
-                                        arch.AddMatatuBusShelter(swLocal, faceRad);
+                                        float shY = KenyaRealWorldElevation.SampleElevationAtWorld(World, shCenter) + 0.22f;
+                                        Vector3 shLocal = new Vector3(shCenter.x - tileMinW.x, shY, shCenter.y - tileMinW.y);
+                                        arch.AddMatatuBusShelter(shLocal, faceRad);
+                                        occupied.Add((shCenter, 3.6f));
                                         if (pedBudget > 0 && Assets.peoplePrefabs != null && Assets.peoplePrefabs.Length > 0)
                                         {
                                             for (int wp = 0; wp < 2 && pedBudget > 0; wp++)
                                             {
                                                 var pp = Assets.peoplePrefabs[rng.Next(Assets.peoplePrefabs.Length)];
                                                 SpawnAnimatedKenyanPedestrian(pp, tile.root.transform, "StageCommuter",
-                                                    swLocal + new Vector3(wp * 1.1f - 0.5f, 0.1f, 0f), yaw, fwd, 0f, isStageWaiter: true);
+                                                    shLocal + new Vector3(wp * 1.1f - 0.5f, 0.1f, 0f), yaw, fwd, 0f, isStageWaiter: true);
                                                 pedBudget--;
                                             }
                                         }
@@ -2497,24 +2915,25 @@ namespace KenyaStreetSim.RealWorld
                                 }
                                 else if (billboardBudget > 0 && !swUnderExp && edge.roadClass <= RealRoadClass.Primary && rng.Next(12) == 0)
                                 {
-                                    Vector2 bbW = p + right * (side * (halfW + 5.2f));
-                                    if (IsStrictlyOffTarmac(bbW, groundEdges, tileRoundabouts, 3.0f) &&
-                                        !IsUnderElevatedExpressway(bbW, elevatedEdges, 17f) &&
-                                        IsClearOfRoadsAndOccupied(bbW, 2.6f, groundEdges, occupied))
+                                    Vector2 bbW = p + right * (side * (halfW + 7.2f));
+                                    if (IsStrictlyOffTarmac(bbW, groundEdges, tileRoundabouts, 4.5f) &&
+                                        !IsUnderElevatedExpressway(bbW, elevatedEdges, 18f) &&
+                                        IsClearOfRoadsAndOccupied(bbW, 3.2f, groundEdges, tileRoundabouts, occupied))
                                     {
                                         float bby = KenyaRealWorldElevation.SampleElevationAtWorld(World, bbW);
+                                        var nearS = World.FindNearestSettlement(bbW);
                                         BuildKenyanBillboard(tile.root.transform, new Vector3(bbW.x - tileMinW.x, bby, bbW.y - tileMinW.y), yaw,
-                                            KenyanBillboards[rng.Next(KenyanBillboards.Length)]);
+                                            PickRegionalBillboard(nearS != null ? nearS.name : "", biome, rng));
                                         billboardBudget--;
                                     }
                                 }
                             }
                             else if (ctx >= RoadContext.PeriUrban && edge.IsMajorHeavyRoute && kplcPoleBudget > 0 && side == 1 && rng.Next(3) == 0)
                             {
-                                Vector2 kpW = p + right * (halfW + 6.4f);
-                                if (IsStrictlyOffTarmac(kpW, groundEdges, tileRoundabouts, 2.4f) &&
+                                Vector2 kpW = p + right * (halfW + 6.6f);
+                                if (IsStrictlyOffTarmac(kpW, groundEdges, tileRoundabouts, 2.8f) &&
                                     !IsUnderElevatedExpressway(kpW, elevatedEdges, 16f) &&
-                                    IsClearOfRoadsAndOccupied(kpW, 1.8f, groundEdges, occupied))
+                                    IsClearOfRoadsAndOccupied(kpW, 2.2f, groundEdges, tileRoundabouts, occupied))
                                 {
                                     float ky = KenyaRealWorldElevation.SampleElevationAtWorld(World, kpW);
                                     arch.AddKplcPowerPole(new Vector3(kpW.x - tileMinW.x, ky, kpW.y - tileMinW.y), yawRad);
@@ -2548,6 +2967,24 @@ namespace KenyaStreetSim.RealWorld
 
                                     PlaceDistrictBuilding(tile, lp, bYawDeg, bYawRad, dKind, ctx, bw, bd, rng, arch);
 
+                                    // SECOND-ROW URBAN INFILL BLOCK: builds deep multi-block city depth behind front-row buildings
+                                    // so Nairobi CBD, Mombasa Island, Kisumu & Nakuru NEVER show empty grass voids behind street fronts!
+                                    if (buildingBudget > 0 && ctx <= RoadContext.Urban)
+                                    {
+                                        float bw2, bd2, fullW2, fullD2;
+                                        RollBuildingFootprint(dKind, rng, out bw2, out bd2, out fullW2, out fullD2);
+                                        Vector2 bPos2 = p + right * (side * (setback + fullD * 0.5f + fullD2 * 0.5f + 3.5f));
+                                        if (bPos2.x >= tileMinW.x && bPos2.x < tileMaxW.x && bPos2.y >= tileMinW.y && bPos2.y < tileMaxW.y &&
+                                            IsOrientedFootprintStrictlyOffAllRoads(bPos2, bYawRad, fullW2, fullD2, groundEdges, elevatedEdges, tileRoundabouts, occupied, extraMargin: 1.8f))
+                                        {
+                                            float by2 = KenyaRealWorldElevation.SampleElevationAtWorld(World, bPos2);
+                                            Vector3 lp2 = new Vector3(bPos2.x - tileMinW.x, by2, bPos2.y - tileMinW.y);
+                                            occupied.Add((bPos2, Mathf.Sqrt(fullW2 * fullW2 + fullD2 * fullD2) * 0.5f + 1.2f));
+                                            buildingBudget--;
+                                            PlaceDistrictBuilding(tile, lp2, bYawDeg, bYawRad, dKind, ctx, bw2, bd2, rng, arch);
+                                        }
+                                    }
+
                                     // Spawn LIVE ANIMATED Kenyan sidewalk pedestrians STRICTLY on paved city sidewalks (ZERO T-poses, ZERO road walkers!)
                                     if (pedBudget > 0 && ctx <= RoadContext.Urban && edge.IsMajorHeavyRoute && Assets.peoplePrefabs != null && Assets.peoplePrefabs.Length > 0 && rng.Next(3) == 0)
                                     {
@@ -2565,9 +3002,9 @@ namespace KenyaStreetSim.RealWorld
                             }
                             else if (treeBudget > 0)
                             {
-                                float tOff = halfW + 13f + (float)rng.NextDouble() * 42f;
+                                float tOff = halfW + 14f + (float)rng.NextDouble() * 42f;
                                 Vector2 tPos = p + right * (side * tOff);
-                                if (IsClearOfRoadsAndOccupied(tPos, 6f, groundEdges, occupied) &&
+                                if (IsClearOfRoadsAndOccupied(tPos, 7.0f, groundEdges, tileRoundabouts, occupied) &&
                                     !IsUnderElevatedExpressway(tPos, elevatedEdges, 14f))
                                 {
                                     SpawnBiomeTree(tile.root.transform, tileMinW, tPos, biome, rng);
@@ -2580,26 +3017,79 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
-            // Open landscape & park trees (Uhuru Park, Central Park, Karura, Karen gardens, Highlands, Tsavo!)
-            int openTries = Mathf.Min(treeBudget, 32);
+            // Open landscape & park trees (Uhuru Park, Central Park, Karura, Karen gardens, Rift Valley, Tsavo!)
+            // Strictly checked against 3x3 ground roads, elevated decks, roundabouts & occupied footprints!
+            int openTries = Mathf.Min(treeBudget, 64);
             float cell = KenyaWorldData.SpatialCellSize;
             for (int i = 0; i < openTries; i++)
             {
                 Vector2 p = tileMinW + new Vector2((float)rng.NextDouble() * cell, (float)rng.NextDouble() * cell);
-                if (!IsClearOfRoadsAndOccupied(p, 11f, groundEdges, occupied)) continue;
+                if (!IsClearOfRoadsAndOccupied(p, 10.0f, groundEdges, tileRoundabouts, occupied)) continue;
+                if (IsUnderElevatedExpressway(p, elevatedEdges, 14f)) continue;
                 SpawnBiomeTree(tile.root.transform, tileMinW, p, biome, rng);
+
+                if (rng.Next(2) == 0)
+                {
+                    Vector2 comp = p + new Vector2((float)(rng.NextDouble() - 0.5) * 14f, (float)(rng.NextDouble() - 0.5) * 14f);
+                    if (comp.x >= tileMinW.x && comp.x < tileMaxW.x && comp.y >= tileMinW.y && comp.y < tileMaxW.y &&
+                        IsClearOfRoadsAndOccupied(comp, 9.5f, groundEdges, tileRoundabouts, occupied) &&
+                        !IsUnderElevatedExpressway(comp, elevatedEdges, 14f))
+                    {
+                        SpawnBiomeTree(tile.root.transform, tileMinW, comp, biome, rng);
+                    }
+                }
             }
 
+            // Sculpted Kenyan Savanna / Highland Grass Tufts & Rift Valley / Tsavo Volcanic Boulders
+            if (Assets.propGrassTuft != null)
+            {
+                int grassCount = (biome == RealKenyaBiome.RiftSavanna || biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.Highlands || biome == RealKenyaBiome.TeaHighlands) ? 28 : 16;
+                for (int g = 0; g < grassCount; g++)
+                {
+                    Vector2 gp = tileMinW + new Vector2((float)rng.NextDouble() * cell, (float)rng.NextDouble() * cell);
+                    var d = World.FindDistrictAt(gp);
+                    if (d != null && d.kind <= KenyaDistrictKind.FinancialHighrise && !World.IsInsideAnyPark(gp)) continue;
+                    if (!IsClearOfRoadsAndOccupied(gp, 4.5f, groundEdges, tileRoundabouts, occupied)) continue;
+                    if (IsUnderElevatedExpressway(gp, elevatedEdges, 8f)) continue;
+                    float gy = KenyaRealWorldElevation.SampleElevationAtWorld(World, gp);
+                    float sc = 0.85f + (float)rng.NextDouble() * 0.95f;
+                    SpawnPrefabScaled(Assets.propGrassTuft, tile.root.transform, "KenyaGrassTuft",
+                        new Vector3(gp.x - tileMinW.x, gy - 0.05f, gp.y - tileMinW.y), (float)rng.NextDouble() * 360f, sc);
+                }
+            }
+
+            if (Assets.propRiftBoulder != null && (biome == RealKenyaBiome.RiftSavanna || biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.AridNorth || biome == RealKenyaBiome.Highlands))
+            {
+                int rockCount = (biome == RealKenyaBiome.RiftSavanna || biome == RealKenyaBiome.TsavoBush) ? 14 : 6;
+                for (int r = 0; r < rockCount; r++)
+                {
+                    Vector2 rp = tileMinW + new Vector2((float)rng.NextDouble() * cell, (float)rng.NextDouble() * cell);
+                    if (World.FindDistrictAt(rp) != null) continue;
+                    if (!IsClearOfRoadsAndOccupied(rp, 14f, groundEdges, tileRoundabouts, occupied)) continue;
+                    if (IsUnderElevatedExpressway(rp, elevatedEdges, 14f)) continue;
+                    float ry = KenyaRealWorldElevation.SampleElevationAtWorld(World, rp);
+                    float sc = 0.75f + (float)rng.NextDouble() * 1.45f;
+                    SpawnPrefabScaled(Assets.propRiftBoulder, tile.root.transform, "KenyaRiftBoulder",
+                        new Vector3(rp.x - tileMinW.x, ry - 0.18f, rp.y - tileMinW.y), (float)rng.NextDouble() * 360f, sc);
+                }
+            }
+
+            // Living Kenyan Wildlife ONLY in genuine open Savanna / Tsavo / National Parks (NEVER inside cities or regional towns!)
             if (biome == RealKenyaBiome.TsavoBush || biome == RealKenyaBiome.RiftSavanna)
             {
-                for (int w = 0; w < 3; w++)
+                for (int w = 0; w < 5; w++)
                 {
                     Vector2 wp = tileMinW + new Vector2((float)rng.NextDouble() * cell, (float)rng.NextDouble() * cell);
-                    if (!IsClearOfRoadsAndOccupied(wp, 18f, groundEdges, occupied)) continue;
-                    GameObject anim = (w == 0) ? Assets.wildlifeElephant : (w == 1 ? Assets.wildlifeGiraffe : Assets.wildlifeZebra);
+                    if (World.FindDistrictAt(wp) != null && !World.IsInsideAnyPark(wp)) continue;
+                    var nearTown = World.FindNearestSettlement(wp);
+                    if (nearTown != null && nearTown.tier <= SettlementTier.RegionalTown && Vector2.Distance(wp, nearTown.xz) < 700f && !World.IsInsideAnyPark(wp))
+                        continue;
+                    if (!IsClearOfRoadsAndOccupied(wp, 18f, groundEdges, tileRoundabouts, occupied)) continue;
+                    if (IsUnderElevatedExpressway(wp, elevatedEdges, 16f)) continue;
+                    GameObject anim = (w % 3 == 0) ? Assets.wildlifeElephant : (w % 3 == 1 ? Assets.wildlifeGiraffe : Assets.wildlifeZebra);
                     if (anim == null) continue;
                     float wy = KenyaRealWorldElevation.SampleElevationAtWorld(World, wp);
-                    SpawnPrefabScaled(anim, tile.root.transform, "KenyaWildlife", new Vector3(wp.x - tileMinW.x, wy, wp.y - tileMinW.y), (float)rng.NextDouble() * 360f, 1.1f);
+                    SpawnPrefabScaled(anim, tile.root.transform, "KenyaWildlife", new Vector3(wp.x - tileMinW.x, wy, wp.y - tileMinW.y), (float)rng.NextDouble() * 360f, 1.15f);
                 }
             }
         }
@@ -2659,8 +3149,8 @@ namespace KenyaStreetSim.RealWorld
             {
                 case KenyaDistrictKind.CBDCore:
                 {
-                    int floors = 6 + rng.Next(12); // Realistic 6–17 story Nairobi CBD skyline variety!
-                    int style = rng.Next(4);
+                    int floors = 6 + rng.Next(13); // Realistic 6–18 story Nairobi CBD skyline variety across 5 real typologies!
+                    int style = rng.Next(5);
                     arch.AddNairobiCbdTower(lp, bYawRad, w, dp, floors, style, rng);
                     if (rng.Next(2) == 0)
                     {
@@ -2674,9 +3164,9 @@ namespace KenyaStreetSim.RealWorld
 
                 case KenyaDistrictKind.FinancialHighrise:
                 {
-                    // Upper Hill & Westlands sleek modern glass curtain-wall towers!
-                    int floors = 9 + rng.Next(13);
-                    int style = rng.Next(3) == 0 ? 0 : 2;
+                    // Upper Hill & Westlands sleek modern glass curtain-wall & green-fin towers!
+                    int floors = 9 + rng.Next(14);
+                    int style = rng.Next(3) == 0 ? 0 : (rng.Next(2) == 0 ? 2 : 4);
                     arch.AddNairobiCbdTower(lp, bYawRad, w, dp, floors, style, rng);
                     if (rng.Next(3) == 0)
                     {
@@ -2689,8 +3179,13 @@ namespace KenyaStreetSim.RealWorld
 
                 case KenyaDistrictKind.ResidentialApartments:
                 {
-                    // Authentic Nairobi Estates: Kilimani, Kileleshwa, South B/C, Ngara, Parklands, Buruburu, Kasarani!
-                    int floors = 4 + rng.Next(4); // 4–7 stories w/ balconies, stone compound walls & rooftop Kentank water tanks!
+                    // Authentic Kenyan Estates: 4–7 stories in Nairobi/Mombasa/Kisumu/Nakuru; 1–2 story dukas & low-rise flats in smaller regional towns (e.g., Voi/Narok/Naivasha)!
+                    if (ctx >= RoadContext.PeriUrban && rng.Next(2) == 0)
+                    {
+                        arch.AddKenyanRoadsideDukaRow(lp, bYawRad, w, dp * 0.84f, rng);
+                        break;
+                    }
+                    int floors = ctx <= RoadContext.Urban ? (4 + rng.Next(3)) : (2 + rng.Next(2));
                     arch.AddNairobiApartmentBlock(lp, bYawRad, w, dp, floors, rng);
                     if (rng.Next(4) == 0)
                     {
@@ -2735,26 +3230,47 @@ namespace KenyaStreetSim.RealWorld
 
                 case KenyaDistrictKind.CoastalSwahili:
                 {
-                    // Mombasa Island, Old Town, Nyali, Malindi, Kilifi Swahili coral-stone & carved-balcony architecture!
+                    // Mombasa Island, Old Town, Nyali, Malindi, Kilifi rich Swahili coral-stone & carved-balcony architecture + coastal shop signage!
                     int fl = ctx == RoadContext.CBD ? (3 + rng.Next(4)) : (2 + rng.Next(3));
                     arch.AddSwahiliCoastalBuilding(lp, bYawRad, w, dp, fl, rng);
+                    if (rng.Next(2) == 0)
+                    {
+                        string brand = KenyanBuildingBrands[rng.Next(KenyanBuildingBrands.Length)];
+                        Material bg = rng.Next(3) == 0 ? Assets.matSignGreen : (rng.Next(2) == 0 ? Assets.matStreetSignBlue : Assets.matCraneRed);
+                        Vector3 signOff = Quaternion.Euler(0f, bYawDeg, 0f) * new Vector3(0f, 3.85f, -dp * 0.5f - 0.72f);
+                        BuildOverheadSignBoard(tile.root.transform, lp + signOff, bYawDeg, brand, new Vector2(Mathf.Min(w - 1.0f, 8.2f), 1.15f), bg);
+                    }
                     break;
                 }
 
                 default:
                 {
-                    // Regional Kenyan Towns & Trading Centres (Kisumu, Nakuru, Eldoret, Thika, Nyeri, Voi, Kericho, etc.)
-                    int pick = rng.Next(5);
-                    if (pick == 0 && Assets.prefabPlaza3Story != null)
-                        SpawnPrefabScaled(Assets.prefabPlaza3Story, tile.root.transform, "KenyaTownPlaza", lp, bYawDeg, 0.92f);
-                    else if (pick == 1)
-                        arch.AddKenyanCommercialMixedUse(lp, bYawRad, w, dp, 3 + rng.Next(2), rng);
-                    else if (pick == 2)
-                        arch.AddNairobiApartmentBlock(lp, bYawRad, w, dp, 3 + rng.Next(2), rng);
-                    else if (pick == 3 && Assets.prefabShopDuka != null)
-                        SpawnPrefabScaled(Assets.prefabShopDuka, tile.root.transform, "KenyaTownDuka", lp, bYawDeg, 0.95f);
+                    // Authentic Regional Kenyan Towns & Highway Trading Centres (Voi, Mtito Andei, Narok, Mai Mahiu, Naivasha, Migori, Kisumu outskirts!)
+                    // Uses genuine 1-2 story Kenyan roadside mabati dukas & commercial arcades — NOT 6-story Nairobi flats in rural towns!
+                    bool isTradingCentre = ctx >= RoadContext.TradingCentre;
+                    int pick = rng.Next(6);
+                    if (isTradingCentre)
+                    {
+                        if (pick <= 3)
+                            arch.AddKenyanRoadsideDukaRow(lp, bYawRad, w, dp * 0.82f, rng);
+                        else if (pick == 4 && Assets.prefabShopDuka != null)
+                            SpawnPrefabScaled(Assets.prefabShopDuka, tile.root.transform, "KenyaTownDuka", lp, bYawDeg, 0.95f);
+                        else
+                            arch.AddNairobiSuburbanMaisonette(lp, bYawRad, w * 0.9f, dp * 0.85f, rng);
+                    }
                     else
-                        arch.AddNairobiSuburbanMaisonette(lp, bYawRad, w, dp, rng);
+                    {
+                        if (pick == 0 && Assets.prefabPlaza3Story != null)
+                            SpawnPrefabScaled(Assets.prefabPlaza3Story, tile.root.transform, "KenyaTownPlaza", lp, bYawDeg, 0.92f);
+                        else if (pick <= 2)
+                            arch.AddKenyanRoadsideDukaRow(lp, bYawRad, w, dp * 0.85f, rng);
+                        else if (pick == 3)
+                            arch.AddKenyanCommercialMixedUse(lp, bYawRad, w, dp, 2 + rng.Next(2), rng);
+                        else if (pick == 4 && Assets.prefabShopDuka != null)
+                            SpawnPrefabScaled(Assets.prefabShopDuka, tile.root.transform, "KenyaTownDuka", lp, bYawDeg, 0.95f);
+                        else
+                            arch.AddNairobiSuburbanMaisonette(lp, bYawRad, w, dp, rng);
+                    }
                     break;
                 }
             }
@@ -2790,14 +3306,18 @@ namespace KenyaStreetSim.RealWorld
             SpawnPrefabScaled(prefab, parent, "KenyaTree", new Vector3(worldXZ.x - tileMinW.x, y, worldXZ.y - tileMinW.y), (float)rng.NextDouble() * 360f, scale);
         }
 
-        private void SpawnWaitingPassengers(Transform parent, Vector3 localPos, float yaw, int count, int seed)
+        private void SpawnWaitingPassengers(
+            Transform parent, Vector2 tileMinW, Vector2 siteW, Vector3 localPos, float yaw, int count, int seed,
+            List<RoadEdge> nearGroundEdges, List<KenyaRoundabout> nearRoundabouts)
         {
             if (Assets == null || Assets.peoplePrefabs == null || Assets.peoplePrefabs.Length == 0) return;
             var rng = new System.Random(seed * 97 + 13);
             Quaternion q = Quaternion.Euler(0f, yaw, 0f);
             for (int i = 0; i < count; i++)
             {
-                Vector3 off = q * new Vector3(-6f + i * 2.1f, 0f, -5.5f + (float)rng.NextDouble() * 2.0f);
+                Vector3 off = q * new Vector3(-4.5f + i * 1.4f, 0f, -3.5f + (float)rng.NextDouble() * 2.0f);
+                Vector2 pw = siteW + new Vector2(off.x, off.z);
+                if (!IsStrictlyOffTarmac(pw, nearGroundEdges, nearRoundabouts, 1.2f)) continue;
                 var pf = Assets.peoplePrefabs[rng.Next(Assets.peoplePrefabs.Length)];
                 SpawnAnimatedKenyanPedestrian(pf, parent, "StagePassenger", localPos + off, yaw + (float)rng.NextDouble() * 60f - 30f, Vector2.up, 0f, isStageWaiter: true);
             }
@@ -2884,7 +3404,7 @@ namespace KenyaStreetSim.RealWorld
 
             CreatePrimitiveBox(g, "LegL", new Vector3(-span, 4.1f, 0f), new Vector3(0.45f, 8.2f, 0.45f), steel);
             CreatePrimitiveBox(g, "LegR", new Vector3( span, 4.1f, 0f), new Vector3(0.45f, 8.2f, 0.45f), steel);
-            CreatePrimitiveBox(g, "CrossBeam", new Vector3(0f, 7.8f, 0f), new Vector3(span * 2f + 0.6f, 0.42f, 0.42f), steel);
+            CreatePrimitiveBox(g, "CrossBeam", new Vector3(0f, 7.8f, 0f), new Vector3(span * 2f + 0.6f, 0.42f, 0.42f), steel, withCollider: false);
             BuildOverheadSignBoard(g, new Vector3(0f, 7.6f, 0f), 0f, boardText, new Vector2(Mathf.Min(16.5f, span * 1.45f), 2.6f), bg);
         }
 
@@ -2904,14 +3424,19 @@ namespace KenyaStreetSim.RealWorld
                 tgo.transform.localPosition = new Vector3(0f, 0f, side * 0.13f);
                 tgo.transform.localRotation = side < 0 ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f);
                 var tmp = tgo.GetComponent<TextMeshPro>();
+                tmp.rectTransform.sizeDelta = new Vector2(Mathf.Max(0.8f, size.x - 0.6f), Mathf.Max(0.4f, size.y - 0.25f));
                 tmp.text = text;
+                tmp.fontSize = Mathf.Clamp(size.y * 1.45f, 1.4f, 3.2f);
                 tmp.enableAutoSizing = true;
-                tmp.fontSizeMin = 1.6f;
-                tmp.fontSizeMax = 4.2f;
+                tmp.fontSizeMin = 0.85f;
+                tmp.fontSizeMax = Mathf.Clamp(size.y * 1.55f, 1.6f, 3.4f);
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.color = Color.white;
                 tmp.alignment = TextAlignmentOptions.Center;
-                tmp.rectTransform.sizeDelta = new Vector2(size.x - 0.7f, size.y - 0.25f);
+                tmp.textWrappingMode = TextWrappingModes.Normal;
+                tmp.overflowMode = TextOverflowModes.Truncate;
+                tmp.margin = new Vector4(0.28f, 0.14f, 0.28f, 0.14f);
+                tmp.ForceMeshUpdate();
             }
         }
 
@@ -2963,80 +3488,124 @@ namespace KenyaStreetSim.RealWorld
             return go;
         }
 
+        /// <summary>
+        /// Exact minimum signed distance from world point p to the OUTER TARMAC EDGE of EVERY road in edges!
+        /// Negative = INSIDE road tarmac; 0 = curb; +d = d metres outside tarmac.
+        /// Eliminates the classic bug where a narrow side-street hides a wide highway right beside it!
+        /// </summary>
+        private static float MinEdgeClearance(Vector2 p, List<RoadEdge> edges)
+        {
+            float bestClear = float.MaxValue;
+            if (edges == null) return bestClear;
+            for (int i = 0; i < edges.Count; i++)
+            {
+                var e = edges[i];
+                if (e.points == null || e.points.Length < 2) continue;
+                float hw = e.HalfWidthMeters();
+                float pad = hw + 38f;
+                if (p.x < e.boundsMin.x - pad || p.x > e.boundsMax.x + pad ||
+                    p.y < e.boundsMin.y - pad || p.y > e.boundsMax.y + pad) continue;
+                var pts = e.points;
+                for (int k = 0; k < pts.Length - 1; k++)
+                {
+                    float clear = DistPointSegment(p, pts[k], pts[k + 1], out _) - hw;
+                    if (clear < bestClear) bestClear = clear;
+                }
+            }
+            return bestClear;
+        }
+
         private static float MinDistToEdges(Vector2 p, List<RoadEdge> edges, out float nearestHalfW)
         {
-            float best = float.MaxValue;
+            float bestClear = float.MaxValue;
+            float bestDist = float.MaxValue;
             nearestHalfW = 5.5f;
             for (int i = 0; i < edges.Count; i++)
             {
                 var e = edges[i];
-                if (p.x < e.boundsMin.x - 38f || p.x > e.boundsMax.x + 38f ||
-                    p.y < e.boundsMin.y - 38f || p.y > e.boundsMax.y + 38f) continue;
+                if (e.points == null || e.points.Length < 2) continue;
+                float hw = e.HalfWidthMeters();
+                float pad = hw + 38f;
+                if (p.x < e.boundsMin.x - pad || p.x > e.boundsMax.x + pad ||
+                    p.y < e.boundsMin.y - pad || p.y > e.boundsMax.y + pad) continue;
                 var pts = e.points;
                 for (int k = 0; k < pts.Length - 1; k++)
                 {
                     float d = DistPointSegment(p, pts[k], pts[k + 1], out _);
-                    if (d < best) { best = d; nearestHalfW = e.HalfWidthMeters(); }
+                    float clear = d - hw;
+                    if (clear < bestClear) { bestClear = clear; bestDist = d; nearestHalfW = hw; }
                 }
             }
-            return best;
+            return bestDist;
         }
 
         private bool FindClearPoiSite(
-            Vector2 poiXZ, Vector2 nearestOnRoad, Vector2 right, float roadHalfW, float footprintR,
-            List<RoadEdge> allGroundEdges, List<RoadEdge> elevatedEdges, List<KenyaRoundabout> rbts,
-            out Vector2 bestSite)
+            Vector2 nearestOnRoad, Vector2 roadFwd, Vector2 right, float roadHalfW, float fullW, float fullL, float yawRad,
+            List<RoadEdge> nearGroundEdges, List<RoadEdge> nearElevatedEdges, List<KenyaRoundabout> nearRbts,
+            List<(Vector2 pos, float radius)> occupied, out Vector2 bestSite)
         {
-            bestSite = poiXZ;
-            float baseOff = roadHalfW + footprintR + 5.5f;
-            float[] radii = { baseOff, baseOff + 8f, baseOff + 16f };
-            for (int ri = 0; ri < radii.Length; ri++)
+            bestSite = nearestOnRoad;
+            float halfW = fullW * 0.5f;
+            // First try clean roadside spots directly to the right & left of the road (with driveway access!),
+            // then sweep along the highway +-16 m, then wider offsets up to +38 m!
+            float[] sideOffsets = { roadHalfW + halfW + 4.5f, roadHalfW + halfW + 10.5f, roadHalfW + halfW + 18.5f, roadHalfW + halfW + 28.5f };
+            float[] alongShifts = { 0f, 14f, -14f, 28f, -28f };
+            for (int si = 0; si < sideOffsets.Length; si++)
             {
-                float rad = radii[ri];
-                for (int a = 0; a < 8; a++)
+                for (int ai = 0; ai < alongShifts.Length; ai++)
                 {
-                    float ang = (a / 8f) * Mathf.PI * 2f;
-                    Vector2 dir = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
-                    Vector2 cand = nearestOnRoad + dir * rad;
-                    // Check center + 4 perimeter points so POI building NEVER touches ANY road or Expressway!
-                    bool ok = IsStrictlyOffTarmac(cand, allGroundEdges, rbts, footprintR + 2.0f)
-                           && !IsUnderElevatedExpressway(cand, elevatedEdges, footprintR + 3.0f);
-                    if (ok)
+                    for (int side = 1; side >= -1; side -= 2)
                     {
-                        for (int c = 0; c < 4; c++)
+                        Vector2 cand = nearestOnRoad + right * (side * sideOffsets[si]) + roadFwd * alongShifts[ai];
+                        if (IsOrientedFootprintStrictlyOffAllRoads(cand, yawRad, fullW, fullL,
+                            nearGroundEdges, nearElevatedEdges, nearRbts, occupied, extraMargin: 2.2f))
                         {
-                            float ca = c * Mathf.PI * 0.5f;
-                            Vector2 cp = cand + new Vector2(Mathf.Cos(ca), Mathf.Sin(ca)) * footprintR;
-                            if (!IsStrictlyOffTarmac(cp, allGroundEdges, rbts, 2.2f)) { ok = false; break; }
+                            bestSite = cand;
+                            return true;
                         }
                     }
-                    if (ok) { bestSite = cand; return true; }
                 }
             }
             return false;
         }
 
-        private static bool IsClearOfRoadsAndOccupied(Vector2 p, float clearance, List<RoadEdge> edges, List<(Vector2 pos, float radius)> occupied)
+        private static bool IsClearOfRoadsAndOccupied(
+            Vector2 p, float clearance, List<RoadEdge> edges, List<KenyaRoundabout> rbts,
+            List<(Vector2 pos, float radius)> occupied)
         {
             for (int i = 0; i < occupied.Count; i++)
             {
                 float r = occupied[i].radius + clearance;
                 if ((p - occupied[i].pos).sqrMagnitude < r * r) return false;
             }
-            float rd = MinDistToEdges(p, edges, out float hw);
-            return rd >= hw + clearance;
+            if (rbts != null)
+            {
+                for (int i = 0; i < rbts.Count; i++)
+                {
+                    float r = rbts[i].OuterRadius + clearance + 1.5f;
+                    if ((p - rbts[i].centerXZ).sqrMagnitude < r * r) return false;
+                }
+            }
+            return MinEdgeClearance(p, edges) >= clearance;
         }
 
         private static void FindNearestEdgeDirection(Vector2 p, List<RoadEdge> edges, out Vector2 nearest, out Vector2 fwd, out float halfW)
         {
+            FindNearestEdgeDirection(p, edges, out nearest, out fwd, out halfW, out _);
+        }
+
+        private static void FindNearestEdgeDirection(Vector2 p, List<RoadEdge> edges, out Vector2 nearest, out Vector2 fwd, out float halfW, out RoadEdge bestEdge)
+        {
             nearest = p;
             fwd = Vector2.up;
             halfW = 5.5f;
+            bestEdge = null;
             float best = float.MaxValue;
             for (int i = 0; i < edges.Count; i++)
             {
                 var e = edges[i];
                 var pts = e.points;
+                if (pts == null || pts.Length < 2) continue;
                 for (int k = 0; k < pts.Length - 1; k++)
                 {
                     float d = DistPointSegment(p, pts[k], pts[k + 1], out Vector2 q);
@@ -3044,21 +3613,13 @@ namespace KenyaStreetSim.RealWorld
                     {
                         best = d;
                         nearest = q;
+                        bestEdge = e;
                         Vector2 dd = pts[k + 1] - pts[k];
                         if (dd.sqrMagnitude > 1e-4f) fwd = dd.normalized;
                         halfW = e.HalfWidthMeters();
                     }
                 }
             }
-        }
-
-        private static Vector2 PushClearOfRoad(Vector2 poiXZ, Vector2 onRoad, Vector2 right, float minDist)
-        {
-            Vector2 delta = poiXZ - onRoad;
-            float d = delta.magnitude;
-            if (d >= minDist) return poiXZ;
-            Vector2 dir = d > 0.5f ? (delta / d) : right;
-            return onRoad + dir * minDist;
         }
 
         private static float DistPointSegment(Vector2 p, Vector2 a, Vector2 b, out Vector2 closest)

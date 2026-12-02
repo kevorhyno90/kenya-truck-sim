@@ -14,7 +14,7 @@ namespace KenyaStreetSim.RealWorld
         public static KenyaFloatingOrigin Instance { get; private set; }
 
         [Tooltip("Shift Unity origin whenever the tracked player exceeds this horizontal distance from (0,0).")]
-        public float shiftThresholdMeters = 1400f;
+        public float shiftThresholdMeters = 640f;
 
         /// <summary>Current world XZ offset (in KenyaWorldData coordinates) that sits at Unity scene (0, 0).</summary>
         public Vector2 OriginWorldXZ { get; private set; }
@@ -46,10 +46,12 @@ namespace KenyaStreetSim.RealWorld
             Vector2 delta = newOriginWorldXZ - OriginWorldXZ;
             OriginWorldXZ = newOriginWorldXZ;
             OnOriginShifted?.Invoke(delta);
+            Physics.SyncTransforms();
         }
 
         /// <summary>
-        /// Checks if trackedTarget moved beyond shiftThresholdMeters from scene origin and shifts cleanly.
+        /// Checks if trackedTarget moved beyond shiftThresholdMeters from scene origin and shifts
+        /// Transforms, Rigidbodies, Tiles, and PhysX atomically so vehicles NEVER fall through terrain!
         /// </summary>
         public bool CheckAndShift(Transform trackedTarget, Transform[] extraRootsToShift)
         {
@@ -62,16 +64,32 @@ namespace KenyaStreetSim.RealWorld
             OriginWorldXZ += shiftXZ;
             Vector3 offset = new Vector3(-shiftXZ.x, 0f, -shiftXZ.y);
 
+            // Shift all static tile meshes/colliders FIRST, then Rigidbodies & Transforms, then sync PhysX atomically!
+            OnOriginShifted?.Invoke(shiftXZ);
+
             if (extraRootsToShift != null)
             {
                 for (int i = 0; i < extraRootsToShift.Length; i++)
                 {
-                    if (extraRootsToShift[i] != null)
-                        extraRootsToShift[i].position += offset;
+                    var tr = extraRootsToShift[i];
+                    if (tr == null) continue;
+                    var rb = tr.GetComponent<Rigidbody>();
+                    if (rb != null && !rb.isKinematic)
+                    {
+                        var prevInterp = rb.interpolation;
+                        rb.interpolation = RigidbodyInterpolation.None;
+                        tr.position += offset;
+                        rb.position = tr.position;
+                        rb.interpolation = prevInterp;
+                    }
+                    else
+                    {
+                        tr.position += offset;
+                    }
                 }
             }
 
-            OnOriginShifted?.Invoke(shiftXZ);
+            Physics.SyncTransforms();
             return true;
         }
     }

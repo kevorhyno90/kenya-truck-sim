@@ -167,13 +167,15 @@ namespace KenyaStreetSim.Editor
             bank.prefabGuardrail          = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Highway_Guardrail.glb");
             bank.prefabRoundaboutMonument = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaWorldKit/Kenya_Roundabout_Monument.glb");
 
-            // Real Kenyan Trees
-            bank.treeAcacia     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Acacia_Real.glb");
-            bank.treeBaobab     = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Baobab_Real.glb");
-            bank.treeJacaranda  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Jacaranda_Real.glb");
-            bank.treePalm       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Palm_Real.glb");
-            bank.treePine       = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Pine_Real.glb");
-            bank.treeRainforest = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Rainforest_Real.glb");
+            // Real Kenyan Trees & Natural Ground Props
+            bank.treeAcacia      = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Acacia_Real.glb");
+            bank.treeBaobab      = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Baobab_Real.glb");
+            bank.treeJacaranda   = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Jacaranda_Real.glb");
+            bank.treePalm        = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Palm_Real.glb");
+            bank.treePine        = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Pine_Real.glb");
+            bank.treeRainforest  = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealTrees/Kenya_Tree_Rainforest_Real.glb");
+            bank.propGrassTuft   = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Grass_Tuft_Cluster.glb");
+            bank.propRiftBoulder = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Rift_Boulder_Cliff.glb");
 
             // Wildlife
             bank.wildlifeElephant = LoadGo("Assets/KenyaStreetSim/ImportedModels/KenyaRealismPack/Kenya_Elephant_Sculpted.glb");
@@ -421,17 +423,14 @@ namespace KenyaStreetSim.Editor
 
         private static void EnsureSceneInBuildSettings(string path)
         {
-            var list = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
-            for (int i = 0; i < list.Count; i++)
+            var list = new List<EditorBuildSettingsScene>();
+            list.Add(new EditorBuildSettingsScene(path, true)); // Always index 0 (level0) so StandaloneWindows64 launches straight into Real Kenya!
+            var existing = EditorBuildSettings.scenes;
+            for (int i = 0; i < existing.Length; i++)
             {
-                if (list[i].path == path)
-                {
-                    list[i].enabled = true;
-                    EditorBuildSettings.scenes = list.ToArray();
-                    return;
-                }
+                if (existing[i].path != path)
+                    list.Add(existing[i]);
             }
-            list.Add(new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = list.ToArray();
         }
     }

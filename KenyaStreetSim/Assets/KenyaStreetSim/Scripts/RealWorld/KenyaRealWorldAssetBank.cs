@@ -69,13 +69,15 @@ namespace KenyaStreetSim.RealWorld
         public GameObject prefabGuardrail;
         public GameObject prefabRoundaboutMonument;
 
-        [Header("Real Kenyan Trees")]
+        [Header("Real Kenyan Trees & Natural Ground Props")]
         public GameObject treeAcacia;
         public GameObject treeBaobab;
         public GameObject treeJacaranda;
         public GameObject treePalm;
         public GameObject treePine;
         public GameObject treeRainforest;
+        public GameObject propGrassTuft;
+        public GameObject propRiftBoulder;
 
         [Header("Kenyan Wildlife (Tsavo / Rift / Nairobi NP)")]
         public GameObject wildlifeElephant;

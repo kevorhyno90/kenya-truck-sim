@@ -28,8 +28,8 @@ namespace KenyaStreetSim
         public Renderer[] lampGlowRenderers;
 
         [Header("Automatic Kenyan 24-Hour Clock")]
-        [Tooltip("Game hours elapsed per real-time minute (~0.85h/min -> long crisp bright Kenyan daylight before golden sunset & starry night!)")]
-        public float gameHoursPerRealMinute = 0.85f;
+        [Tooltip("Game hours elapsed per real-time minute (~0.28h/min -> generous sunlit Kenyan daylight before golden sunset & starry night!)")]
+        public float gameHoursPerRealMinute = 0.28f;
         public bool autoAdvanceClock = true;
 
         /// <summary>Current 24-hour Kenyan time (0.0 .. 24.0). Default 10.5 = 10:30 AM crisp bright Kenyan morning sun!</summary>
@@ -179,21 +179,21 @@ namespace KenyaStreetSim
                 c = Color.Lerp(c, Color.white, lightningBoost * 0.85f);
                 sunLight.color = c;
 
-                float baseInt = Mathf.Lerp(0.14f, 2.25f, dayFactor) + duskGlow * 0.62f;
-                baseInt *= Mathf.Lerp(1.0f, 0.52f, rainDim);
+                float baseInt = Mathf.Lerp(0.28f, 2.35f, dayFactor) + duskGlow * 0.72f;
+                baseInt *= Mathf.Lerp(1.0f, 0.64f, rainDim);
                 sunLight.intensity = baseInt + lightningBoost * 2.4f;
 
-                float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(10f, sunElevDeg * 0.78f);
+                float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(14f, sunElevDeg * 0.78f);
                 float yaw = Mathf.Lerp(-78f, 78f, Mathf.Clamp01(sunPhase));
                 sunLight.transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
             }
 
-            // Sculptural sunlight-to-shadow ratio: slightly lower ambient sky fill so cast shadows & SSAO pop cleanly!
-            Color ambSky = Color.Lerp(Palette.Hex("#090F1D"), Palette.AmbientSky * 0.80f, dayFactor);
-            ambSky = Color.Lerp(ambSky, Palette.Hex("#5E4B6C"), duskGlow * 0.65f);
-            Color ambEq = Color.Lerp(Palette.Hex("#0C1220"), Palette.AmbientEquator * 0.84f, dayFactor);
-            ambEq = Color.Lerp(ambEq, Palette.Hex("#CE7848"), duskGlow * 0.75f);
-            Color ambGnd = Color.Lerp(Palette.Hex("#05080F"), Palette.AmbientGround * 0.74f, dayFactor);
+            // Sculptural sunlight-to-shadow ratio with clean playable twilight & night visibility
+            Color ambSky = Color.Lerp(Palette.Hex("#16233C"), Palette.AmbientSky * 0.88f, dayFactor);
+            ambSky = Color.Lerp(ambSky, Palette.Hex("#786088"), duskGlow * 0.62f);
+            Color ambEq = Color.Lerp(Palette.Hex("#1A263C"), Palette.AmbientEquator * 0.90f, dayFactor);
+            ambEq = Color.Lerp(ambEq, Palette.Hex("#DE8C5C"), duskGlow * 0.72f);
+            Color ambGnd = Color.Lerp(Palette.Hex("#0E1422"), Palette.AmbientGround * 0.80f, dayFactor);
             RenderSettings.ambientSkyColor = Color.Lerp(ambSky, Color.white * 0.72f, lightningBoost * 0.5f);
             RenderSettings.ambientEquatorColor = ambEq;
             RenderSettings.ambientGroundColor = ambGnd;

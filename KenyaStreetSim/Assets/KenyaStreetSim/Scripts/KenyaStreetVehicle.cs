@@ -1073,9 +1073,9 @@ namespace KenyaStreetSim
             {
                 if (kb.uKey.wasPressedThisFrame) ToggleEngineIgnition();
                 if (kb.gKey.wasPressedThisFrame) ToggleTransmissionMode();
-                // Real Bus Sequential Shifting: [M] = GEAR UP, [N] = GEAR DOWN
-                if (kb.mKey.wasPressedThisFrame && RealWorld.KenyaRealWorldDriveController.Instance == null) ShiftGearUp();
-                else if (kb.nKey.wasPressedThisFrame) ShiftGearDown();
+                // Real Bus Sequential Shifting: [M] or [.] = GEAR UP, [N] or [,] = GEAR DOWN (in RealWorld [M] opens the National Map!)
+                if ((kb.mKey.wasPressedThisFrame && RealWorld.KenyaRealWorldDriveController.Instance == null) || kb.periodKey.wasPressedThisFrame) ShiftGearUp();
+                else if (kb.nKey.wasPressedThisFrame || kb.commaKey.wasPressedThisFrame) ShiftGearDown();
                 if (kb.f5Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
                 if (kb.f6Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
                 if (kb.f7Key.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.CycleGenre();

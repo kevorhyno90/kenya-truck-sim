@@ -11,10 +11,10 @@ namespace KenyaStreetSim.RealWorld
     /// </summary>
     public sealed class KenyaRealWorldTrafficManager : MonoBehaviour
     {
-        public int maxActiveVehicles = 34;
-        public float spawnMinDistM = 110f;
-        public float spawnMaxDistM = 620f;
-        public float despawnDistM = 740f;
+        public int maxActiveVehicles = 56;
+        public float spawnMinDistM = 42f;
+        public float spawnMaxDistM = 420f;
+        public float despawnDistM = 580f;
 
         private KenyaWorldData world;
         private KenyaRealWorldAssetBank assets;
@@ -99,6 +99,26 @@ namespace KenyaStreetSim.RealWorld
             vehicles.Clear();
         }
 
+        /// <summary>
+        /// Immediately populates living Kenyan traffic (matatus, boda-bodas, tuk-tuks, cars, trucks & Expressway coaches)
+        /// right around the player on Start & FastTravel so Kenyan cities NEVER look like ghost towns!
+        /// </summary>
+        public void PopulateImmediateAround(Vector2 playerW, int targetCount = 26)
+        {
+            if (world == null || assets == null || floatingOrigin == null) return;
+            float savedMin = spawnMinDistM;
+            float savedMax = spawnMaxDistM;
+            spawnMinDistM = 28f;
+            spawnMaxDistM = 260f;
+            int attempts = targetCount * 6;
+            for (int a = 0; a < attempts && vehicles.Count < targetCount; a++)
+            {
+                TrySpawnNear(playerW);
+            }
+            spawnMinDistM = savedMin;
+            spawnMaxDistM = savedMax;
+        }
+
         private void Update()
         {
             if (world == null || assets == null || floatingOrigin == null || playerTransform == null) return;
@@ -121,22 +141,31 @@ namespace KenyaStreetSim.RealWorld
                     continue;
                 }
 
-                // Simple forward collision yield if player is right ahead
+                // Safe realistic lane-aware forward yield ahead of player's 14.5m coach (ZERO rear-end clipping!)
                 float targetSpeed = v.cruiseSpeedMs;
-                if (distToPlayer < 26f)
+                if (distToPlayer < 42f)
                 {
-                    Vector2 toPlayer = (playerW - v.worldXZ) / Mathf.Max(0.1f, distToPlayer);
-                    if (Vector2.Dot(v.heading2, toPlayer) > 0.78f)
+                    Vector2 deltaP = playerW - v.worldXZ;
+                    float aheadDist = Vector2.Dot(v.heading2, deltaP);
+                    Vector2 right2 = new Vector2(v.heading2.y, -v.heading2.x);
+                    float latDist = Mathf.Abs(Vector2.Dot(right2, deltaP));
+                    if (aheadDist > 0f && latDist < 3.4f)
                     {
-                        targetSpeed = distToPlayer < 13f ? 0f : v.cruiseSpeedMs * 0.35f;
+                        if (aheadDist < 22f)
+                            targetSpeed = 0f;
+                        else
+                            targetSpeed = v.cruiseSpeedMs * Mathf.InverseLerp(22f, 42f, aheadDist);
                     }
                 }
-                v.speedMs = Mathf.MoveTowards(v.speedMs, targetSpeed, dt * 11f);
+                v.speedMs = Mathf.MoveTowards(v.speedMs, targetSpeed, dt * 16f);
                 AdvanceAlongGraph(v, v.speedMs * dt);
 
                 var ed = world.Edges[v.edgeIndex];
+                float edgeProgress = v.forward
+                    ? ((v.segIndex + v.segT) / Mathf.Max(1, ed.points.Length - 1))
+                    : (1f - (v.segIndex + v.segT) / Mathf.Max(1, ed.points.Length - 1));
                 float deckLift = (ed.startNode >= 0 && ed.endNode >= 0)
-                    ? Mathf.Lerp(world.Nodes[ed.startNode].DeckLiftMeters(), world.Nodes[ed.endNode].DeckLiftMeters(), v.forward ? ((v.segIndex + v.segT) / Mathf.Max(1, ed.points.Length - 1)) : (1f - (v.segIndex + v.segT) / Mathf.Max(1, ed.points.Length - 1)))
+                    ? Mathf.Lerp(world.GetNodeEffectiveLift(ed.startNode), world.GetNodeEffectiveLift(ed.endNode), edgeProgress)
                     : 0.08f;
                 float y = KenyaRealWorldElevation.SampleElevationAtWorld(world, v.worldXZ) + deckLift + 0.04f;
                 v.go.transform.position = floatingOrigin.WorldToScene(v.worldXZ, y);
@@ -150,7 +179,7 @@ namespace KenyaStreetSim.RealWorld
             // 2. Spawn replacement Kenyan traffic on nearby loaded OSM edges
             if (Time.time >= nextSpawnCheck && vehicles.Count < maxActiveVehicles)
             {
-                nextSpawnCheck = Time.time + 0.25f;
+                nextSpawnCheck = Time.time + 0.10f;
                 TrySpawnNear(playerW);
             }
         }
@@ -310,7 +339,11 @@ namespace KenyaStreetSim.RealWorld
             bool isHeavy = IsHeavyCommercialPrefab(prefab);
             if (isHeavy && !edge.IsMajorHeavyRoute) return;
 
-            float y = KenyaRealWorldElevation.SampleElevationAtWorld(world, pos) + 0.10f;
+            float edgeProgress = fwd ? ((seg + 0.5f) / Mathf.Max(1, edge.points.Length - 1)) : (1f - (seg + 0.5f) / Mathf.Max(1, edge.points.Length - 1));
+            float spawnLift = (edge.startNode >= 0 && edge.endNode >= 0)
+                ? Mathf.Lerp(world.GetNodeEffectiveLift(edge.startNode), world.GetNodeEffectiveLift(edge.endNode), edgeProgress)
+                : 0.08f;
+            float y = KenyaRealWorldElevation.SampleElevationAtWorld(world, pos) + spawnLift + 0.04f;
             float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
             var go = Instantiate(prefab, floatingOrigin.WorldToScene(pos, y), Quaternion.Euler(0f, yaw, 0f), trafficRoot);
             go.name = $"KenyaAI_{prefab.name}";

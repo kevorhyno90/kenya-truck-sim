@@ -213,17 +213,22 @@ namespace KenyaStreetSim.RealWorld
             Bucket awningBucket = (style == 1) ? plasterTerra : canopyAccent;
             AddBox(awningBucket, origin, yawRad, new Vector3(0f, 3.85f, -d * 0.5f - 0.55f), new Vector3(w * 0.78f, 0.45f, 1.35f));
 
-            // 2) Main Architectural Tower Shaft (4 distinct real Nairobi architectural typologies!)
+            // 2) Main Architectural Tower Shaft (5 distinct real modern Nairobi architectural typologies!)
             float sw = w * 0.94f;
             float sd = d * 0.94f;
-            Bucket frameBucket = style == 0 ? concrete : (style == 1 ? plasterCream : (style == 2 ? darkMetal : plasterWarm));
-            Bucket glassBucket = style == 0 ? glassBlue : (style == 1 ? glassDark : (style == 2 ? glassDark : glassBlue));
+            int typ = Mathf.Abs(style) % 5;
+            Bucket frameBucket = typ == 0 ? concrete
+                               : typ == 1 ? plasterCream
+                               : typ == 2 ? darkMetal
+                               : typ == 3 ? plasterWarm
+                               : plasterTerra;
+            Bucket glassBucket = (typ == 2 || typ == 4) ? glassDark : glassBlue;
 
             // Recessed reflective glass curtain-wall core
             AddBox(glassBucket, origin, yawRad, new Vector3(0f, podiumH + shaftH * 0.5f, 0f), new Vector3(sw - 0.45f, shaftH, sd - 0.45f));
 
-            // Structural corner piers (gives real shadow relief!)
-            float cornerW = style == 1 ? 1.45f : 1.05f;
+            // Structural corner piers (gives real sunlit shadow relief!)
+            float cornerW = (typ == 1 || typ == 3) ? 1.50f : 1.05f;
             for (int sx = -1; sx <= 1; sx += 2)
             {
                 for (int sz = -1; sz <= 1; sz += 2)
@@ -234,52 +239,61 @@ namespace KenyaStreetSim.RealWorld
                 }
             }
 
+            // Style 4 (Upper Hill / Westlands Green-Accent Corporate Tower): sleek vertical emerald brand fin!
+            if (typ == 4)
+            {
+                AddBox(canopyAccent, origin, yawRad, new Vector3(-sw * 0.36f, podiumH + shaftH * 0.52f, -sd * 0.5f - 0.14f), new Vector3(0.75f, shaftH * 1.04f, 0.36f));
+                AddBox(canopyAccent, origin, yawRad, new Vector3(+sw * 0.36f, podiumH + shaftH * 0.52f, -sd * 0.5f - 0.14f), new Vector3(0.75f, shaftH * 1.04f, 0.36f));
+            }
+
             // Vertical architectural fins / concrete pilasters on front, back, left & right faces
-            int finsX = Mathf.Max(2, Mathf.RoundToInt(sw / 3.8f));
+            int finsX = Mathf.Max(2, Mathf.RoundToInt(sw / (typ == 1 ? 3.2f : 4.2f)));
             for (int i = 1; i < finsX; i++)
             {
                 float fx = Mathf.Lerp(-sw * 0.5f, sw * 0.5f, (float)i / finsX);
-                float finW = style == 1 ? 0.58f : 0.32f;
-                float finD = style == 1 ? 0.65f : 0.42f;
+                float finW = typ == 1 ? 0.56f : 0.28f;
+                float finD = typ == 1 ? 0.64f : 0.36f;
                 AddBox(frameBucket, origin, yawRad, new Vector3(fx, podiumH + shaftH * 0.5f, -sd * 0.5f), new Vector3(finW, shaftH, finD));
                 AddBox(frameBucket, origin, yawRad, new Vector3(fx, podiumH + shaftH * 0.5f, +sd * 0.5f), new Vector3(finW, shaftH, finD));
             }
-            int finsZ = Mathf.Max(2, Mathf.RoundToInt(sd / 4.2f));
+            int finsZ = Mathf.Max(2, Mathf.RoundToInt(sd / 4.4f));
             for (int i = 1; i < finsZ; i++)
             {
                 float fz = Mathf.Lerp(-sd * 0.5f, sd * 0.5f, (float)i / finsZ);
-                float finW = style == 1 ? 0.58f : 0.32f;
-                AddBox(frameBucket, origin, yawRad, new Vector3(-sw * 0.5f, podiumH + shaftH * 0.5f, fz), new Vector3(0.48f, shaftH, finW));
-                AddBox(frameBucket, origin, yawRad, new Vector3(+sw * 0.5f, podiumH + shaftH * 0.5f, fz), new Vector3(0.48f, shaftH, finW));
+                float finW = typ == 1 ? 0.56f : 0.28f;
+                AddBox(frameBucket, origin, yawRad, new Vector3(-sw * 0.5f, podiumH + shaftH * 0.5f, fz), new Vector3(0.44f, shaftH, finW));
+                AddBox(frameBucket, origin, yawRad, new Vector3(+sw * 0.5f, podiumH + shaftH * 0.5f, fz), new Vector3(0.44f, shaftH, finW));
             }
 
-            // Crisp horizontal floor slab spandrel ledges on every floor (or every 2nd floor on very tall towers for sleek rhythm)
+            // Crisp horizontal floor slab spandrel ledges & Nairobi brise-soleil sun-breakers!
             int bandStep = shaftFloors > 12 ? 2 : 1;
             for (int fl = 1; fl <= shaftFloors; fl += bandStep)
             {
                 float fy = podiumH + fl * floorH;
-                AddBox(frameBucket, origin, yawRad, new Vector3(0f, fy, 0f), new Vector3(sw + 0.32f, style == 1 ? 0.62f : 0.42f, sd + 0.32f));
-                // Subtle warm illuminated office bays on select floors (adds genuine living depth!)
-                if (rng.Next(3) == 0 && fl < shaftFloors)
-                {
-                    float bayX = (rng.Next(3) - 1) * sw * 0.25f;
-                    AddBox(glassGlow, origin, yawRad, new Vector3(bayX, fy - floorH * 0.5f, -sd * 0.5f + 0.08f), new Vector3(sw * 0.24f, floorH * 0.52f, 0.22f));
-                }
+                float ledgeH = typ == 1 ? 0.66f : (typ == 3 ? 0.52f : 0.38f);
+                float ledgeOut = typ == 1 ? 0.58f : 0.28f;
+                AddBox(frameBucket, origin, yawRad, new Vector3(0f, fy, 0f), new Vector3(sw + ledgeOut, ledgeH, sd + ledgeOut));
             }
 
             // 3) Stepped Upper Crown, Parapet, Mechanical Penthouse & Telecom Mast (real Nairobi skyline silhouettes!)
-            AddBox(concrete, origin, yawRad, new Vector3(0f, totalH + 0.65f, 0f), new Vector3(sw + 0.55f, 1.3f, sd + 0.55f));
-            if (style == 2 && shaftFloors >= 7)
+            AddBox(frameBucket, origin, yawRad, new Vector3(0f, totalH + 0.65f, 0f), new Vector3(sw + 0.55f, 1.3f, sd + 0.55f));
+            if ((typ == 2 || typ == 0) && shaftFloors >= 6)
             {
-                // Sleek terraced upper crown (Upper Hill / Westlands GTC vibe!)
-                float crownH = floorH * 2.5f;
+                // Sleek terraced upper crown (Upper Hill / Westlands GTC / Prism vibe!)
+                float crownH = floorH * 2.4f;
                 AddBox(glassBlue, origin, yawRad, new Vector3(0f, totalH + 1.3f + crownH * 0.5f, 0f), new Vector3(sw * 0.68f, crownH, sd * 0.68f));
                 AddBox(darkMetal, origin, yawRad, new Vector3(0f, totalH + 1.3f + crownH + 0.35f, 0f), new Vector3(sw * 0.72f, 0.7f, sd * 0.72f));
-                AddCylinder(steelPole, origin, yawRad, new Vector3(0f, totalH + 2.0f + crownH, 0f), 0.16f, 8.5f, 6, false);
+                AddCylinder(steelPole, origin, yawRad, new Vector3(0f, totalH + 2.0f + crownH, 0f), 0.16f, 9.5f, 6, false);
+            }
+            else if (typ == 3 && shaftFloors >= 5)
+            {
+                // Stepped Nairobi heritage pavilion crown + green/terracotta fascia
+                AddBox(plasterWarm, origin, yawRad, new Vector3(0f, totalH + 2.6f, 0f), new Vector3(sw * 0.78f, 3.2f, sd * 0.78f));
+                AddPitchedRoof(roofTileRed, origin, yawRad, new Vector3(0f, totalH + 4.2f, 0f), sw * 0.84f, sd * 0.84f, 2.4f, hipped: true);
             }
             else
             {
-                // Concrete lift-motor penthouse + HVAC chillers
+                // Concrete lift-motor penthouse + HVAC chillers + telecom dishes
                 AddBox(concrete, origin, yawRad, new Vector3(-sw * 0.15f, totalH + 2.4f, sd * 0.10f), new Vector3(sw * 0.42f, 3.2f, sd * 0.38f));
                 AddBox(darkMetal, origin, yawRad, new Vector3(sw * 0.22f, totalH + 1.9f, -sd * 0.15f), new Vector3(2.2f, 1.5f, 1.8f));
                 if (rng.Next(2) == 0)
@@ -518,51 +532,81 @@ namespace KenyaStreetSim.RealWorld
         }
 
         // =====================================================================
-        // 6. COASTAL MOMBASA / MALINDI / LAMU SWAHILI ARCHITECTURE
+        // 6. RICH COASTAL MOMBASA / MALINDI / LAMU SWAHILI ARCHITECTURE
         // =====================================================================
         public void AddSwahiliCoastalBuilding(Vector3 origin, float yawRad, float w, float d, int floors, System.Random rng)
         {
-            float floorH = 3.35f;
+            float floorH = 3.40f;
             float totalH = floors * floorH;
-            AddBox(concrete, origin, yawRad, new Vector3(0f, 0.12f, 0f), new Vector3(w + 2.4f, 0.24f, d + 2.4f));
-            Bucket body = rng.Next(2) == 0 ? coralStone : plasterCream;
+            // Generous paved coastal stone plaza apron
+            AddBox(concrete, origin, yawRad, new Vector3(0f, 0.12f, 0f), new Vector3(w + 3.6f, 0.24f, d + 3.6f));
+            int pal = rng.Next(4);
+            Bucket body = pal == 0 ? coralStone : (pal == 1 ? plasterCream : (pal == 2 ? plasterWarm : plasterCream));
+            Bucket trim = pal == 3 ? plasterTerra : coralStone;
             AddBox(body, origin, yawRad, new Vector3(0f, totalH * 0.5f, 0f), new Vector3(w, totalH, d));
 
-            // Ground-floor shaded Swahili colonnade
-            AddBox(glassDark, origin, yawRad, new Vector3(0f, 1.7f, -d * 0.5f + 0.22f), new Vector3(w - 1.4f, 2.9f, 0.45f));
-            int cols = Mathf.Max(3, Mathf.RoundToInt(w / 3.2f));
+            // Ground-floor shaded Mombasa Swahili shopfront colonnade + vibrant coastal awnings!
+            AddBox(glassDark, origin, yawRad, new Vector3(0f, 1.75f, -d * 0.5f + 0.18f), new Vector3(w - 1.1f, 3.0f, 0.42f));
+            int cols = Mathf.Max(3, Mathf.RoundToInt(w / 3.0f));
             for (int i = 0; i < cols; i++)
             {
-                float px = Mathf.Lerp(-w * 0.45f, w * 0.45f, (float)i / (cols - 1));
-                AddBox(coralStone, origin, yawRad, new Vector3(px, 1.75f, -d * 0.5f - 0.35f), new Vector3(0.55f, 3.5f, 0.55f));
+                float px = Mathf.Lerp(-w * 0.46f, w * 0.46f, (float)i / (cols - 1));
+                AddBox(trim, origin, yawRad, new Vector3(px, 1.75f, -d * 0.5f - 0.42f), new Vector3(0.56f, 3.5f, 0.56f));
+                if (i < cols - 1)
+                {
+                    // Arched Swahili lintel cornice between colonnade pillars
+                    float midX = Mathf.Lerp(-w * 0.46f, w * 0.46f, (i + 0.5f) / (cols - 1));
+                    AddBox(trim, origin, yawRad, new Vector3(midX, 3.22f, -d * 0.5f - 0.42f), new Vector3(w / cols, 0.52f, 0.48f));
+                }
             }
-            // Iconic Mombasa dark carved-timber cantilevered upper balconies & shuttered windows on ALL 4 SIDES!
-            int baysX = Mathf.Max(2, Mathf.RoundToInt(w / 3.4f));
+            // Vibrant coastal shopfront shade canopy / brand fascia overhang
+            int awnPick = rng.Next(4);
+            Bucket awnBkt = awnPick == 0 ? canopyAccent : (awnPick == 1 ? sigRed : (awnPick == 2 ? glassBlue : accentYellow));
+            AddBox(awnBkt, origin, yawRad, new Vector3(0f, 3.45f, -d * 0.5f - 0.85f), new Vector3(w + 0.35f, 0.42f, 1.35f));
+
+            // Iconic Mombasa dark carved-timber cantilevered upper balconies, molded window hoods & warm lit bays on ALL 4 SIDES!
+            int baysX = Mathf.Max(2, Mathf.RoundToInt(w / 3.2f));
             for (int fl = 1; fl < floors; fl++)
             {
                 float fy = fl * floorH;
-                AddBox(plasterTerra, origin, yawRad, new Vector3(0f, fy + 0.52f, -d * 0.5f - 0.68f), new Vector3(w * 0.90f, 1.05f, 1.30f));
-                AddBox(darkMetal, origin, yawRad, new Vector3(0f, fy + 1.15f, -d * 0.5f - 1.28f), new Vector3(w * 0.90f, 0.14f, 0.14f));
-                AddBox(concrete, origin, yawRad, new Vector3(0f, fy, 0f), new Vector3(w + 0.25f, 0.24f, d + 0.25f));
+                // Crisp horizontal floor molding slab wrapping entire building
+                AddBox(plasterCream, origin, yawRad, new Vector3(0f, fy, 0f), new Vector3(w + 0.42f, 0.28f, d + 0.42f));
+                // Carved Swahili mahogany timber cantilevered veranda + posts on front
+                AddBox(plasterTerra, origin, yawRad, new Vector3(0f, fy + 0.52f, -d * 0.5f - 0.68f), new Vector3(w * 0.90f, 0.96f, 1.28f));
+                AddBox(darkMetal, origin, yawRad, new Vector3(0f, fy + 1.06f, -d * 0.5f - 1.28f), new Vector3(w * 0.90f, 0.12f, 0.12f));
                 for (int b = 0; b < baysX; b++)
                 {
-                    float bx = Mathf.Lerp(-w * 0.34f, w * 0.34f, baysX == 1 ? 0.5f : (float)b / (baysX - 1));
-                    AddBox(darkMetal, origin, yawRad, new Vector3(bx, fy + 1.85f, -d * 0.5f - 0.06f), new Vector3(1.45f, 1.65f, 0.14f));
-                    AddBox(darkMetal, origin, yawRad, new Vector3(bx, fy + 1.85f, +d * 0.5f + 0.06f), new Vector3(1.45f, 1.65f, 0.14f));
+                    float bx = Mathf.Lerp(-w * 0.35f, w * 0.35f, baysX == 1 ? 0.5f : (float)b / (baysX - 1));
+                    Bucket winB = (rng.Next(4) == 0) ? glassGlow : glassBlue;
+                    // Front & Back shuttered Swahili windows + white sun-hood ledges
+                    AddBox(winB, origin, yawRad, new Vector3(bx, fy + 1.85f, -d * 0.5f - 0.05f), new Vector3(1.52f, 1.72f, 0.14f));
+                    AddBox(plasterCream, origin, yawRad, new Vector3(bx, fy + 2.76f, -d * 0.5f - 0.16f), new Vector3(1.85f, 0.18f, 0.34f));
+                    AddBox(glassBlue, origin, yawRad, new Vector3(bx, fy + 1.85f, +d * 0.5f + 0.05f), new Vector3(1.52f, 1.72f, 0.14f));
+                    AddBox(plasterCream, origin, yawRad, new Vector3(bx, fy + 2.76f, +d * 0.5f + 0.16f), new Vector3(1.85f, 0.18f, 0.34f));
                 }
-                AddBox(darkMetal, origin, yawRad, new Vector3(-w * 0.5f - 0.06f, fy + 1.85f, -d * 0.22f), new Vector3(0.14f, 1.6f, 1.5f));
-                AddBox(darkMetal, origin, yawRad, new Vector3(-w * 0.5f - 0.06f, fy + 1.85f, +d * 0.22f), new Vector3(0.14f, 1.6f, 1.5f));
-                AddBox(darkMetal, origin, yawRad, new Vector3(+w * 0.5f + 0.06f, fy + 1.85f, -d * 0.22f), new Vector3(0.14f, 1.6f, 1.5f));
-                AddBox(darkMetal, origin, yawRad, new Vector3(+w * 0.5f + 0.06f, fy + 1.85f, +d * 0.22f), new Vector3(0.14f, 1.6f, 1.5f));
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    AddBox(glassBlue, origin, yawRad, new Vector3(-w * 0.5f - 0.05f, fy + 1.85f, sz * d * 0.24f), new Vector3(0.14f, 1.65f, 1.55f));
+                    AddBox(plasterCream, origin, yawRad, new Vector3(-w * 0.5f - 0.15f, fy + 2.74f, sz * d * 0.24f), new Vector3(0.32f, 0.18f, 1.85f));
+                    AddBox(glassBlue, origin, yawRad, new Vector3(+w * 0.5f + 0.05f, fy + 1.85f, sz * d * 0.24f), new Vector3(0.14f, 1.65f, 1.55f));
+                    AddBox(plasterCream, origin, yawRad, new Vector3(+w * 0.5f + 0.15f, fy + 2.74f, sz * d * 0.24f), new Vector3(0.32f, 0.18f, 1.85f));
+                }
             }
-            // Side ground-floor shuttered windows
-            AddBox(darkMetal, origin, yawRad, new Vector3(-w * 0.5f - 0.06f, 1.8f, 0f), new Vector3(0.14f, 1.8f, d * 0.45f));
-            AddBox(darkMetal, origin, yawRad, new Vector3(+w * 0.5f + 0.06f, 1.8f, 0f), new Vector3(0.14f, 1.8f, d * 0.45f));
-            // Stepped whitewashed Swahili rooftop parapet (or clay tile roof on coastal villas)
-            if (floors <= 2 && rng.Next(2) == 0)
-                AddPitchedRoof(roofTileRed, origin, yawRad, new Vector3(0f, totalH, 0f), w + 1.0f, d + 1.0f, 2.4f, hipped: true);
+            // Side ground-floor shop windows & coastal AC condenser units
+            AddBox(glassDark, origin, yawRad, new Vector3(-w * 0.5f - 0.05f, 1.8f, 0f), new Vector3(0.14f, 1.9f, d * 0.50f));
+            AddBox(glassDark, origin, yawRad, new Vector3(+w * 0.5f + 0.05f, 1.8f, 0f), new Vector3(0.14f, 1.9f, d * 0.50f));
+            // Ornate stepped Swahili parapet, red clay-tile roof, or shaded coastal terrace + water tank!
+            if (floors <= 3 && rng.Next(2) == 0)
+            {
+                AddBox(plasterCream, origin, yawRad, new Vector3(0f, totalH + 0.22f, 0f), new Vector3(w + 0.8f, 0.44f, d + 0.8f));
+                AddPitchedRoof(roofTileRed, origin, yawRad, new Vector3(0f, totalH + 0.44f, 0f), w + 1.2f, d + 1.2f, 2.65f, hipped: true);
+            }
             else
-                AddBox(plasterCream, origin, yawRad, new Vector3(0f, totalH + 0.65f, 0f), new Vector3(w + 0.4f, 1.3f, d + 0.4f));
+            {
+                AddBox(plasterCream, origin, yawRad, new Vector3(0f, totalH + 0.72f, 0f), new Vector3(w + 0.5f, 1.44f, d + 0.5f));
+                AddBox(plasterTerra, origin, yawRad, new Vector3(0f, totalH + 1.50f, 0f), new Vector3(w + 0.65f, 0.22f, d + 0.65f));
+                AddCylinder(darkMetal, origin, yawRad, new Vector3(w * 0.24f, totalH + 1.44f, d * 0.15f), 0.70f, 1.65f, 8, true);
+            }
         }
 
         // =====================================================================
@@ -708,18 +752,36 @@ namespace KenyaStreetSim.RealWorld
         public void AddExpresswayHammerheadPier(Vector3 origin, float yawRad, float clearH, float deckHalfW)
         {
             if (clearH < 2.2f) return;
-            float capW = Mathf.Clamp(deckHalfW * 1.48f, 7.5f, 16.8f);
+            float capW = Mathf.Clamp(deckHalfW * 0.92f, 5.2f, 9.8f);
 
             // 1) Heavy chamfered crash-plinth foundation + yellow-and-black NTSA hazard collar
             AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.32f, 0f), new Vector3(2.45f, 0.95f, 3.15f));
             AddBox(darkMetal, origin, yawRad, new Vector3(0f, 0.86f, 0f), new Vector3(2.26f, 0.20f, 2.94f));
             AddBox(accentYellow, origin, yawRad, new Vector3(0f, 1.06f, 0f), new Vector3(2.22f, 0.20f, 2.90f));
 
-            // 2) Fluted architectural pier column with front/back structural stiffening ribs
+            // 2) Fluted architectural pier column + ICONIC 2025/2026 NAIROBI EXPRESSWAY LIVING GREEN VERTICAL GARDEN WRAP!
             float colTop = Mathf.Max(1.6f, clearH - 1.55f);
             float colH = colTop - 0.75f;
             AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.62f, colH, 2.38f));
             AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.94f, colH, 1.45f));
+            if (colH >= 2.2f)
+            {
+                // Lush vertical planter pockets cladding all 4 sides of the concrete pier (signature Nairobi Expressway look!)
+                float gardenH = colH * 0.74f;
+                float gardenMidY = 1.22f + gardenH * 0.5f;
+                AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(2.08f, gardenH, 1.62f));
+                AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(1.76f, gardenH, 2.52f));
+                // Horizontal planter irrigation troughs + subtle bougainvillea flower collars!
+                int tiers = Mathf.Clamp(Mathf.RoundToInt(gardenH / 1.35f), 2, 4);
+                for (int t = 0; t < tiers; t++)
+                {
+                    float ty = 1.35f + (t + 0.5f) * (gardenH / tiers);
+                    AddBox(darkMetal, origin, yawRad, new Vector3(0f, ty - 0.18f, 0f), new Vector3(2.14f, 0.12f, 2.58f));
+                    Bucket accentFl = (t % 2 == 0) ? flowerMag : flowerGold;
+                    AddBox(accentFl, origin, yawRad, new Vector3(0f, ty + 0.02f, -1.28f), new Vector3(1.45f, 0.18f, 0.14f));
+                    AddBox(accentFl, origin, yawRad, new Vector3(0f, ty + 0.02f, +1.28f), new Vector3(1.45f, 0.18f, 0.14f));
+                }
+            }
 
             // 3) Sculpted multi-stepped flared Hammerhead Y-pier cap (supports box-girder soffit cleanly!)
             AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 1.38f, 0f), new Vector3(capW * 0.46f, 0.52f, 2.55f));
@@ -747,6 +809,14 @@ namespace KenyaStreetSim.RealWorld
                 AddBox(darkMetal, origin, yawRad, new Vector3(lx, 0.86f, 0f), new Vector3(2.04f, 0.18f, 2.46f));
                 AddBox(accentYellow, origin, yawRad, new Vector3(lx, 1.04f, 0f), new Vector3(2.00f, 0.18f, 2.42f));
                 AddBox(viaductConc, origin, yawRad, new Vector3(lx, 0.75f + colH * 0.5f, 0f), new Vector3(1.52f, colH, 2.05f));
+                if (colH >= 2.2f)
+                {
+                    // Iconic Nairobi Expressway green vertical planter wrap on portal columns too!
+                    float gh = colH * 0.68f;
+                    AddBox(hedgeGreen, origin, yawRad, new Vector3(lx, 1.25f + gh * 0.5f, 0f), new Vector3(1.66f, gh, 2.18f));
+                    AddBox(darkMetal, origin, yawRad, new Vector3(lx, 1.25f + gh * 0.35f, 0f), new Vector3(1.72f, 0.12f, 2.24f));
+                    AddBox(darkMetal, origin, yawRad, new Vector3(lx, 1.25f + gh * 0.70f, 0f), new Vector3(1.72f, 0.12f, 2.24f));
+                }
                 // Sculpted inner structural knee haunch under the crosshead beam
                 AddBox(viaductConc, origin, yawRad, new Vector3(lx - side * 1.15f, clearH - 1.28f, 0f), new Vector3(1.65f, 0.72f, 2.15f));
             }
@@ -805,34 +875,110 @@ namespace KenyaStreetSim.RealWorld
         }
 
         // =====================================================================
-        // 9. MID-ROAD STREET FLOWERS, HEDGES, ROUNDABOUT GUARDRAILS & HEIGHT GATES
+        // 9. REFINED NAIROBI MEDIAN LANDSCAPING, KENYAN ROADSIDE DUKAS,
+        //    HIGHWAY GUARDRAILS, ELEVATED DEAD-END BARRIERS & HEIGHT GATES
         // =====================================================================
+        public void AddKenyanRoadsideDukaRow(Vector3 origin, float yawRad, float w, float d, System.Random rng)
+        {
+            // Authentic on-the-ground Kenyan town/highway 1-2 story duka row (Voi, Mtito Andei, Narok, Mai Mahiu, Naivasha, Migori!)
+            bool twoStory = rng.Next(3) == 0;
+            float wallH = twoStory ? 6.2f : 3.45f;
+            // Raised concrete veranda stoop & steps
+            AddBox(concrete, origin, yawRad, new Vector3(0f, 0.18f, -0.55f), new Vector3(w + 1.4f, 0.36f, d + 2.8f));
+
+            // Warm Kenyan plastered masonry walls (ochre, cream, or pale terracotta)
+            int pal = rng.Next(3);
+            Bucket wall = pal == 0 ? plasterCream : (pal == 1 ? plasterWarm : plasterTerra);
+            AddBox(wall, origin, yawRad, new Vector3(0f, 0.36f + wallH * 0.5f, 0.25f), new Vector3(w, wallH, d));
+
+            // Colorful Kenyan shopfront painted brand fascia strip (Safaricom green, Equity maroon, Naivas gold, KCB green!)
+            int shops = Mathf.Clamp(Mathf.RoundToInt(w / 4.2f), 2, 4);
+            float shopW = (w - 0.4f) / shops;
+            for (int s = 0; s < shops; s++)
+            {
+                float sx = -w * 0.5f + 0.2f + (s + 0.5f) * shopW;
+                int bPick = (s + rng.Next(4)) % 4;
+                Bucket fascia = bPick == 0 ? canopyAccent : (bPick == 1 ? sigRed : (bPick == 2 ? accentYellow : glassBlue));
+                // Shop fascia signboard above steel shutter door
+                AddBox(fascia, origin, yawRad, new Vector3(sx, 3.05f, -d * 0.5f + 0.16f), new Vector3(shopW - 0.22f, 0.68f, 0.18f));
+                // Recessed metallic blue/charcoal shop shutter & doorway
+                AddBox(darkMetal, origin, yawRad, new Vector3(sx - shopW * 0.16f, 1.50f, -d * 0.5f + 0.20f), new Vector3(shopW * 0.42f, 2.25f, 0.14f));
+                AddBox(glassDark, origin, yawRad, new Vector3(sx + shopW * 0.22f, 1.72f, -d * 0.5f + 0.20f), new Vector3(shopW * 0.30f, 1.25f, 0.14f));
+                if (twoStory)
+                {
+                    AddBox(glassDark, origin, yawRad, new Vector3(sx, 4.95f, -d * 0.5f + 0.20f), new Vector3(shopW * 0.52f, 1.35f, 0.14f));
+                    AddBox(concrete, origin, yawRad, new Vector3(sx, 4.18f, -d * 0.5f + 0.14f), new Vector3(shopW * 0.58f, 0.16f, 0.24f));
+                }
+            }
+
+            // Iconic Kenyan covered front shop veranda with slender steel posts + sloped mabati verandah awning!
+            int posts = shops + 1;
+            for (int p = 0; p < posts; p++)
+            {
+                float px = Mathf.Lerp(-w * 0.48f, w * 0.48f, (float)p / (posts - 1));
+                AddCylinder(steelPole, origin, yawRad, new Vector3(px, 0.36f, -d * 0.5f - 1.35f), 0.075f, 2.85f, 6, false);
+            }
+            Bucket roofBkt = rng.Next(2) == 0 ? roofTileRed : roofMabati;
+            AddBox(roofBkt, origin, yawRad, new Vector3(0f, 3.22f, -d * 0.5f - 0.62f), new Vector3(w + 0.5f, 0.14f, 1.95f));
+
+            // Corrugated mabati hipped/pitched roof + rear black Kentank water tank on stand
+            AddPitchedRoof(roofBkt, origin, yawRad, new Vector3(0f, 0.36f + wallH, 0.25f), w + 1.0f, d + 1.0f, 2.15f, hipped: rng.Next(2) == 0);
+            AddCylinder(darkMetal, origin, yawRad, new Vector3(w * 0.34f, 0.36f, d * 0.5f + 1.25f), 0.72f, 1.75f, 8, true);
+        }
+
+        public void AddHighwayCurveGuardrail(Vector3 origin, float yawRad, float length, bool addChevron)
+        {
+            // Genuine KeNHA galvanized steel W-beam highway crash guardrail along Rift Valley & highland bends!
+            int posts = Mathf.Max(2, Mathf.RoundToInt(length / 2.4f));
+            float step = length / posts;
+            for (int i = 0; i <= posts; i++)
+            {
+                float lz = -length * 0.5f + i * step;
+                AddBox(darkMetal, origin, yawRad, new Vector3(0f, 0.44f, lz), new Vector3(0.11f, 0.88f, 0.11f));
+            }
+            AddBox(steelPole, origin, yawRad, new Vector3(0f, 0.64f, 0f), new Vector3(0.10f, 0.30f, length + 0.12f));
+            AddBox(accentYellow, origin, yawRad, new Vector3(-0.07f, 0.64f, 0f), new Vector3(0.04f, 0.08f, length * 0.18f));
+            if (addChevron)
+            {
+                AddCylinder(steelPole, origin, yawRad, new Vector3(0.35f, 0f, 0f), 0.055f, 1.85f, 5, true);
+                AddBox(darkMetal, origin, yawRad, new Vector3(0.35f, 1.58f, 0f), new Vector3(0.10f, 0.68f, 0.82f));
+                AddBox(accentYellow, origin, yawRad, new Vector3(0.28f, 1.58f, 0f), new Vector3(0.04f, 0.46f, 0.44f));
+            }
+        }
+
+        public void AddElevatedDeadEndBarrier(Vector3 origin, float yawRad, float roadHalfW)
+        {
+            // High-visibility concrete + yellow/black striped crash barrier sealing any elevated Expressway dead end!
+            float span = roadHalfW * 2.0f + 0.4f;
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.65f, 0f), new Vector3(span, 1.30f, 0.85f));
+            int stripes = Mathf.Max(6, Mathf.RoundToInt(span / 1.1f));
+            float sw = span / stripes;
+            for (int i = 0; i < stripes; i++)
+            {
+                float sx = -span * 0.5f + (i + 0.5f) * sw;
+                AddBox((i % 2 == 0) ? sigRed : accentYellow, origin, yawRad, new Vector3(sx, 1.48f, 0f), new Vector3(sw * 0.94f, 0.42f, 0.32f));
+            }
+        }
+
         public void AddMedianFlowerBedAndHedge(Vector3 origin, float yawRad, float length, float medHalfW, int seed)
         {
-            float usableR = Mathf.Clamp((medHalfW - 0.24f) * 0.72f, 0.30f, 0.76f);
-            float usableL = Mathf.Max(1.4f, length - 0.30f);
+            // Sleek modern Nairobi boulevard landscaped median (clean low trimmed evergreen hedge strip + refined small floral accents — ZERO chunky Lego cubes!)
+            float hedgeW = Mathf.Clamp((medHalfW - 0.34f) * 1.15f, 0.42f, 1.25f);
+            float usableL = Mathf.Max(1.4f, length - 0.20f);
 
-            // Lush organic sculpted evergreen garden shrub domes planted along the central road divider!
-            int bushes = Mathf.Max(2, Mathf.RoundToInt(usableL / 1.35f));
-            for (int i = 0; i < bushes; i++)
+            // Continuous low manicured Kenyan Kikuyu hedge runner (tapered crown)
+            AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, 0.16f, 0f), new Vector3(hedgeW, 0.32f, usableL));
+            AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, 0.34f, 0f), new Vector3(hedgeW * 0.72f, 0.14f, usableL * 0.96f));
+
+            // Subtle, true-scale trimmed ornamental Nairobi bougainvillea & marigold clusters nestled delicately inside the hedge
+            int clusters = Mathf.Max(1, Mathf.RoundToInt(usableL / 2.8f));
+            for (int i = 0; i < clusters; i++)
             {
-                float lz = Mathf.Lerp(-usableL * 0.44f, usableL * 0.44f, bushes == 1 ? 0.5f : (float)i / (bushes - 1));
-                float jitterX = ((((i * 19 + seed * 7) % 5) - 2) * 0.06f) * usableR;
-                float bRad = usableR * (0.85f + ((i + seed) % 3) * 0.10f);
-                float bH   = 0.46f + ((i * 3 + seed) % 4) * 0.08f;
-                AddOrganicBushDome(hedgeGreen, origin, yawRad, new Vector3(jitterX, 0f, lz), bRad, bH);
-
-                // Delicate organic Kenyan Bougainvillea (magenta) & Marigold (gold) flower rosettes blooming atop each shrub!
-                Bucket fl = ((i + seed) % 3 == 0) ? flowerGold : flowerMag;
-                for (int p = 0; p < 3; p++)
-                {
-                    float pa = (p * 2.1f) + (i + seed) * 0.9f;
-                    float pr = bRad * 0.46f;
-                    float fx = jitterX + Mathf.Cos(pa) * pr;
-                    float fz = lz + Mathf.Sin(pa) * pr;
-                    float fy = bH * (0.58f + (p % 2) * 0.16f);
-                    AddOrganicBushDome(fl, origin, yawRad, new Vector3(fx, fy, fz), Mathf.Clamp(bRad * 0.34f, 0.14f, 0.24f), 0.18f + (p % 2) * 0.05f);
-                }
+                if (((i + seed) % 2) != 0) continue; // Airy spacing, never cluttered!
+                float lz = Mathf.Lerp(-usableL * 0.38f, usableL * 0.38f, clusters == 1 ? 0.5f : (float)i / (clusters - 1));
+                float ox = (((i * 7 + seed) % 3) - 1) * hedgeW * 0.16f;
+                Bucket fl = ((i + seed) % 4 == 0) ? flowerGold : flowerMag;
+                AddOrganicBushDome(fl, origin, yawRad, new Vector3(ox, 0.32f, lz), 0.14f, 0.11f);
             }
         }
 
