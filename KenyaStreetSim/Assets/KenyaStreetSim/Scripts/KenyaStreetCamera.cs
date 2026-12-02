@@ -92,18 +92,22 @@ namespace KenyaStreetSim
             cockpitLookYaw = 0f;
             cockpitLookPitch = 0f;
             KenyaStreetAudio.Instance?.PlayUiClick();
+            string label = CurrentMode switch
+            {
+                CameraMode.ChaseOrbit => "360° Free Orbit Camera (Drag Mouse to Admire Any Angle, Scroll Zoom, [Home] Reset)",
+                CameraMode.CockpitRHD => "ETS2 Driver Cockpit (Real 3D Dashboard & Live Gauges)",
+                CameraMode.PassengerCabin => "BUSSID Passenger Cabin View (See Seated Pax!)",
+                CameraMode.FrontShowcase => "Bus Front Moving Showcase Cam",
+                CameraMode.DashcamBumper => "Highway Dashcam View",
+                _ => "Wheel & Air-Ride Suspension Spring View"
+            };
             if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
             {
-                string label = CurrentMode switch
-                {
-                    CameraMode.ChaseOrbit => "360° Free Orbit Camera (Drag Mouse to Admire Any Angle, Scroll Zoom, [Home] Reset)",
-                    CameraMode.CockpitRHD => "ETS2 Driver Cockpit (Real 3D Dashboard & Live Gauges)",
-                    CameraMode.PassengerCabin => "BUSSID Passenger Cabin View (See Seated Pax!)",
-                    CameraMode.FrontShowcase => "Bus Front Moving Showcase Cam",
-                    CameraMode.DashcamBumper => "Highway Dashcam View",
-                    _ => "Wheel & Air-Ride Suspension Spring View"
-                };
                 StreetGameLoop.Instance.hud.ShowToast($"Camera: {label}");
+            }
+            else
+            {
+                RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast($"CAMERA: {label.ToUpperInvariant()}");
             }
         }
 
@@ -133,18 +137,22 @@ namespace KenyaStreetSim
             CurrentMode = mode;
             RecenterOrbit();
             KenyaStreetAudio.Instance?.PlayUiClick();
+            string label = CurrentMode switch
+            {
+                CameraMode.CockpitRHD     => "[1] ETS2 Driver Cockpit (Air-Ride Seat & Live Gauges)",
+                CameraMode.ChaseOrbit     => "[2] 360° Free Orbit Chase Camera",
+                CameraMode.FrontShowcase  => "[3] Bus Front Showcase Cam",
+                CameraMode.DashcamBumper  => "[4] Highway Dashcam Bumper View",
+                CameraMode.PassengerCabin => "[5] Passenger Cabin View",
+                _                         => "[6] Wheel & Air-Ride Suspension View"
+            };
             if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
             {
-                string label = CurrentMode switch
-                {
-                    CameraMode.CockpitRHD     => "[1] ETS2 Driver Cockpit (Air-Ride Seat & Live Gauges)",
-                    CameraMode.ChaseOrbit     => "[2] 360° Free Orbit Chase Camera",
-                    CameraMode.FrontShowcase  => "[3] Bus Front Showcase Cam",
-                    CameraMode.DashcamBumper  => "[4] Highway Dashcam Bumper View",
-                    CameraMode.PassengerCabin => "[5] Passenger Cabin View",
-                    _                         => "[6] Wheel & Air-Ride Suspension View"
-                };
                 StreetGameLoop.Instance.hud.ShowToast($"CAMERA: {label}");
+            }
+            else
+            {
+                RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast($"CAMERA: {label.ToUpperInvariant()}");
             }
         }
 

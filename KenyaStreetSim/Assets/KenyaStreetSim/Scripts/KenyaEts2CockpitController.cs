@@ -296,7 +296,9 @@ namespace KenyaStreetSim
                 
                 string stageName = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveStage != null
                     ? StreetGameLoop.Instance.ActiveStage.stageName.ToUpperInvariant()
-                    : "KENYA HIGHWAY";
+                    : (RealWorld.KenyaRealWorldDriveController.Instance != null && !string.IsNullOrEmpty(RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic)
+                        ? RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic
+                        : "KENYA HIGHWAY");
                 if (stageName.Length > 20) stageName = stageName.Substring(0, 20);
                 string musicLbl = KenyaBusMusicPlayer.Instance != null ? KenyaBusMusicPlayer.Instance.CurrentGenreLabel : "OFF";
                 string hornLbl  = KenyaStreetAudio.Instance != null ? KenyaStreetAudio.Instance.ActiveHornShortLabel : "PARARIRA";

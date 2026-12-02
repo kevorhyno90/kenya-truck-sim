@@ -27,6 +27,7 @@ namespace KenyaStreetSim.RealWorld
             public GameObject go;
             public int edgeIndex;
             public bool forward;
+            public bool isHeavyCommercial;
             public int segIndex;
             public float segT;
             public float speedMs;
@@ -34,6 +35,30 @@ namespace KenyaStreetSim.RealWorld
             public float laneOffsetM;
             public Vector2 worldXZ;
             public Vector2 heading2;
+        }
+
+        private static bool IsHeavyCommercialPrefab(GameObject prefab)
+        {
+            if (prefab == null) return false;
+            string n = prefab.name.ToLowerInvariant();
+            return n.Contains("coach") || n.Contains("bus") || n.Contains("trailer")
+                || n.Contains("truck") || n.Contains("tanker") || n.Contains("canter");
+        }
+
+        private static float ComputeLaneOffset(RoadEdge e)
+        {
+            float hw = e.HalfWidthMeters();
+            float medW = e.MedianHalfWidthMeters();
+            float maxSafe = Mathf.Max(0.45f, hw - 1.55f);
+            if (e.IsDivided && medW > 0.1f)
+            {
+                // Keep-Left strictly on our carriageway outside the central flower/tree median!
+                float laneChoice = Random.value > 0.5f ? 0.36f : 0.70f;
+                return Mathf.Min(maxSafe, medW + (hw - medW) * laneChoice);
+            }
+            if (e.IsOneWay)
+                return Mathf.Clamp(Random.Range(-hw * 0.42f, hw * 0.42f), -maxSafe, maxSafe);
+            return Mathf.Min(maxSafe, Mathf.Clamp(hw * 0.48f, 1.45f, 3.20f));
         }
 
         private readonly List<AiVehicle> vehicles = new List<AiVehicle>(48);
@@ -203,11 +228,14 @@ namespace KenyaStreetSim.RealWorld
                 var a = adj[i];
                 if (a.edgeIndex == prevEdgeIdx && adj.Count > 1) continue;
                 var nextE = world.Edges[a.edgeIndex];
-                if (nextE.points == null || nextE.points.Length < 2) continue;
+                if (nextE.points == null || nextE.points.Length < 2 || nextE.IsMeshSuppressed) continue;
+                // Heavy buses, trailers & cargo trucks MUST stay on Major Routes; small vehicles can pass everywhere!
+                if (v.isHeavyCommercial && !nextE.IsMajorHeavyRoute) continue;
                 Vector2 dir = a.forward
                     ? (nextE.points[1] - nextE.points[0]).normalized
                     : (nextE.points[nextE.points.Length - 2] - nextE.points[nextE.points.Length - 1]).normalized;
                 float score = Vector2.Dot(v.heading2, dir) + Random.Range(-0.25f, 0.25f);
+                if (nextE.IsMajorHeavyRoute) score += 0.15f;
                 if (score > bestDot) { bestDot = score; bestIdx = i; }
             }
             if (bestIdx < 0) return false;
@@ -218,7 +246,7 @@ namespace KenyaStreetSim.RealWorld
             var e = world.Edges[v.edgeIndex];
             v.segIndex = v.forward ? 0 : Mathf.Max(0, e.points.Length - 2);
             v.segT = 0f;
-            v.laneOffsetM = e.IsOneWay ? Random.Range(-1.6f, 1.6f) : Mathf.Clamp(e.HalfWidthMeters() * 0.48f, 1.8f, 3.8f);
+            v.laneOffsetM = ComputeLaneOffset(e);
             return true;
         }
 
@@ -235,7 +263,7 @@ namespace KenyaStreetSim.RealWorld
 
             int eIdx = cellEdges[Random.Range(0, cellEdges.Count)];
             RoadEdge edge = world.Edges[eIdx];
-            if (edge.points == null || edge.points.Length < 2) return;
+            if (edge.points == null || edge.points.Length < 2 || edge.IsMeshSuppressed) return;
 
             int seg = Random.Range(0, edge.points.Length - 1);
             bool fwd = edge.IsOneWay || Random.value > 0.5f;
@@ -243,7 +271,7 @@ namespace KenyaStreetSim.RealWorld
             Vector2 b = fwd ? edge.points[seg + 1] : edge.points[seg];
             Vector2 dir = (b - a).normalized;
             Vector2 left = new Vector2(-dir.y, dir.x);
-            float laneOff = edge.IsOneWay ? Random.Range(-1.6f, 1.6f) : Mathf.Clamp(edge.HalfWidthMeters() * 0.48f, 1.8f, 3.8f);
+            float laneOff = ComputeLaneOffset(edge);
             Vector2 pos = Vector2.Lerp(a, b, 0.5f) + left * laneOff;
 
             float dPlayer = Vector2.Distance(pos, playerW);
@@ -253,8 +281,21 @@ namespace KenyaStreetSim.RealWorld
                 if (Vector2.Distance(vehicles[i].worldXZ, pos) < 24f) return;
             }
 
-            // Pick coastal/Kisumu Tuk-Tuks or urban Boda-Bodas where authentic!
-            GameObject prefab = assets.highwayTrafficPrefabs[Random.Range(0, assets.highwayTrafficPrefabs.Length)];
+            // Enforce Kenyan NTSA route segregation: Heavy Coaches/Trailers/Cargo ONLY on Major Routes;
+            // Small Cars/SUVs/Taxis/Tuk-Tuks/Boda-Bodas pass freely on both Major Routes & Side Streets!
+            GameObject prefab = null;
+            if (!edge.IsMajorHeavyRoute)
+            {
+                for (int tries = 0; tries < 8; tries++)
+                {
+                    var cand = assets.highwayTrafficPrefabs[Random.Range(0, assets.highwayTrafficPrefabs.Length)];
+                    if (cand != null && !IsHeavyCommercialPrefab(cand)) { prefab = cand; break; }
+                }
+            }
+            else
+            {
+                prefab = assets.highwayTrafficPrefabs[Random.Range(0, assets.highwayTrafficPrefabs.Length)];
+            }
             if ((edge.biome == RealKenyaBiome.Coast || edge.biome == RealKenyaBiome.LakeVictoria) &&
                 edge.context <= RoadContext.TradingCentre && assets.prefabTukTuk != null && Random.value < 0.25f)
             {
@@ -265,6 +306,9 @@ namespace KenyaStreetSim.RealWorld
                 prefab = assets.prefabBodaBoda;
             }
             if (prefab == null) return;
+
+            bool isHeavy = IsHeavyCommercialPrefab(prefab);
+            if (isHeavy && !edge.IsMajorHeavyRoute) return;
 
             float y = KenyaRealWorldElevation.SampleElevationAtWorld(world, pos) + 0.10f;
             float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
@@ -281,6 +325,7 @@ namespace KenyaStreetSim.RealWorld
                 go = go,
                 edgeIndex = eIdx,
                 forward = fwd,
+                isHeavyCommercial = isHeavy,
                 segIndex = seg,
                 segT = 0.5f,
                 speedMs = cruiseKmh / 3.6f,

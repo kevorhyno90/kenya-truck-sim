@@ -336,13 +336,16 @@ namespace KenyaStreetSim
             if (!built || vehicle == null) return;
 
             var loop = StreetGameLoop.Instance;
-            bool isActive = loop != null && loop.ActiveVehicle == vehicle;
+            bool rwActive = RealWorld.KenyaRealWorldDriveController.IsDrivingActive && RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic == vehicle;
+            bool isActive = (loop != null && loop.ActiveVehicle == vehicle) || rwActive;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running) || rwActive;
+            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
 
             // Hide seated 3D driver ONLY when in 1st-person Driver Cockpit camera or during BUSSID Walk-Around Mode!
             if (driverModelObj != null)
             {
-                bool inFirstPersonCockpit = isActive && loop.streetCamera != null &&
-                    loop.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+                bool inFirstPersonCockpit = isActive && activeCam != null &&
+                    activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
                 bool driverOutside = isActive && KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside;
                 bool wantDriver = !inFirstPersonCockpit && !driverOutside;
                 if (driverModelObj.activeSelf != wantDriver)
@@ -351,7 +354,7 @@ namespace KenyaStreetSim
                 }
             }
 
-            if (isActive && loop.State == StreetGameLoop.RunState.Running && WasCabinLightKeyPressed())
+            if (isActive && running && WasCabinLightKeyPressed())
             {
                 CycleCabinLightMode(showToast: true);
             }
@@ -379,9 +382,11 @@ namespace KenyaStreetSim
         private void ApplyCabinLighting(bool force)
         {
             if (interiorDomeLight == null) return;
-            bool activeBus = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveVehicle == vehicle;
+            var loop = StreetGameLoop.Instance;
+            bool activeBus = (loop != null && loop.ActiveVehicle == vehicle)
+                          || (RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic == vehicle);
             bool duskOrNight = KenyaTimeOfDay.Instance != null && KenyaTimeOfDay.Instance.CurrentPreset != KenyaTimeOfDay.TimePreset.Day;
-            var camRig = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.streetCamera : null;
+            var camRig = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
             bool insideCabinCam = camRig != null && camRig.CurrentMode == KenyaStreetCamera.CameraMode.PassengerCabin;
 
             bool on = activeBus && (CabinLightMode > 0 || duskOrNight || insideCabinCam);

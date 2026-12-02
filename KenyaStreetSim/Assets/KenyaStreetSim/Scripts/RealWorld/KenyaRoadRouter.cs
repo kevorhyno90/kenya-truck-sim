@@ -48,8 +48,32 @@ namespace KenyaStreetSim.RealWorld
             {
                 return null;
             }
-            if (startNode == goalNode) return null;
+            // Snap off-network nodes onto the nearest connected Major Bus/Trailer/Cargo Route node!
+            if (world.NodeInMainMajorNetwork != null)
+            {
+                if (!world.NodeInMainMajorNetwork[startNode])
+                    startNode = world.FindNearestMajorNode(world.Nodes[startNode].xz, 6000f);
+                if (!world.NodeInMainMajorNetwork[goalNode])
+                    goalNode = world.FindNearestMajorNode(world.Nodes[goalNode].xz, 6000f);
+            }
+            if (startNode < 0 || goalNode < 0 || startNode == goalNode) return null;
 
+            // Pass 1: Strict Major Bus, Trailer & Cargo Routes ONLY (Motorway/Trunk/Primary/Secondary)
+            var majorRoute = PlanRouteInternal(world, startNode, goalNode, originLabel, destinationLabel, majorRoutesOnly: true);
+            if (majorRoute != null) return majorRoute;
+
+            // Fallback ONLY if a remote town endpoint genuinely requires a short connector segment
+            return PlanRouteInternal(world, startNode, goalNode, originLabel, destinationLabel, majorRoutesOnly: false);
+        }
+
+        private static KenyaPlannedRoute PlanRouteInternal(
+            KenyaWorldData world,
+            int startNode,
+            int goalNode,
+            string originLabel,
+            string destinationLabel,
+            bool majorRoutesOnly)
+        {
             int n = world.Nodes.Length;
             float[] gScore = new float[n];
             int[] prevNode = new int[n];
@@ -91,8 +115,10 @@ namespace KenyaStreetSim.RealWorld
                     if (closed[v]) continue;
 
                     RoadEdge edge = world.Edges[a.edgeIndex];
+                    if (majorRoutesOnly && !edge.IsMajorHeavyRoute) continue;
                     float spd = SpeedKmhByClass[(int)edge.roadClass];
                     if (edge.IsUnpaved) spd *= 0.55f;
+                    if (!edge.IsMajorHeavyRoute) spd *= 0.25f; // Strongly avoid minor streets even in fallback!
                     float edgeHours = edge.realLengthKm / Mathf.Max(5f, spd);
                     float ng = gu + edgeHours;
                     if (ng < gScore[v])

@@ -209,9 +209,9 @@ namespace KenyaStreetSim
 
             // Ensure active player coach has grounded contact shadow, clearcoat PBR gloss, and tire spray/dust FX
             var loop = StreetGameLoop.Instance;
-            if (loop != null && loop.ActiveVehicle != null)
+            var veh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
+            if (veh != null)
             {
-                var veh = loop.ActiveVehicle;
                 if (!polishedVehicles.Contains(veh))
                 {
                     polishedVehicles.Add(veh);
@@ -368,12 +368,42 @@ namespace KenyaStreetSim
             var pr = go.GetComponent<ParticleSystemRenderer>();
             Shader pSh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
             var pm = new Material(pSh);
+            pm.SetTexture("_BaseMap", GetSoftMistTexture());
             pm.SetColor("_BaseColor", tint);
             pm.SetFloat("_Surface", 1f);
+            pm.SetFloat("_Blend", 0f);
+            pm.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            pm.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            pm.SetInt("_ZWrite", 0);
+            pm.renderQueue = 3000;
             pm.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             pr.sharedMaterial = pm;
             pr.shadowCastingMode = ShadowCastingMode.Off;
             return ps;
+        }
+
+        private static Texture2D cachedMistTex;
+        private static Texture2D GetSoftMistTexture()
+        {
+            if (cachedMistTex != null) return cachedMistTex;
+            const int sz = 64;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            float half = (sz - 1) * 0.5f;
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(1f - r);
+                    a = a * a * (3f - 2f * a) * 0.65f;
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply();
+            cachedMistTex = tex;
+            return cachedMistTex;
         }
 
         private void UpdateCoachTireFX(KenyaStreetVehicle veh)
@@ -386,11 +416,15 @@ namespace KenyaStreetSim
             SetRate(activeSprayL, sprayRate);
             SetRate(activeSprayR, sprayRate);
 
-            // Check if bus wheels are kicking up iconic Kenyan red-earth murram dust near road edge!
-            float roadEdgeDist = KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(veh.transform.position.x, veh.transform.position.z));
-            float dustRate = (rain < 0.35f && roadEdgeDist > 0.35f && spd > 14f)
-                ? Mathf.Lerp(5f, 26f, Mathf.InverseLerp(14f, 65f, spd))
-                : 0f;
+            // Only sample legacy spline tarmac edge in legacy KenyaTownStreets scene (never kick up dirt on paved Real Kenya asphalt!)
+            float dustRate = 0f;
+            if (StreetGameLoop.Instance != null)
+            {
+                float roadEdgeDist = KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(veh.transform.position.x, veh.transform.position.z));
+                dustRate = (rain < 0.35f && roadEdgeDist > 0.35f && spd > 14f)
+                    ? Mathf.Lerp(5f, 26f, Mathf.InverseLerp(14f, 65f, spd))
+                    : 0f;
+            }
             SetRate(activeDustL, dustRate);
             SetRate(activeDustR, dustRate);
         }

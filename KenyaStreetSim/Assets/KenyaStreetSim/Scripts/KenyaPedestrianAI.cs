@@ -200,7 +200,9 @@ namespace KenyaStreetSim
             if (teloletWaveTimer > 0f)
             {
                 teloletWaveTimer -= Time.deltaTime;
-                var veh = StreetGameLoop.Instance?.ActiveVehicle;
+                var veh = StreetGameLoop.Instance != null
+                    ? StreetGameLoop.Instance.ActiveVehicle
+                    : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
                 if (veh != null)
                 {
                     Vector3 lookBus = veh.transform.position - transform.position;

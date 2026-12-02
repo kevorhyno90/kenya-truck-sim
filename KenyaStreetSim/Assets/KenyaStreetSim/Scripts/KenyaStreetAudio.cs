@@ -758,7 +758,9 @@ namespace KenyaStreetSim
 
         private void BroadcastHornToTrafficAndPedestrians()
         {
-            var veh = StreetGameLoop.Instance?.ActiveVehicle;
+            var veh = StreetGameLoop.Instance != null
+                ? StreetGameLoop.Instance.ActiveVehicle
+                : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
             if (veh == null) return;
 
             Vector3 vPos = veh.transform.position;

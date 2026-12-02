@@ -232,10 +232,10 @@ namespace KenyaStreetSim.RealWorld
             var b = World.FindSettlementByName(toName);
             if (a == null || b == null) return;
 
-            originNodeId = a.nearestNodeId;
+            originNodeId = World.FindNearestMajorNode(a.xz, 6000f);
             originLabel = a.name;
             originXZ = a.xz;
-            destNodeId = b.nearestNodeId;
+            destNodeId = World.FindNearestMajorNode(b.xz, 6000f);
             destLabel = b.name;
             destXZ = b.xz;
             RunRoutePlanner();
@@ -989,7 +989,7 @@ namespace KenyaStreetSim.RealWorld
             // BOTTOM STATUS BAR (GPS, scale, attribution)
             var footer = CreatePanel("FooterBar", bg.transform, Vector2.zero, new Vector2(1f, 0f), Vector2.zero, new Vector2(0f, 38f), new Color(0.035f, 0.055f, 0.09f, 0.98f));
             statusCursorText = CreateText("CursorReadout", footer.transform,
-                "Scroll to zoom • Drag to pan • Click any city or terminal • Map data © OpenStreetMap contributors (ODbL)",
+                "Scroll zoom • Drag pan • Gold/Blue = Open Major Bus & Cargo Routes • Grey = Small Cars Only (Max 2.6m) • © OpenStreetMap contributors",
                 13f, FontStyles.Normal, new Color(0.74f, 0.84f, 0.92f, 1f));
             var frt = statusCursorText.rectTransform;
             frt.anchorMin = Vector2.zero;

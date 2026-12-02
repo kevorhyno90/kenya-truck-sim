@@ -92,7 +92,8 @@ namespace KenyaStreetSim
         private void Update()
         {
             var loop = StreetGameLoop.Instance;
-            bool running = loop != null && loop.State == StreetGameLoop.RunState.Running;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running)
+                        || RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
 
             if (running)
             {
@@ -120,9 +121,13 @@ namespace KenyaStreetSim
         {
             CurrentHour = Mathf.Repeat(hour24, 24f);
             ApplyContinuousLighting(forceLamps: true);
-            if (!silent && StreetGameLoop.Instance?.hud != null)
+            if (!silent)
             {
-                StreetGameLoop.Instance.hud.ShowToast($"KENYA CLOCK: {FormattedClock24}  ({PhaseName})");
+                string msg = $"KENYA CLOCK: {FormattedClock24}  ({PhaseName})";
+                if (StreetGameLoop.Instance?.hud != null)
+                    StreetGameLoop.Instance.hud.ShowToast(msg);
+                else
+                    RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast(msg);
             }
         }
 

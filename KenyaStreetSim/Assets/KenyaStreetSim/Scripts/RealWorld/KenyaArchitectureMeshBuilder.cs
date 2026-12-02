@@ -73,6 +73,10 @@ namespace KenyaStreetSim.RealWorld
         public readonly Bucket sigRed = new Bucket();         // Traffic light red lenses & Kenyan flag red
         public readonly Bucket sigAmber = new Bucket();       // Traffic light amber lenses
         public readonly Bucket sigGreen = new Bucket();       // Traffic light green lenses & Kenyan flag green
+        public readonly Bucket viaductConc = new Bucket();    // Precast segmental concrete for modern Expressway piers
+        public readonly Bucket hedgeGreen = new Bucket();     // Lush evergreen road median & roundabout hedges
+        public readonly Bucket flowerMag = new Bucket();      // Nairobi Bougainvillea magenta flowerbeds
+        public readonly Bucket flowerGold = new Bucket();     // Kenyan golden marigold flowerbeds
 
         // =====================================================================
         // PRIMITIVE GEOMETRY BUILDERS (LOCAL TO ORIGIN + YAW)
@@ -698,9 +702,197 @@ namespace KenyaStreetSim.RealWorld
             AddBox(plasterCream, origin, yawRad, new Vector3(+0.95f, 9.10f, 0f), new Vector3(0.14f, 0.28f, 0.14f));
         }
 
+        // =====================================================================
+        // 8. MODERN CIVIL-ENGINEERING ELEVATED EXPRESSWAY PIERS & PORTAL BENTS
+        // =====================================================================
+        public void AddExpresswayHammerheadPier(Vector3 origin, float yawRad, float clearH, float deckHalfW)
+        {
+            if (clearH < 2.2f) return;
+            float capW = Mathf.Clamp(deckHalfW * 1.48f, 7.5f, 16.8f);
+
+            // 1) Heavy chamfered crash-plinth foundation + yellow-and-black NTSA hazard collar
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.32f, 0f), new Vector3(2.45f, 0.95f, 3.15f));
+            AddBox(darkMetal, origin, yawRad, new Vector3(0f, 0.86f, 0f), new Vector3(2.26f, 0.20f, 2.94f));
+            AddBox(accentYellow, origin, yawRad, new Vector3(0f, 1.06f, 0f), new Vector3(2.22f, 0.20f, 2.90f));
+
+            // 2) Fluted architectural pier column with front/back structural stiffening ribs
+            float colTop = Mathf.Max(1.6f, clearH - 1.55f);
+            float colH = colTop - 0.75f;
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.62f, colH, 2.38f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.94f, colH, 1.45f));
+
+            // 3) Sculpted multi-stepped flared Hammerhead Y-pier cap (supports box-girder soffit cleanly!)
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 1.38f, 0f), new Vector3(capW * 0.46f, 0.52f, 2.55f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.90f, 0f), new Vector3(capW * 0.78f, 0.54f, 2.65f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.42f, 0f), new Vector3(capW, 0.58f, 2.75f));
+
+            // 4) Twin dark neoprene/steel elastomeric bridge bearings directly under the precast box-girder!
+            float bearOff = Mathf.Min(capW * 0.34f, deckHalfW * 0.52f);
+            AddBox(darkMetal, origin, yawRad, new Vector3(-bearOff, clearH - 0.04f, 0f), new Vector3(1.15f, 0.24f, 1.65f));
+            AddBox(darkMetal, origin, yawRad, new Vector3(+bearOff, clearH - 0.04f, 0f), new Vector3(1.15f, 0.24f, 1.65f));
+        }
+
+        public void AddExpresswayPortalBent(Vector3 origin, float yawRad, float clearH, float spanHalf, bool buildL, bool buildR)
+        {
+            if (clearH < 2.2f || (!buildL && !buildR)) return;
+            float colH = Mathf.Max(1.6f, clearH - 0.85f);
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                if (side < 0 && !buildL) continue;
+                if (side > 0 && !buildR) continue;
+                float lx = side * spanHalf;
+                // Chamfered crash-plinth + hazard stripes + fluted outer portal leg strictly outside ground lanes
+                AddBox(viaductConc, origin, yawRad, new Vector3(lx, 0.32f, 0f), new Vector3(2.20f, 0.95f, 2.65f));
+                AddBox(darkMetal, origin, yawRad, new Vector3(lx, 0.86f, 0f), new Vector3(2.04f, 0.18f, 2.46f));
+                AddBox(accentYellow, origin, yawRad, new Vector3(lx, 1.04f, 0f), new Vector3(2.00f, 0.18f, 2.42f));
+                AddBox(viaductConc, origin, yawRad, new Vector3(lx, 0.75f + colH * 0.5f, 0f), new Vector3(1.52f, colH, 2.05f));
+                // Sculpted inner structural knee haunch under the crosshead beam
+                AddBox(viaductConc, origin, yawRad, new Vector3(lx - side * 1.15f, clearH - 1.28f, 0f), new Vector3(1.65f, 0.72f, 2.15f));
+            }
+
+            // Deep prestressed concrete portal crosshead beam + twin elastomeric bearing pads
+            float beamW = spanHalf * 2f + 2.2f;
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.56f, 0f), new Vector3(beamW, 0.98f, 2.35f));
+            float bearOff = Mathf.Clamp(spanHalf * 0.38f, 2.4f, 5.2f);
+            AddBox(darkMetal, origin, yawRad, new Vector3(-bearOff, clearH - 0.02f, 0f), new Vector3(1.25f, 0.24f, 1.65f));
+            AddBox(darkMetal, origin, yawRad, new Vector3(+bearOff, clearH - 0.02f, 0f), new Vector3(1.25f, 0.24f, 1.65f));
+        }
+
+        public void AddExpresswaySingleRampColumn(Vector3 origin, float yawRad, float clearH, float deckHalfW)
+        {
+            if (clearH < 2.2f) return;
+            float capW = Mathf.Clamp(deckHalfW * 1.25f, 4.2f, 7.2f);
+            AddCylinder(viaductConc, origin, yawRad, Vector3.zero, 0.95f, 0.85f, 8, true);
+            AddCylinder(darkMetal, origin, yawRad, new Vector3(0f, 0.72f, 0f), 0.98f, 0.16f, 8, false);
+            AddCylinder(accentYellow, origin, yawRad, new Vector3(0f, 0.88f, 0f), 0.98f, 0.16f, 8, false);
+            AddCylinder(viaductConc, origin, yawRad, new Vector3(0f, 0.65f, 0f), 0.72f, Mathf.Max(1.0f, clearH - 1.15f), 8, false);
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.48f, 0f), new Vector3(capW, 0.72f, 2.05f));
+            AddBox(darkMetal, origin, yawRad, new Vector3(0f, clearH - 0.04f, 0f), new Vector3(1.35f, 0.22f, 1.45f));
+        }
+
+        /// <summary>Builds a sculpted multi-tier organic bush dome (faceted 6-sided foliage mound, never flat Lego blocks!)</summary>
+        public static void AddOrganicBushDome(Bucket b, Vector3 origin, float yawRad, Vector3 localBase, float radius, float height)
+        {
+            float c = Mathf.Cos(yawRad);
+            float s = Mathf.Sin(yawRad);
+            const int segs = 6;
+            float rMid = radius * 0.92f;
+            float rTop = radius * 0.42f;
+            float y0 = localBase.y;
+            float yMid = y0 + height * 0.48f;
+            float yTop = y0 + height * 0.86f;
+            Vector3 apex = Xform(origin, c, s, localBase.x, y0 + height, localBase.z);
+
+            for (int i = 0; i < segs; i++)
+            {
+                float a0 = (i / (float)segs) * Mathf.PI * 2f + 0.25f;
+                float a1 = ((i + 1) / (float)segs) * Mathf.PI * 2f + 0.25f;
+                float c0 = Mathf.Cos(a0), s0 = Mathf.Sin(a0);
+                float c1 = Mathf.Cos(a1), s1 = Mathf.Sin(a1);
+
+                Vector3 p0B = Xform(origin, c, s, localBase.x + c0 * radius, y0,   localBase.z + s0 * radius);
+                Vector3 p1B = Xform(origin, c, s, localBase.x + c1 * radius, y0,   localBase.z + s1 * radius);
+                Vector3 p0M = Xform(origin, c, s, localBase.x + c0 * rMid,   yMid, localBase.z + s0 * rMid);
+                Vector3 p1M = Xform(origin, c, s, localBase.x + c1 * rMid,   yMid, localBase.z + s1 * rMid);
+                Vector3 p0T = Xform(origin, c, s, localBase.x + c0 * rTop,   yTop, localBase.z + s0 * rTop);
+                Vector3 p1T = Xform(origin, c, s, localBase.x + c1 * rTop,   yTop, localBase.z + s1 * rTop);
+
+                b.AddQuad(p0B, p1B, p0M, p1M, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                b.AddQuad(p0M, p1M, p0T, p1T, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                b.AddTri(p0T, p1T, apex, Vector2.zero, Vector2.right, new Vector2(0.5f, 1f));
+            }
+        }
+
+        // =====================================================================
+        // 9. MID-ROAD STREET FLOWERS, HEDGES, ROUNDABOUT GUARDRAILS & HEIGHT GATES
+        // =====================================================================
+        public void AddMedianFlowerBedAndHedge(Vector3 origin, float yawRad, float length, float medHalfW, int seed)
+        {
+            float usableR = Mathf.Clamp((medHalfW - 0.24f) * 0.72f, 0.30f, 0.76f);
+            float usableL = Mathf.Max(1.4f, length - 0.30f);
+
+            // Lush organic sculpted evergreen garden shrub domes planted along the central road divider!
+            int bushes = Mathf.Max(2, Mathf.RoundToInt(usableL / 1.35f));
+            for (int i = 0; i < bushes; i++)
+            {
+                float lz = Mathf.Lerp(-usableL * 0.44f, usableL * 0.44f, bushes == 1 ? 0.5f : (float)i / (bushes - 1));
+                float jitterX = ((((i * 19 + seed * 7) % 5) - 2) * 0.06f) * usableR;
+                float bRad = usableR * (0.85f + ((i + seed) % 3) * 0.10f);
+                float bH   = 0.46f + ((i * 3 + seed) % 4) * 0.08f;
+                AddOrganicBushDome(hedgeGreen, origin, yawRad, new Vector3(jitterX, 0f, lz), bRad, bH);
+
+                // Delicate organic Kenyan Bougainvillea (magenta) & Marigold (gold) flower rosettes blooming atop each shrub!
+                Bucket fl = ((i + seed) % 3 == 0) ? flowerGold : flowerMag;
+                for (int p = 0; p < 3; p++)
+                {
+                    float pa = (p * 2.1f) + (i + seed) * 0.9f;
+                    float pr = bRad * 0.46f;
+                    float fx = jitterX + Mathf.Cos(pa) * pr;
+                    float fz = lz + Mathf.Sin(pa) * pr;
+                    float fy = bH * (0.58f + (p % 2) * 0.16f);
+                    AddOrganicBushDome(fl, origin, yawRad, new Vector3(fx, fy, fz), Mathf.Clamp(bRad * 0.34f, 0.14f, 0.24f), 0.18f + (p % 2) * 0.05f);
+                }
+            }
+        }
+
+        public void AddRoundaboutGuardrailArc(Vector3 a, Vector3 b, bool stripePhase)
+        {
+            Vector3 diff = b - a;
+            float len = new Vector2(diff.x, diff.z).magnitude;
+            if (len < 0.4f) return;
+            float yawRad = Mathf.Atan2(diff.x, diff.z);
+            Vector3 mid = (a + b) * 0.5f;
+
+            // Galvanized steel guardrail posts at arc endpoints + sleek W-beam & yellow/black top safety rail!
+            AddBox(darkMetal, a, yawRad, new Vector3(0f, 0.54f, 0f), new Vector3(0.11f, 1.08f, 0.11f));
+            AddBox(steelPole, mid, yawRad, new Vector3(0f, 0.58f, 0f), new Vector3(0.08f, 0.24f, len + 0.06f));
+            AddBox(stripePhase ? accentYellow : darkMetal, mid, yawRad, new Vector3(0f, 1.02f, 0f), new Vector3(0.10f, 0.12f, len + 0.06f));
+        }
+
+        public void AddRoundaboutChevronBoard(Vector3 origin, float yawRad)
+        {
+            // High-visibility Kenyan roundabout black-and-yellow directional chevron signboard!
+            AddCylinder(steelPole, origin, yawRad, new Vector3(-0.42f, 0f, 0f), 0.055f, 1.55f, 5, true);
+            AddCylinder(steelPole, origin, yawRad, new Vector3(+0.42f, 0f, 0f), 0.055f, 1.55f, 5, true);
+            AddBox(darkMetal, origin, yawRad, new Vector3(0f, 1.38f, 0f), new Vector3(1.55f, 0.56f, 0.08f));
+            // 3 bold reflective yellow chevron blocks across the dark backing
+            for (int c = -1; c <= 1; c++)
+                AddBox(accentYellow, origin, yawRad, new Vector3(c * 0.44f, 1.38f, -0.05f), new Vector3(0.24f, 0.42f, 0.04f));
+        }
+
+        public void AddHeavyVehicleHeightPortalVisual(Vector3 origin, float yawRad, float roadHalfW)
+        {
+            // Authentic Kenyan NTSA steel Height Restriction Portal (2.65 m clear for small cars, blocks buses/trailers/cargo!)
+            float legX = roadHalfW + 0.42f;
+            float beamY = 2.86f; // Clear bottom of beam = 2.65 m (small cars <= 1.9 m pass smoothly; 3.8 m bus blocked!)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float lx = side * legX;
+                AddBox(concrete, origin, yawRad, new Vector3(lx, 0.28f, 0f), new Vector3(0.68f, 0.56f, 0.68f));
+                AddBox(steelPole, origin, yawRad, new Vector3(lx, 2.05f, 0f), new Vector3(0.26f, 3.60f, 0.26f));
+                // Yellow & black warning stripes on legs
+                AddBox(accentYellow, origin, yawRad, new Vector3(lx, 1.15f, 0f), new Vector3(0.30f, 0.34f, 0.30f));
+                AddBox(darkMetal, origin, yawRad, new Vector3(lx, 1.50f, 0f), new Vector3(0.30f, 0.34f, 0.30f));
+                AddBox(accentYellow, origin, yawRad, new Vector3(lx, 1.85f, 0f), new Vector3(0.30f, 0.34f, 0.30f));
+            }
+            // Striped overhead steel height restriction crossbeam
+            float span = legX * 2f + 0.36f;
+            int stripes = Mathf.Max(6, Mathf.RoundToInt(span / 0.85f));
+            float sw = span / stripes;
+            for (int i = 0; i < stripes; i++)
+            {
+                float sx = -span * 0.5f + (i + 0.5f) * sw;
+                AddBox((i % 2 == 0) ? accentYellow : darkMetal, origin, yawRad, new Vector3(sx, beamY, 0f), new Vector3(sw, 0.42f, 0.28f));
+            }
+            // Crisp red regulatory top frame bar
+            AddBox(sigRed, origin, yawRad, new Vector3(0f, beamY + 0.36f, 0f), new Vector3(span * 0.72f, 0.14f, 0.14f));
+        }
+
         public void EmitAllMeshes(Transform tileRoot, string tileSuffix, KenyaRealWorldAssetBank assets, List<Mesh> ownedMeshes, Material fallback)
         {
             EmitOne(tileRoot, "Arch_Concrete_" + tileSuffix, concrete, assets?.matStationConcrete ?? fallback, ownedMeshes, withCollider: true);
+            EmitOne(tileRoot, "Arch_ViaductPiers_" + tileSuffix, viaductConc, assets?.matViaductConcrete ?? assets?.matStationConcrete ?? fallback, ownedMeshes, withCollider: true);
             EmitOne(tileRoot, "Arch_GlassBlue_" + tileSuffix, glassBlue, assets?.matSkyscraperGlass ?? fallback, ownedMeshes, withCollider: false);
             EmitOne(tileRoot, "Arch_GlassDark_" + tileSuffix, glassDark, assets?.matDarkGlassTower ?? fallback, ownedMeshes, withCollider: false);
             EmitOne(tileRoot, "Arch_GlassGlow_" + tileSuffix, glassGlow, assets?.matGlassEmissive ?? fallback, ownedMeshes, withCollider: false);
@@ -718,6 +910,9 @@ namespace KenyaStreetSim.RealWorld
             EmitOne(tileRoot, "Decor_SignalRed_" + tileSuffix, sigRed, assets?.matSignalRed ?? assets?.matCraneRed ?? fallback, ownedMeshes, withCollider: false);
             EmitOne(tileRoot, "Decor_SignalAmber_" + tileSuffix, sigAmber, assets?.matSignalAmber ?? assets?.matYellowLine ?? fallback, ownedMeshes, withCollider: false);
             EmitOne(tileRoot, "Decor_SignalGreen_" + tileSuffix, sigGreen, assets?.matSignalGreen ?? assets?.matSignGreen ?? fallback, ownedMeshes, withCollider: false);
+            EmitOne(tileRoot, "Decor_MedianHedges_" + tileSuffix, hedgeGreen, assets?.matRoundaboutGrass ?? assets?.matSignGreen ?? fallback, ownedMeshes, withCollider: false);
+            EmitOne(tileRoot, "Decor_FlowersMag_" + tileSuffix, flowerMag, assets?.matFlowerMagenta ?? assets?.matCraneRed ?? fallback, ownedMeshes, withCollider: false);
+            EmitOne(tileRoot, "Decor_FlowersGold_" + tileSuffix, flowerGold, assets?.matFlowerGold ?? assets?.matYellowLine ?? fallback, ownedMeshes, withCollider: false);
         }
 
         private static void EmitOne(Transform parent, string name, Bucket bucket, Material mat, List<Mesh> ownedMeshes, bool withCollider)

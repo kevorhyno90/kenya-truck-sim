@@ -393,7 +393,8 @@ namespace KenyaStreetSim
             if (musicSrc == null || CurrentGenre == MusicGenre.Off) return;
 
             var loop = StreetGameLoop.Instance;
-            bool running = loop != null && loop.State == StreetGameLoop.RunState.Running;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running)
+                        || RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
 
             if (running && !IsPaused && !musicSrc.isPlaying && musicSrc.clip != null && library.Count > 0)
             {
@@ -402,9 +403,10 @@ namespace KenyaStreetSim
             }
 
             bool insideBus = false;
-            if (running && loop.streetCamera != null)
+            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+            if (running && activeCam != null)
             {
-                var mode = loop.streetCamera.CurrentMode;
+                var mode = activeCam.CurrentMode;
                 bool walkOut = KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside;
                 insideBus = !walkOut && (mode == KenyaStreetCamera.CameraMode.CockpitRHD || mode == KenyaStreetCamera.CameraMode.PassengerCabin);
             }

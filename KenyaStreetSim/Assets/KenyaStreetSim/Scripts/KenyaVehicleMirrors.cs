@@ -218,7 +218,11 @@ namespace KenyaStreetSim
                                : vehicle.LeftSignalOn ? "◄ LEFT"
                                : vehicle.RightSignalOn ? "RIGHT ►"
                                : "ENA GPS OK";
-                    string stage = loop.ActiveStage != null ? loop.ActiveStage.stageName : "KENYA";
+                    string stage = (loop != null && loop.ActiveStage != null)
+                        ? loop.ActiveStage.stageName
+                        : (rwActive && !string.IsNullOrEmpty(RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic)
+                            ? RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic
+                            : "KENYA");
                     if (stage.Length > 20) stage = stage.Substring(0, 20);
                     dashStatusText.text = $"{sig}\n{stage}";
                 }

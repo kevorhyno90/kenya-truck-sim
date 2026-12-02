@@ -35,12 +35,12 @@ namespace KenyaStreetSim.RealWorld
         private static readonly Color ColSgrRail = new Color(0.70f, 0.88f, 0.98f, 0.72f);
         private static readonly Color ColLegacyRail = new Color(0.55f, 0.58f, 0.62f, 0.42f);
 
-        private static readonly Color ColMotorway = new Color(0.99f, 0.74f, 0.14f, 1.00f); // Expressway gold
-        private static readonly Color ColTrunk = new Color(0.95f, 0.46f, 0.18f, 0.98f);    // KeNHA A-class orange-red
-        private static readonly Color ColPrimary = new Color(0.94f, 0.82f, 0.34f, 0.92f);  // B-class warm yellow
-        private static readonly Color ColSecondary = new Color(0.74f, 0.78f, 0.84f, 0.74f);// C-class silver
-        private static readonly Color ColArterial = new Color(0.62f, 0.68f, 0.76f, 0.78f); // City arterials
-        private static readonly Color ColCityStreet = new Color(0.46f, 0.52f, 0.60f, 0.65f); // CBD grid streets
+        private static readonly Color ColMotorway = new Color(0.24f, 0.72f, 1.00f, 1.00f); // Elevated Expressway crisp azure blue
+        private static readonly Color ColTrunk = new Color(0.98f, 0.54f, 0.14f, 1.00f);    // KeNHA A-class major bus/cargo corridor
+        private static readonly Color ColPrimary = new Color(0.96f, 0.84f, 0.30f, 0.96f);  // B-class major bus/cargo corridor
+        private static readonly Color ColSecondary = new Color(0.86f, 0.89f, 0.93f, 0.88f);// C-class regional bus/cargo route
+        private static readonly Color ColArterial = new Color(0.32f, 0.36f, 0.42f, 0.56f); // Small-cars-only city side streets (muted)
+        private static readonly Color ColCityStreet = new Color(0.24f, 0.28f, 0.33f, 0.44f); // Small-cars-only estate lanes (muted)
         private static readonly Color ColUnpavedTint = new Color(0.68f, 0.52f, 0.36f, 0.70f);
         private static readonly Color ColRouteGlow = new Color(0.08f, 0.92f, 1.00f, 0.38f);
         private static readonly Color ColRouteCore = new Color(0.12f, 0.96f, 1.00f, 1.00f);
@@ -212,12 +212,12 @@ namespace KenyaStreetSim.RealWorld
             float boost = Mathf.Clamp(Mathf.Log10(Mathf.Max(zoom, 0.008f) * 120f), 0f, 2.2f);
             return rc switch
             {
-                RealRoadClass.Motorway => 3.2f + boost * 1.5f,
-                RealRoadClass.Trunk => 2.6f + boost * 1.3f,
-                RealRoadClass.Primary => 2.0f + boost * 1.0f,
-                RealRoadClass.Secondary => 1.25f + boost * 0.75f,
-                RealRoadClass.UrbanArterial => 1.3f + boost * 0.65f,
-                _ => 1.0f + boost * 0.5f,
+                RealRoadClass.Motorway => 3.6f + boost * 1.6f,
+                RealRoadClass.Trunk => 3.0f + boost * 1.4f,
+                RealRoadClass.Primary => 2.3f + boost * 1.1f,
+                RealRoadClass.Secondary => 1.55f + boost * 0.80f,
+                RealRoadClass.UrbanArterial => 0.95f + boost * 0.35f,
+                _ => 0.70f + boost * 0.25f,
             };
         }
 

@@ -21,6 +21,8 @@ namespace KenyaStreetSim.RealWorld
         public static bool IsDrivingActive => Instance != null && (Instance.nationalMap == null || !Instance.nationalMap.IsMapOpen);
         public static KenyaStreetVehicle ActiveVehicleStatic => Instance != null ? Instance.ActiveVehicle : null;
         public static KenyaStreetCamera ActiveCameraStatic => Instance != null ? Instance.streetCamera : null;
+        public static string CurrentPlaceLabelStatic { get; private set; } = "NAIROBI CBD";
+        public static string CurrentRouteDestinationStatic { get; private set; } = "MOMBASA";
 
         [Header("Scene Wiring")]
         public KenyaStreetVehicle[] fleet;
@@ -52,6 +54,7 @@ namespace KenyaStreetSim.RealWorld
         private Image toastBg;
         private float toastTimer;
         private float nextContextPoll;
+        private float nextGateToastTime;
         private string lastAnnouncedTown = "";
         private string lastAnnouncedPoi = "";
 
@@ -343,6 +346,8 @@ namespace KenyaStreetSim.RealWorld
                     {
                         var e = World.Edges[cellEdges[i]];
                         if (e.points == null || e.points.Length < 2 || e.IsRoundabout || e.IsMeshSuppressed) continue;
+                        // Buses, trailers & cargo spawn strictly on Open Major Bus/Cargo Routes!
+                        if (!e.IsMajorHeavyRoute) continue;
                         bool isElev = World.Nodes[e.startNode].Layer > 0 || World.Nodes[e.endNode].Layer > 0;
                         if (preferGround && isElev) continue;
                         if (preferGround && e.roadClass == RealRoadClass.Motorway) continue;
@@ -417,6 +422,11 @@ namespace KenyaStreetSim.RealWorld
             {
                 nextContextPoll = Time.unscaledTime + 0.40f;
                 UpdateLocationAndRouteTelemetry(playerW);
+                if (tileStreamer != null && Time.unscaledTime >= nextGateToastTime && tileStreamer.IsNearRestrictedGate(playerW, 13.5f))
+                {
+                    nextGateToastTime = Time.unscaledTime + 6.5f;
+                    ShowToast("RESTRICTED SIDE STREET (MAX 2.6m) — SMALL CARS ONLY • BUSES, TRAILERS & CARGO MUST USE MAJOR ROUTES!");
+                }
             }
         }
 
@@ -493,6 +503,13 @@ namespace KenyaStreetSim.RealWorld
                 string placePrefix = district != null
                     ? $"{district.city.ToUpperInvariant()} — {district.name.ToUpperInvariant()}"
                     : $"{nearestTown.name.ToUpperInvariant()} ({approxRealKm:F1} km)";
+                CurrentPlaceLabelStatic = district != null
+                    ? $"{district.name.ToUpperInvariant()}, {district.city.ToUpperInvariant()}"
+                    : nearestTown.name.ToUpperInvariant();
+                var activeRoute = nationalMap != null ? nationalMap.ActiveRoute : null;
+                CurrentRouteDestinationStatic = (activeRoute != null && activeRoute.IsValid && !string.IsNullOrEmpty(activeRoute.destinationLabel))
+                    ? activeRoute.destinationLabel.ToUpperInvariant()
+                    : (nearestTown.name.Equals("Mombasa", System.StringComparison.OrdinalIgnoreCase) ? "NAIROBI" : "MOMBASA");
                 string landmarkTag = (nearRbt != null && !string.IsNullOrEmpty(nearRbt.name))
                     ? $"  •  AT {nearRbt.name.ToUpperInvariant()}"
                     : (nearPoi != null ? $"  •  NEAR {nearPoi.name.ToUpperInvariant()}" : "");

@@ -175,8 +175,10 @@ namespace KenyaStreetSim
         private void Update()
         {
             var loop = StreetGameLoop.Instance;
-            bool isActive = loop != null && loop.ActiveVehicle == vehicle;
-            if (isActive && loop.State == StreetGameLoop.RunState.Running && WasStrobeKeyPressed())
+            bool rwActive = RealWorld.KenyaRealWorldDriveController.IsDrivingActive && RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic == vehicle;
+            bool isActive = (loop != null && loop.ActiveVehicle == vehicle) || rwActive;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running) || rwActive;
+            if (isActive && running && WasStrobeKeyPressed())
             {
                 ToggleStrobeActive(showToast: true);
             }
@@ -225,8 +227,12 @@ namespace KenyaStreetSim
                     string sacco = KenyaBusCareerManager.Instance != null
                         ? KenyaBusCareerManager.Instance.SaccoName
                         : Liveries[Mathf.Clamp(LiveryIndex, 0, Liveries.Length - 1)].tagline;
-                    string nextStop = gps != null ? gps.NextStopName : "NAIROBI";
-                    string dest = gps != null ? gps.FinalDestinationName : "MOMBASA";
+                    string nextStop = gps != null
+                        ? gps.NextStopName
+                        : (rwActive ? RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic : "NAIROBI");
+                    string dest = gps != null
+                        ? gps.FinalDestinationName
+                        : (rwActive ? RealWorld.KenyaRealWorldDriveController.CurrentRouteDestinationStatic : "MOMBASA");
                     dynamicLedText.text = $"{sacco}  •  {nextStop} → {dest}";
                 }
             }

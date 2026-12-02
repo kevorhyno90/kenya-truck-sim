@@ -165,14 +165,21 @@ namespace KenyaStreetSim.RealWorld
         public bool IsMeshSuppressed => (flags & RealRoadFlags.SuppressMesh) != 0;
 
         /// <summary>
+        /// True for official KeNHA / County Major Bus, Coach, Semi-Trailer & Cargo corridors
+        /// (Motorway, Trunk, Primary, Secondary). Narrow UrbanArterial & CityStreet lanes are
+        /// restricted to small cars only (protected by 2.65 m steel height-limit portals).
+        /// </summary>
+        public bool IsMajorHeavyRoute => roadClass <= RealRoadClass.Secondary;
+
+        /// <summary>
         /// Half-width of the raised central boulevard / highway median for unified FL_DIVIDED roads.
         /// 0 for normal undivided streets & single-carriageway highways.
         /// </summary>
         public float MedianHalfWidthMeters()
         {
             if (!IsDivided || IsUnpaved || IsRoundabout) return 0f;
-            if (roadClass == RealRoadClass.Motorway) return 0.72f; // Concrete center Jersey barrier on Nairobi Expressway
-            return roadClass <= RealRoadClass.Primary ? 0.95f : 0.75f; // Lush green planted Kenyan boulevard median
+            if (roadClass == RealRoadClass.Motorway) return 0.78f; // Concrete center Jersey barrier on Nairobi Expressway
+            return roadClass <= RealRoadClass.Primary ? 1.22f : 0.92f; // Grand 2.44 m landscaped Kenyan flower & tree boulevard divider!
         }
 
         /// <summary>
@@ -324,6 +331,8 @@ namespace KenyaStreetSim.RealWorld
             public bool forward;
         }
         public List<AdjEntry>[] Adjacency { get; private set; }
+        public bool[] NodeOnMajorRoute { get; private set; }
+        public bool[] NodeInMainMajorNetwork { get; private set; }
 
         // 512m spatial grid over road edges, POIs, settlements, roundabouts, and traffic signals
         public const float SpatialCellSize = 512f;
@@ -626,6 +635,48 @@ namespace KenyaStreetSim.RealWorld
                     list.Add(i);
                 }
             }
+
+            // Precompute Major Bus/Trailer/Cargo Network nodes & connected national highway backbone (BFS from Nairobi)
+            NodeOnMajorRoute = new bool[Nodes.Length];
+            NodeInMainMajorNetwork = new bool[Nodes.Length];
+            for (int i = 0; i < Edges.Length; i++)
+            {
+                var e = Edges[i];
+                if (!e.IsMajorHeavyRoute) continue;
+                if (e.startNode >= 0 && e.startNode < Nodes.Length) NodeOnMajorRoute[e.startNode] = true;
+                if (e.endNode >= 0 && e.endNode < Nodes.Length) NodeOnMajorRoute[e.endNode] = true;
+            }
+
+            int seedNode = -1;
+            float bestSeedSq = float.MaxValue;
+            Vector2 nboCenter = Projection != null ? Projection.LatLonToWorld(-1.2896, 36.8180) : Vector2.zero;
+            for (int i = 0; i < Nodes.Length; i++)
+            {
+                if (!NodeOnMajorRoute[i] || Adjacency[i].Count == 0) continue;
+                float sq = (Nodes[i].xz - nboCenter).sqrMagnitude;
+                if (sq < bestSeedSq) { bestSeedSq = sq; seedNode = i; }
+            }
+            if (seedNode >= 0)
+            {
+                var q = new Queue<int>(4096);
+                NodeInMainMajorNetwork[seedNode] = true;
+                q.Enqueue(seedNode);
+                while (q.Count > 0)
+                {
+                    int u = q.Dequeue();
+                    var adj = Adjacency[u];
+                    for (int i = 0; i < adj.Count; i++)
+                    {
+                        var a = adj[i];
+                        if (!Edges[a.edgeIndex].IsMajorHeavyRoute) continue;
+                        if (!NodeInMainMajorNetwork[a.toNode])
+                        {
+                            NodeInMainMajorNetwork[a.toNode] = true;
+                            q.Enqueue(a.toNode);
+                        }
+                    }
+                }
+            }
         }
 
         public static long CellKey(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
@@ -766,6 +817,52 @@ namespace KenyaStreetSim.RealWorld
         private void CheckNode(int nodeId, Vector2 target, ref int best, ref float bestSq)
         {
             if (nodeId < 0 || nodeId >= Nodes.Length || Adjacency[nodeId].Count == 0) return;
+            float sq = (Nodes[nodeId].xz - target).sqrMagnitude;
+            if (sq < bestSq) { bestSq = sq; best = nodeId; }
+        }
+
+        /// <summary>
+        /// Snaps strictly to the nearest node on the connected National Major Bus/Trailer/Cargo Network
+        /// (Motorway, Trunk, Primary, Secondary) so GPS routes & fast-travel never enter small-car-only side streets.
+        /// </summary>
+        public int FindNearestMajorNode(Vector2 worldXZ, float maxRadiusM = 6000f)
+        {
+            int best = -1;
+            float bestSq = maxRadiusM * maxRadiusM;
+            int radiusCells = Mathf.Max(1, Mathf.CeilToInt(Mathf.Min(maxRadiusM, 2048f) / SpatialCellSize));
+            int cx0 = Mathf.FloorToInt(worldXZ.x / SpatialCellSize);
+            int cz0 = Mathf.FloorToInt(worldXZ.y / SpatialCellSize);
+
+            for (int dx = -radiusCells; dx <= radiusCells; dx++)
+            {
+                for (int dz = -radiusCells; dz <= radiusCells; dz++)
+                {
+                    var edges = GetEdgesInCell(cx0 + dx, cz0 + dz);
+                    for (int i = 0; i < edges.Count; i++)
+                    {
+                        var e = Edges[edges[i]];
+                        if (!e.IsMajorHeavyRoute) continue;
+                        CheckMajorNode(e.startNode, worldXZ, ref best, ref bestSq);
+                        CheckMajorNode(e.endNode, worldXZ, ref best, ref bestSq);
+                    }
+                }
+            }
+            if (best >= 0) return best;
+
+            bestSq = maxRadiusM * maxRadiusM;
+            for (int i = 0; i < Nodes.Length; i++)
+            {
+                if (NodeInMainMajorNetwork != null && !NodeInMainMajorNetwork[i]) continue;
+                float sq = (Nodes[i].xz - worldXZ).sqrMagnitude;
+                if (sq < bestSq) { bestSq = sq; best = i; }
+            }
+            return best >= 0 ? best : FindNearestNode(worldXZ, maxRadiusM);
+        }
+
+        private void CheckMajorNode(int nodeId, Vector2 target, ref int best, ref float bestSq)
+        {
+            if (nodeId < 0 || nodeId >= Nodes.Length || Adjacency[nodeId].Count == 0) return;
+            if (NodeInMainMajorNetwork != null && !NodeInMainMajorNetwork[nodeId]) return;
             float sq = (Nodes[nodeId].xz - target).sqrMagnitude;
             if (sq < bestSq) { bestSq = sq; best = nodeId; }
         }

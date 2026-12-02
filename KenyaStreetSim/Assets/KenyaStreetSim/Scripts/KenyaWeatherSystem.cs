@@ -107,11 +107,15 @@ namespace KenyaStreetSim
             autoCycleTimer = 0f;
             nextWeatherChangeSec = raining ? 55f : 120f;
 
-            if (showToast && StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
+            if (showToast)
             {
-                StreetGameLoop.Instance.hud.ShowToast(raining
+                string msg = raining
                     ? "WEATHER: KENYAN HIGHLAND STORM [F8]  •  TAP WIPER [K] TO CLEAR WINDSHIELD"
-                    : "WEATHER: CLEAR KENYAN SKIES [F8]");
+                    : "WEATHER: CLEAR KENYAN SKIES [F8]";
+                if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
+                    StreetGameLoop.Instance.hud.ShowToast(msg);
+                else
+                    RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast(msg);
             }
         }
 
@@ -249,7 +253,8 @@ namespace KenyaStreetSim
         private void Update()
         {
             var loop = StreetGameLoop.Instance;
-            bool running = loop != null && loop.State == StreetGameLoop.RunState.Running;
+            bool rwActive = RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running) || rwActive;
 
             if (running)
             {
@@ -271,10 +276,11 @@ namespace KenyaStreetSim
 
             Vector3 anchorCenter = Vector3.zero;
             float speedKmh = 0f;
-            if (loop != null && loop.ActiveVehicle != null)
+            var activeVeh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
+            if (activeVeh != null)
             {
-                anchorCenter = loop.ActiveVehicle.transform.position;
-                speedKmh = loop.ActiveVehicle.SpeedKmh;
+                anchorCenter = activeVeh.transform.position;
+                speedKmh = activeVeh.SpeedKmh;
             }
             else if (Camera.main != null)
             {
@@ -323,7 +329,9 @@ namespace KenyaStreetSim
             {
                 float sx = anchorCenter.x + fwd.x * 11f;
                 float sz = anchorCenter.z + fwd.z * 11f;
-                float groundY = KenyaNetworkData.GetElevationAt(sx, sz);
+                float groundY = (loop == null && RealWorld.KenyaRealWorldDriveController.Instance != null)
+                    ? anchorCenter.y
+                    : KenyaNetworkData.GetElevationAt(sx, sz);
                 splashAnchor.position = new Vector3(sx, groundY + 0.08f, sz);
                 var em = groundSplashParticles.emission;
                 em.rateOverTime = RainIntensity * 480f;
@@ -433,10 +441,12 @@ namespace KenyaStreetSim
         private void UpdateWindshieldDrops(StreetGameLoop loop, float speedKmh)
         {
             if (windshieldDrops == null || RainIntensity < 0.02f) return;
-            bool inCockpit = loop != null && loop.streetCamera != null && loop.streetCamera.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+            bool inCockpit = activeCam != null && activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
             if (!inCockpit) return;
 
-            var dw = loop.ActiveVehicle != null ? loop.ActiveVehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
+            var activeVeh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
+            var dw = activeVeh != null ? activeVeh.GetComponent<KenyaVehicleDoorAndWipers>() : null;
             bool wipersOn = dw != null && dw.WipersOn;
             float wiperSweepX = 0.5f;
             if (wipersOn)
@@ -484,8 +494,11 @@ namespace KenyaStreetSim
         {
             if (RainIntensity < 0.05f || windshieldDrops == null || dropDotTex == null) return;
             var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.State != StreetGameLoop.RunState.Running) return;
-            if (loop.streetCamera == null || loop.streetCamera.CurrentMode != KenyaStreetCamera.CameraMode.CockpitRHD) return;
+            bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running)
+                        || RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
+            if (!running) return;
+            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+            if (activeCam == null || activeCam.CurrentMode != KenyaStreetCamera.CameraMode.CockpitRHD) return;
             if (KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen) return;
 
             float w = Screen.width;

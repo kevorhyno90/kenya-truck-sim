@@ -87,7 +87,10 @@ namespace KenyaStreetSim.Editor
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 
-            var texTarmacAlb = EnsureCleanAsphaltTexture();
+            var texTarmacAlb   = EnsureCleanAsphaltTexture();
+            var texGlassAlb    = EnsureArchitecturalGlassTexture();
+            var texTurfAlb     = EnsureKenyanTurfTexture();
+            var texPrecastAlb  = EnsurePrecastConcreteTexture();
             var texTarmacNrm = LoadTex("Assets/KenyaStreetSim/Textures/Tarmac_Normal.png");
             var texMurramAlb = LoadTex("Assets/KenyaStreetSim/Textures/Murram_Albedo.png");
             var texMurramNrm = LoadTex("Assets/KenyaStreetSim/Textures/Murram_Normal.png");
@@ -105,48 +108,48 @@ namespace KenyaStreetSim.Editor
             var texMabatiAlb  = LoadTex("Assets/KenyaStreetSim/Textures/Mabati_Albedo.png");
             var texMabatiNrm  = LoadTex("Assets/KenyaStreetSim/Textures/Mabati_Normal.png");
 
-            bank.matTarmac          = SaveMat("RW_Tarmac", urpLit, new Color(0.88f, 0.90f, 0.92f), 0.16f, 0f, texTarmacAlb, null, new Vector2(1.0f, 1.0f));
-            bank.matMurram          = SaveMat("RW_Murram", urpLit, new Color(0.72f, 0.44f, 0.30f), 0.12f, 0f, texMurramAlb, texMurramNrm, new Vector2(1.5f, 1.5f));
-            bank.matCabroSidewalk   = SaveMat("RW_CabroSidewalk", urpLit, new Color(0.78f, 0.77f, 0.75f), 0.22f, 0f, texCabroAlb, texCabroNrm, new Vector2(2.6f, 2.6f));
-            bank.matViaductConcrete = SaveMat("RW_ViaductConcrete", urpLit, new Color(0.82f, 0.82f, 0.80f), 0.24f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
-            bank.matWhiteLine       = SaveMat("RW_WhiteLine", urpLit, new Color(0.98f, 0.99f, 1.00f), 0.22f, 0f);
-            bank.matYellowLine      = SaveMat("RW_YellowLine", urpLit, new Color(0.98f, 0.76f, 0.10f), 0.24f, 0f);
-            bank.matCurb            = SaveMat("RW_Curb", urpLit, new Color(0.84f, 0.84f, 0.82f), 0.24f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
-            bank.matTerrain         = SaveMat("RW_Terrain", urpLit, Color.white, 0.08f, 0f, null, texTerrainNrm, new Vector2(24f, 24f));
-            bank.matWater           = SaveMat("RW_Water", urpLit, new Color(0.06f, 0.34f, 0.54f), 0.88f, 0.12f);
+            bank.matTarmac          = SaveMat("RW_Tarmac", urpLit, new Color(0.84f, 0.86f, 0.88f), 0.22f, 0f, texTarmacAlb, null, new Vector2(1.0f, 1.0f));
+            bank.matMurram          = SaveMat("RW_Murram", urpLit, new Color(0.68f, 0.43f, 0.29f), 0.10f, 0f, texMurramAlb, texMurramNrm, new Vector2(1.5f, 1.5f));
+            bank.matCabroSidewalk   = SaveMat("RW_CabroSidewalk", urpLit, new Color(0.76f, 0.75f, 0.72f), 0.18f, 0f, texCabroAlb, texCabroNrm, new Vector2(2.6f, 2.6f));
+            bank.matViaductConcrete = SaveMat("RW_ViaductConcrete", urpLit, new Color(0.86f, 0.85f, 0.82f), 0.20f, 0f, texPrecastAlb, texConcNrm, new Vector2(1.6f, 1.6f));
+            bank.matWhiteLine       = SaveMat("RW_WhiteLine", urpLit, new Color(0.95f, 0.96f, 0.97f), 0.20f, 0f);
+            bank.matYellowLine      = SaveMat("RW_YellowLine", urpLit, new Color(0.94f, 0.72f, 0.12f), 0.22f, 0f);
+            bank.matCurb            = SaveMat("RW_Curb", urpLit, new Color(0.82f, 0.81f, 0.78f), 0.18f, 0f, texPrecastAlb, texConcNrm, new Vector2(2f, 2f));
+            bank.matTerrain         = SaveMat("RW_Terrain", urpLit, Color.white, 0.06f, 0f, null, texTerrainNrm, new Vector2(24f, 24f));
+            bank.matWater           = SaveMat("RW_Water", urpLit, new Color(0.06f, 0.32f, 0.50f), 0.88f, 0.12f);
             bank.matSgrRail         = SaveMat("RW_SgrRail", urpLit, new Color(0.42f, 0.44f, 0.48f), 0.55f, 0.65f);
-            bank.matSignGreen       = SaveMat("RW_KeNhaGreen", urpLit, new Color(0.04f, 0.38f, 0.18f), 0.34f, 0.05f);
-            bank.matStreetSignBlue  = SaveMat("RW_StreetSignBlue", urpLit, new Color(0.06f, 0.26f, 0.54f), 0.38f, 0.08f);
-            bank.matExpresswayCanopy = SaveMat("RW_ExpresswayCanopy", urpLit, new Color(0.05f, 0.20f, 0.48f), 0.52f, 0.22f);
-            bank.matSteel           = SaveMat("RW_Steel", urpLit, new Color(0.56f, 0.60f, 0.64f), 0.66f, 0.78f);
+            bank.matSignGreen       = SaveMat("RW_KeNhaGreen", urpLit, new Color(0.05f, 0.34f, 0.17f), 0.32f, 0.05f);
+            bank.matStreetSignBlue  = SaveMat("RW_StreetSignBlue", urpLit, new Color(0.06f, 0.24f, 0.48f), 0.36f, 0.08f);
+            bank.matExpresswayCanopy = SaveMat("RW_ExpresswayCanopy", urpLit, new Color(0.05f, 0.19f, 0.44f), 0.50f, 0.20f);
+            bank.matSteel           = SaveMat("RW_Steel", urpLit, new Color(0.60f, 0.63f, 0.67f), 0.70f, 0.80f);
 
-            // Real Nairobi & Kenyan Architectural Palette
-            bank.matSkyscraperGlass   = SaveMat("RW_SkyscraperGlass", urpLit, new Color(0.24f, 0.44f, 0.60f), 0.90f, 0.58f);
-            bank.matDarkGlassTower    = SaveMat("RW_DarkGlassTower", urpLit, new Color(0.12f, 0.18f, 0.24f), 0.92f, 0.62f);
-            bank.matOfficeFacade      = SaveMat("RW_OfficeFacade", urpLit, new Color(0.92f, 0.91f, 0.88f), 0.36f, 0.08f, texOfficeAlb, texOfficeNrm, new Vector2(1.5f, 3.5f));
-            bank.matStationConcrete   = SaveMat("RW_StationConcrete", urpLit, new Color(0.84f, 0.82f, 0.78f), 0.26f, 0f, texConcAlb, texConcNrm, new Vector2(2f, 2f));
-            bank.matPlasterWarm       = SaveMat("RW_PlasterWarm", urpLit, new Color(0.86f, 0.76f, 0.60f), 0.20f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
-            bank.matPlasterCream      = SaveMat("RW_PlasterCream", urpLit, new Color(0.93f, 0.90f, 0.83f), 0.22f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
-            bank.matPlasterTerracotta = SaveMat("RW_PlasterTerracotta", urpLit, new Color(0.76f, 0.46f, 0.32f), 0.20f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
-            bank.matMabatiRoof        = SaveMat("RW_Mabati", urpLit, new Color(0.56f, 0.22f, 0.18f), 0.42f, 0.36f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
-            bank.matMabatiBlueGreen   = SaveMat("RW_MabatiBlueGreen", urpLit, new Color(0.18f, 0.36f, 0.42f), 0.44f, 0.40f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
-            bank.matRoofTileRed       = SaveMat("RW_RoofTileRed", urpLit, new Color(0.68f, 0.24f, 0.14f), 0.30f, 0.06f, texMabatiAlb, texMabatiNrm, new Vector2(3f, 3f));
-            bank.matDarkMetalTrim     = SaveMat("RW_DarkMetalTrim", urpLit, new Color(0.16f, 0.18f, 0.20f), 0.56f, 0.72f);
-            bank.matGlassEmissive     = SaveEmissiveMat("RW_GlassEmissive", urpLit, new Color(0.95f, 0.86f, 0.64f), new Color(1.10f, 0.90f, 0.55f), 0.85f);
-            bank.matCanopyAccent      = SaveMat("RW_CanopyAccent", urpLit, new Color(0.08f, 0.46f, 0.24f), 0.42f, 0.12f);
-            bank.matCoralStone        = SaveMat("RW_CoralStone", urpLit, new Color(0.84f, 0.78f, 0.66f), 0.16f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
-            bank.matTusksWhite        = SaveMat("RW_TusksWhite", urpLit, new Color(0.97f, 0.96f, 0.93f), 0.58f, 0.08f);
-            bank.matCraneRed          = SaveMat("RW_CraneRed", urpLit, new Color(0.80f, 0.18f, 0.14f), 0.48f, 0.35f);
+            // Photorealistic Nairobi & Kenyan Architectural Palette (Curtain-wall Glass, Sandstone Plaster, Precast Concrete!)
+            bank.matSkyscraperGlass   = SaveMat("RW_SkyscraperGlass", urpLit, new Color(0.82f, 0.90f, 0.96f), 0.88f, 0.52f, texGlassAlb, null, new Vector2(1.0f, 1.0f));
+            bank.matDarkGlassTower    = SaveMat("RW_DarkGlassTower", urpLit, new Color(0.42f, 0.48f, 0.54f), 0.90f, 0.58f, texGlassAlb, null, new Vector2(1.0f, 1.0f));
+            bank.matOfficeFacade      = SaveMat("RW_OfficeFacade", urpLit, new Color(0.88f, 0.87f, 0.84f), 0.32f, 0.06f, texOfficeAlb, texOfficeNrm, new Vector2(1.5f, 3.5f));
+            bank.matStationConcrete   = SaveMat("RW_StationConcrete", urpLit, new Color(0.80f, 0.78f, 0.74f), 0.20f, 0f, texPrecastAlb, texConcNrm, new Vector2(1.6f, 1.6f));
+            bank.matPlasterWarm       = SaveMat("RW_PlasterWarm", urpLit, new Color(0.82f, 0.73f, 0.59f), 0.16f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
+            bank.matPlasterCream      = SaveMat("RW_PlasterCream", urpLit, new Color(0.89f, 0.86f, 0.80f), 0.18f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
+            bank.matPlasterTerracotta = SaveMat("RW_PlasterTerracotta", urpLit, new Color(0.72f, 0.44f, 0.31f), 0.16f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f));
+            bank.matMabatiRoof        = SaveMat("RW_Mabati", urpLit, new Color(0.52f, 0.22f, 0.18f), 0.38f, 0.32f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
+            bank.matMabatiBlueGreen   = SaveMat("RW_MabatiBlueGreen", urpLit, new Color(0.18f, 0.34f, 0.39f), 0.40f, 0.36f, texMabatiAlb, texMabatiNrm, new Vector2(2f, 2f));
+            bank.matRoofTileRed       = SaveMat("RW_RoofTileRed", urpLit, new Color(0.62f, 0.24f, 0.15f), 0.26f, 0.04f, texMabatiAlb, texMabatiNrm, new Vector2(3f, 3f));
+            bank.matDarkMetalTrim     = SaveMat("RW_DarkMetalTrim", urpLit, new Color(0.16f, 0.18f, 0.20f), 0.54f, 0.68f);
+            bank.matGlassEmissive     = SaveEmissiveMat("RW_GlassEmissive", urpLit, new Color(0.95f, 0.86f, 0.64f), new Color(1.05f, 0.86f, 0.52f), 0.85f);
+            bank.matCanopyAccent      = SaveMat("RW_CanopyAccent", urpLit, new Color(0.08f, 0.40f, 0.22f), 0.38f, 0.10f);
+            bank.matCoralStone        = SaveMat("RW_CoralStone", urpLit, new Color(0.80f, 0.74f, 0.63f), 0.14f, 0f, texPlasterAlb, texPlasterNrm, new Vector2(3f, 3f));
+            bank.matTusksWhite        = SaveMat("RW_TusksWhite", urpLit, new Color(0.94f, 0.93f, 0.90f), 0.52f, 0.06f);
+            bank.matCraneRed          = SaveMat("RW_CraneRed", urpLit, new Color(0.76f, 0.16f, 0.13f), 0.44f, 0.25f);
 
-            // Emissive Streetlights, Traffic Signals, Roundabout Landscaping & Kenyan National Colors
+            // Emissive Streetlights, Traffic Signals, Natural Kikuyu Turf & Ornamental Flowers
             bank.matLampGlowWarm     = SaveEmissiveMat("RW_LampGlowWarm", urpLit, new Color(1.0f, 0.95f, 0.80f), new Color(2.4f, 2.0f, 1.3f), 0.9f);
             bank.matSignalRed        = SaveEmissiveMat("RW_SignalRed", urpLit, new Color(0.95f, 0.14f, 0.10f), new Color(2.6f, 0.2f, 0.12f), 0.85f);
             bank.matSignalAmber      = SaveEmissiveMat("RW_SignalAmber", urpLit, new Color(0.98f, 0.72f, 0.08f), new Color(2.4f, 1.5f, 0.10f), 0.85f);
             bank.matSignalGreen      = SaveEmissiveMat("RW_SignalGreen", urpLit, new Color(0.10f, 0.92f, 0.34f), new Color(0.20f, 2.4f, 0.65f), 0.85f);
-            bank.matRoundaboutGrass  = SaveMat("RW_RoundaboutGrass", urpLit, new Color(0.20f, 0.50f, 0.20f), 0.10f, 0f);
-            bank.matBlackKerb        = SaveMat("RW_BlackKerb", urpLit, new Color(0.14f, 0.15f, 0.17f), 0.20f, 0f);
-            bank.matFlowerMagenta    = SaveMat("RW_FlowerMagenta", urpLit, new Color(0.84f, 0.16f, 0.52f), 0.22f, 0f);
-            bank.matFlowerGold       = SaveMat("RW_FlowerGold", urpLit, new Color(0.96f, 0.74f, 0.12f), 0.22f, 0f);
+            bank.matRoundaboutGrass  = SaveMat("RW_RoundaboutGrass", urpLit, new Color(0.90f, 0.94f, 0.86f), 0.08f, 0f, texTurfAlb, null, new Vector2(2.4f, 2.4f));
+            bank.matBlackKerb        = SaveMat("RW_BlackKerb", urpLit, new Color(0.14f, 0.15f, 0.17f), 0.18f, 0f);
+            bank.matFlowerMagenta    = SaveMat("RW_FlowerMagenta", urpLit, new Color(0.78f, 0.15f, 0.44f), 0.14f, 0f);
+            bank.matFlowerGold       = SaveMat("RW_FlowerGold", urpLit, new Color(0.90f, 0.66f, 0.12f), 0.14f, 0f);
             bank.matKenyanFlagBlack  = SaveMat("RW_FlagBlack", urpLit, new Color(0.08f, 0.08f, 0.09f), 0.22f, 0f);
             bank.matKenyanFlagRed    = SaveMat("RW_FlagRed", urpLit, new Color(0.76f, 0.10f, 0.12f), 0.22f, 0f);
             bank.matKenyanFlagGreen  = SaveMat("RW_FlagGreen", urpLit, new Color(0.06f, 0.44f, 0.18f), 0.22f, 0f);
@@ -250,6 +253,120 @@ namespace KenyaStreetSim.Editor
                         1f));
                 }
             }
+            tex.Apply();
+            File.WriteAllBytes(texPath, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(texPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.anisoLevel = 8;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+        }
+
+        private static Texture2D EnsureArchitecturalGlassTexture()
+        {
+            string texPath = $"{RealMatFolder}/RW_GlassCurtain_v2.png";
+            var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (existing != null) return existing;
+
+            const int sz = 256;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGB24, true);
+            for (int y = 0; y < sz; y++)
+            {
+                float v = (float)y / sz;
+                // 1 UV tile = ~4 m (1 floor height): bottom concrete spandrel band + upper tinted curtain-wall window
+                bool spandrel = v < 0.24f || v > 0.96f;
+                bool hMullion = Mathf.Abs(v - 0.24f) < 0.025f || Mathf.Abs(v - 0.95f) < 0.022f || Mathf.Abs(v - 0.62f) < 0.015f;
+                for (int x = 0; x < sz; x++)
+                {
+                    float u = (float)x / sz;
+                    float paneU = (u * 3f) % 1f;
+                    bool vMullion = paneU < 0.055f || paneU > 0.945f;
+                    Color col;
+                    if (hMullion || vMullion)
+                    {
+                        col = new Color(0.15f, 0.17f, 0.20f, 1f); // Dark anodized aluminum curtain-wall mullion frame
+                    }
+                    else if (spandrel)
+                    {
+                        float spShade = 0.19f + 0.03f * Mathf.PerlinNoise(x * 0.08f, y * 0.08f);
+                        col = new Color(spShade * 0.92f, spShade * 0.98f, spShade * 1.08f, 1f);
+                    }
+                    else
+                    {
+                        // Realistic tinted Nairobi skyscraper glazing: sunlit sky gradient + subtle office interior variation
+                        int paneId = Mathf.FloorToInt(u * 3f);
+                        float skyGrad = Mathf.Clamp01((v - 0.24f) / 0.72f);
+                        float interiorVar = ((paneId * 37 + 13) % 5) * 0.022f;
+                        float diagRefl = Mathf.Clamp01(0.5f + 0.5f * Mathf.Sin((u * 4.5f + v * 2.2f) * Mathf.PI)) * 0.09f;
+                        float r = 0.18f + skyGrad * 0.14f + diagRefl + interiorVar;
+                        float g = 0.28f + skyGrad * 0.19f + diagRefl + interiorVar;
+                        float b = 0.38f + skyGrad * 0.24f + diagRefl + interiorVar;
+                        col = new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), 1f);
+                    }
+                    tex.SetPixel(x, y, col);
+                }
+            }
+            return SaveAndImportProceduralTex(tex, texPath);
+        }
+
+        private static Texture2D EnsureKenyanTurfTexture()
+        {
+            string texPath = $"{RealMatFolder}/RW_Turf_v2.png";
+            var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (existing != null) return existing;
+
+            const int sz = 256;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGB24, true);
+            var rng = new System.Random(25411);
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float n1 = Mathf.PerlinNoise(x * 0.065f, y * 0.065f);
+                    float n2 = Mathf.PerlinNoise(x * 0.22f + 17f, y * 0.22f + 9f);
+                    float grain = ((float)rng.NextDouble() - 0.5f) * 0.055f;
+                    // Authentic natural sun-warmed Nairobi Kikuyu grass (rich olive-emerald, never neon cartoon green!)
+                    float r = 0.18f + n1 * 0.09f + n2 * 0.04f + grain;
+                    float g = 0.30f + n1 * 0.12f + n2 * 0.05f + grain;
+                    float b = 0.12f + n1 * 0.05f + grain * 0.6f;
+                    tex.SetPixel(x, y, new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), 1f));
+                }
+            }
+            return SaveAndImportProceduralTex(tex, texPath);
+        }
+
+        private static Texture2D EnsurePrecastConcreteTexture()
+        {
+            string texPath = $"{RealMatFolder}/RW_Concrete_Precast_v2.png";
+            var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (existing != null) return existing;
+
+            const int sz = 256;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGB24, true);
+            var rng = new System.Random(25419);
+            for (int y = 0; y < sz; y++)
+            {
+                bool hSeam = (y % 128) <= 2;
+                for (int x = 0; x < sz; x++)
+                {
+                    bool vSeam = (x % 128) <= 2;
+                    float n = Mathf.PerlinNoise(x * 0.06f + 4f, y * 0.06f + 11f);
+                    float grain = ((float)rng.NextDouble() - 0.5f) * 0.036f;
+                    float v = 0.72f + (n - 0.5f) * 0.09f + grain;
+                    if (hSeam || vSeam) v *= 0.80f;
+                    tex.SetPixel(x, y, new Color(Mathf.Clamp01(v * 1.00f), Mathf.Clamp01(v * 0.99f), Mathf.Clamp01(v * 0.96f), 1f));
+                }
+            }
+            return SaveAndImportProceduralTex(tex, texPath);
+        }
+
+        private static Texture2D SaveAndImportProceduralTex(Texture2D tex, string texPath)
+        {
             tex.Apply();
             File.WriteAllBytes(texPath, tex.EncodeToPNG());
             Object.DestroyImmediate(tex);
