@@ -595,9 +595,10 @@ namespace KenyaStreetSim.NairobiHub
             AddStraightGroundBoulevard("Haile Selassie Avenue", NairobiSectorId.CbdHub,
                 FromBackboneUV(-160f, -240f), FromBackboneUV(-160f, +390f), halfW: 8.0f, median: true);
 
-            // 2) Kenyatta Avenue (u = +60, stately central CBD spine from Upper Hill under Expressway to Tom Mboya!)
+            // 2) Kenyatta Avenue (u = +60, stately central CBD spine from Uhuru Hwy SW foot of All Saints Viaduct to Tom Mboya!)
+            //    Ground section stops cleanly at v = -55 where All Saints Viaduct seamlessly climbs over Upper Hill Rd!
             AddStraightGroundBoulevard("Kenyatta Avenue", NairobiSectorId.CbdHub,
-                FromBackboneUV(+60f, -240f), FromBackboneUV(+60f, +390f), halfW: 8.8f, median: true);
+                FromBackboneUV(+60f, -55f), FromBackboneUV(+60f, +390f), halfW: 8.8f, median: true);
 
             // 3) University Way (u = +280, linking Upper Hill, Uhuru Hwy & Central Park to Tom Mboya & Globe!)
             AddStraightGroundBoulevard("University Way", NairobiSectorId.CbdHub,
@@ -664,14 +665,14 @@ namespace KenyaStreetSim.NairobiHub
                 NairobiRoadKind.FlyoverDeck,
                 NairobiSectorId.CbdHub,
                 pts,
-                halfWidth: 7.4f,
+                halfWidth: 8.2f,
                 deckThickness: 1.40f,
                 hasSidewalks: false,
-                hasCenterMedian: false,
+                hasCenterMedian: true,
                 isOneWay: false,
                 isRestrictedExpressway: false,
                 hasPiers: true,
-                pierSpacing: 34f));
+                pierSpacing: 26f));
         }
 
         private void BuildThikaSuperhighwaySpoke()
@@ -1598,6 +1599,9 @@ namespace KenyaStreetSim.NairobiHub
                 float d = Vector2.Distance(pt, roundabouts[i].center) - roundabouts[i].outerRadius;
                 if (d < padClear) padClear = Mathf.Max(0f, d);
             }
+            // Flatten JKIA International Runway (SE) & Wilson Airport Runway (Lang'ata) strictly to 0.0 m!
+            if (Vector2.Distance(pt, FromBackboneUV(-1940f, -240f)) < 210f || Vector2.Distance(pt, new Vector2(-345f, -1200f)) < 135f)
+                return 0f;
             if (padClear <= 32f) return 0f;
 
             float blend = Mathf.Min(

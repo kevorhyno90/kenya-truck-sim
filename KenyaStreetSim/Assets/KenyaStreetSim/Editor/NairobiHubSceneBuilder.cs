@@ -24,6 +24,7 @@ namespace KenyaStreetSim.Editor
         private const string Phase3MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase3Meshes.asset";
         private const string LivingMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_LivingMeshes.asset";
         private const string AaaMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_AaaMeshes.asset";
+        private const string RealCityMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_RealCityMeshes.asset";
 
         [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Complete)")]
         public static string BuildNairobiHubScene()
@@ -106,11 +107,17 @@ namespace KenyaStreetSim.Editor
             string liveSummary = NairobiLivingStreetBuilder.BuildLivingNairobiStreetLife(worldRoot.transform, layout, assetBank, livingPropsCtrl, livingMeshes);
 
             // 7B. Build ETS2 x GTA VI AAA Urban Fabric: Paved Downtown Cabro/Parking Blocks, Estate Walls, Zebra Crossings,
-            //     Matuta Speed Bumps, ~220 Glowing Highway/CBD Streetlights, Jacarandas, Bus Stages, Boda Clusters & JKIA Aircraft!
+            //     Matuta Speed Bumps, Glowing Highway/CBD Streetlights, Bus Stages, Boda Clusters & JKIA Aircraft!
             var aaaMeshes = new List<Mesh>();
             string aaaSummary = NairobiAaaUrbanDetailBuilder.BuildAaaUrbanFabric(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, aaaMeshes);
 
-            // 8. Persist EVERY procedural mesh cleanly to disk (split Phase 2 across 2 compact containers < 65 MB each!)
+            // 7C. Build Authentic Real-Nairobi Metropolis: 3 Road Tunnels (Pangani, Museum Hill, Westlands), 6 More Landmarks,
+            //     2 Golf Clubs (Royal & Muthaiga), 3 Kids Playgrounds, JKIA & Wilson Runways, 7 Supermarkets (Naivas/Quickmart/Carrefour),
+            //     Dense Street-Frontage Infill + Kentank Rooftops & Diverse Multi-Species Nairobi Trees!
+            var realCityMeshes = new List<Mesh>();
+            string realSummary = NairobiRealCityBuilder.BuildAuthenticNairobiCity(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, realCityMeshes);
+
+            // 8. Persist EVERY procedural mesh cleanly to disk (split Phase 2 across 2 compact containers < 90 MB each!)
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
             int p2Half = Mathf.Max(1, phase2Meshes.Count / 2);
             PersistMeshesAsset(phase2Meshes.GetRange(0, p2Half), Phase2AMeshContainerPath);
@@ -120,6 +127,7 @@ namespace KenyaStreetSim.Editor
             PersistMeshesAsset(phase3Meshes, Phase3MeshContainerPath);
             PersistMeshesAsset(livingMeshes, LivingMeshContainerPath);
             PersistMeshesAsset(aaaMeshes, AaaMeshContainerPath);
+            PersistMeshesAsset(realCityMeshes, RealCityMeshContainerPath);
 
             // 9. Save Scene & Configure ONE Unified Build Target (NairobiHubWorld.unity only — no two-games-in-one clutter!)
             AssetDatabase.SaveAssets();
@@ -127,7 +135,7 @@ namespace KenyaStreetSim.Editor
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] AAA ETS2xGTA Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary}";
+            string summary = $"[NairobiHubWorld] Authentic Real Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary} | {realSummary}";
             Debug.Log(summary);
             return summary;
         }

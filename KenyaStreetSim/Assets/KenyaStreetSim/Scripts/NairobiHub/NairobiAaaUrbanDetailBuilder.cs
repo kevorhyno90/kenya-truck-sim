@@ -251,9 +251,16 @@ namespace KenyaStreetSim.NairobiHub
                     if (accum < stepDist) continue;
                     accum = 0f;
 
-                    // Skip inside roundabouts so poles never sit inside circulating lanes
-                    if (cur.position.y < 1.5f && layout.IsNearAnyRoundaboutOrCrossroad(new Vector2(cur.position.x, cur.position.z), 4f))
-                        continue;
+                    // Skip inside roundabouts & inside the 3 Nairobi highway tunnels so lamp masts never poke through roofs!
+                    Vector2 curXZ = new Vector2(cur.position.x, cur.position.z);
+                    if (cur.position.y < 1.5f)
+                    {
+                        if (layout.IsNearAnyRoundaboutOrCrossroad(curXZ, 4f)) continue;
+                        if (Vector2.Distance(curXZ, new Vector2(650f, 805f)) < 64f ||
+                            Vector2.Distance(curXZ, new Vector2(-120f, 445f)) < 54f ||
+                            Vector2.Distance(curXZ, NairobiHubLayoutData.FromBackboneUV(+980f, +14f)) < 54f)
+                            continue;
+                    }
 
                     Vector3 fwd = cur.tangent;
                     fwd.y = 0f;

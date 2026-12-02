@@ -19,6 +19,8 @@ namespace KenyaStreetSim.NairobiHub
         public static NairobiHubTrafficManager Instance { get; private set; }
 
         public KenyaRealWorldAssetBank assetBank;
+        [Tooltip("Temporarily paused while refining Nairobi city architecture & road engineering.")]
+        public bool enableAiTraffic = false;
         public int ActiveVehicleCount => agents.Count;
 
         private sealed class TrafficAgent
@@ -59,6 +61,7 @@ namespace KenyaStreetSim.NairobiHub
 
         private void Start()
         {
+            if (!enableAiTraffic) return;
             layout = NairobiHubLayoutData.GetOrBuild();
             if (assetBank == null) assetBank = FindAnyObjectByType<KenyaRealWorldAssetBank>();
             if (assetBank == null || assetBank.highwayTrafficPrefabs == null || assetBank.highwayTrafficPrefabs.Length == 0)

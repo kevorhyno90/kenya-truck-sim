@@ -771,15 +771,18 @@ namespace KenyaStreetSim.RealWorld
                 float gardenMidY = 1.22f + gardenH * 0.5f;
                 AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(2.08f, gardenH, 1.62f));
                 AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(1.76f, gardenH, 2.52f));
-                // Horizontal planter irrigation troughs + subtle bougainvillea flower collars!
-                int tiers = Mathf.Clamp(Mathf.RoundToInt(gardenH / 1.35f), 2, 4);
+                // Horizontal planter irrigation troughs + authentic Nairobi trailing green creeping ivy/vines (NO bright cartoon flowers!)
+                int tiers = Mathf.Clamp(Mathf.RoundToInt(gardenH / 1.25f), 2, 4);
                 for (int t = 0; t < tiers; t++)
                 {
                     float ty = 1.35f + (t + 0.5f) * (gardenH / tiers);
-                    AddBox(darkMetal, origin, yawRad, new Vector3(0f, ty - 0.18f, 0f), new Vector3(2.14f, 0.12f, 2.58f));
-                    Bucket accentFl = (t % 2 == 0) ? flowerMag : flowerGold;
-                    AddBox(accentFl, origin, yawRad, new Vector3(0f, ty + 0.02f, -1.28f), new Vector3(1.45f, 0.18f, 0.14f));
-                    AddBox(accentFl, origin, yawRad, new Vector3(0f, ty + 0.02f, +1.28f), new Vector3(1.45f, 0.18f, 0.14f));
+                    AddBox(darkMetal, origin, yawRad, new Vector3(0f, ty - 0.18f, 0f), new Vector3(2.14f, 0.11f, 2.58f));
+                    // Multi-tone trailing green ivy vines draping over planter lips on all 4 pier faces!
+                    Bucket vineBkt = (t % 2 == 0) ? canopyAccent : hedgeGreen;
+                    AddBox(vineBkt, origin, yawRad, new Vector3(0f, ty - 0.12f, -1.30f), new Vector3(1.58f, 0.44f, 0.16f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(0f, ty - 0.12f, +1.30f), new Vector3(1.58f, 0.44f, 0.16f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(-1.08f, ty - 0.12f, 0f), new Vector3(0.16f, 0.44f, 1.52f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(+1.08f, ty - 0.12f, 0f), new Vector3(0.16f, 0.44f, 1.52f));
                 }
             }
 
@@ -970,15 +973,14 @@ namespace KenyaStreetSim.RealWorld
             AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, 0.16f, 0f), new Vector3(hedgeW, 0.32f, usableL));
             AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, 0.34f, 0f), new Vector3(hedgeW * 0.72f, 0.14f, usableL * 0.96f));
 
-            // Subtle, true-scale trimmed ornamental Nairobi bougainvillea & marigold clusters nestled delicately inside the hedge
-            int clusters = Mathf.Max(1, Mathf.RoundToInt(usableL / 2.8f));
+            // Authentic Nairobi lush trailing green creeping foliage & manicured ivy mounds (NO bright cartoon flower balls!)
+            int clusters = Mathf.Max(1, Mathf.RoundToInt(usableL / 2.2f));
             for (int i = 0; i < clusters; i++)
             {
-                if (((i + seed) % 2) != 0) continue; // Airy spacing, never cluttered!
-                float lz = Mathf.Lerp(-usableL * 0.38f, usableL * 0.38f, clusters == 1 ? 0.5f : (float)i / (clusters - 1));
-                float ox = (((i * 7 + seed) % 3) - 1) * hedgeW * 0.16f;
-                Bucket fl = ((i + seed) % 4 == 0) ? flowerGold : flowerMag;
-                AddOrganicBushDome(fl, origin, yawRad, new Vector3(ox, 0.32f, lz), 0.14f, 0.11f);
+                float lz = Mathf.Lerp(-usableL * 0.42f, usableL * 0.42f, clusters == 1 ? 0.5f : (float)i / (clusters - 1));
+                float ox = (((i * 7 + seed) % 3) - 1) * hedgeW * 0.18f;
+                Bucket leaf = ((i + seed) % 2 == 0) ? canopyAccent : hedgeGreen;
+                AddOrganicBushDome(leaf, origin, yawRad, new Vector3(ox, 0.28f, lz), 0.26f, 0.14f);
             }
         }
 
