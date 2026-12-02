@@ -35,6 +35,7 @@ namespace KenyaStreetSim.NairobiHub
             // 2. Shared high-craft batched road & viaduct buckets
             var tarmacGround = new KenyaArchitectureMeshBuilder.Bucket();
             var tarmacElevated = new KenyaArchitectureMeshBuilder.Bucket();
+            var murramOffRoad = new KenyaArchitectureMeshBuilder.Bucket();
             var cabroWalks = new KenyaArchitectureMeshBuilder.Bucket();
             var concreteCurbs = new KenyaArchitectureMeshBuilder.Bucket();
             var viaductBox = new KenyaArchitectureMeshBuilder.Bucket();
@@ -45,12 +46,12 @@ namespace KenyaStreetSim.NairobiHub
             var grassDomes = new KenyaArchitectureMeshBuilder.Bucket();
             var arch = new KenyaArchitectureMeshBuilder(); // Piers, streetlights, hedges, flowers, guardrails, steel rails
 
-            // 3. Build every road spline (ground arterials, lower backbone, Expressway viaduct, side-peel ramps, flyovers)
+            // 3. Build every road spline (ground arterials, lower backbone, Expressway viaduct, side-peel ramps, flyovers, Karura murram trails)
             for (int r = 0; r < layout.roads.Count; r++)
             {
                 BuildSplineGeometry(
                     layout, layout.roads[r],
-                    tarmacGround, tarmacElevated, cabroWalks, concreteCurbs,
+                    tarmacGround, tarmacElevated, murramOffRoad, cabroWalks, concreteCurbs,
                     viaductBox, viaductWalls, whiteLines, yellowLines, arch);
             }
 
@@ -71,6 +72,7 @@ namespace KenyaStreetSim.NairobiHub
 
             EmitMesh(roadsRoot, "Tarmac_GroundNetwork", tarmacGround, bank?.matTarmac ?? fallback, ownedMeshes, withCollider: true);
             EmitMesh(roadsRoot, "Tarmac_ElevatedViaducts", tarmacElevated, bank?.matTarmac ?? fallback, ownedMeshes, withCollider: true);
+            EmitMesh(roadsRoot, "Murram_KaruraOffRoadTrails", murramOffRoad, bank?.matMurram ?? fallback, ownedMeshes, withCollider: true);
             EmitMesh(roadsRoot, "Sidewalks_Cabro", cabroWalks, bank?.matCabroSidewalk ?? fallback, ownedMeshes, withCollider: true);
             EmitMesh(roadsRoot, "Curbs_Precast", concreteCurbs, bank?.matCurb ?? fallback, ownedMeshes, withCollider: false);
             EmitMesh(roadsRoot, "Viaduct_PrecastBoxGirder", viaductBox, bank?.matViaductConcrete ?? fallback, ownedMeshes, withCollider: false);
@@ -169,6 +171,7 @@ namespace KenyaStreetSim.NairobiHub
             NairobiRoadSpline sp,
             KenyaArchitectureMeshBuilder.Bucket tarmacGround,
             KenyaArchitectureMeshBuilder.Bucket tarmacElevated,
+            KenyaArchitectureMeshBuilder.Bucket murramOffRoad,
             KenyaArchitectureMeshBuilder.Bucket cabroWalks,
             KenyaArchitectureMeshBuilder.Bucket concreteCurbs,
             KenyaArchitectureMeshBuilder.Bucket viaductBox,
@@ -179,6 +182,7 @@ namespace KenyaStreetSim.NairobiHub
         {
             if (sp.samples.Count < 2) return;
 
+            bool isOffRoad = sp.kind == NairobiRoadKind.OffRoadTrack;
             float hw = sp.halfWidth;
             float deckDepth = Mathf.Max(1.1f, sp.deckThickness);
             float nextPierS = 24f;
@@ -192,7 +196,7 @@ namespace KenyaStreetSim.NairobiHub
                 if (segLen < 0.05f) continue;
 
                 bool elevSeg = a.isElevated || b.isElevated || a.position.y > NairobiHubLayoutData.GroundRoadY + 0.35f;
-                var tarmac = elevSeg ? tarmacElevated : tarmacGround;
+                var tarmac = isOffRoad ? murramOffRoad : (elevSeg ? tarmacElevated : tarmacGround);
 
                 Vector3 rA = new Vector3(a.rightXZ.x, 0f, a.rightXZ.y);
                 Vector3 rB = new Vector3(b.rightXZ.x, 0f, b.rightXZ.y);
@@ -200,14 +204,15 @@ namespace KenyaStreetSim.NairobiHub
                 // Tiny vertical layering bias so elevated decks never z-fight at ground touchdowns,
                 // and secondary city streets sit cleanly flush with primary arterials
                 float yBias = 0f;
-                if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard) yBias = -0.008f;
-                if (!elevSeg && sp.kind == NairobiRoadKind.Superhighway) yBias = -0.004f;
-                if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = +0.006f;
+                if (isOffRoad) yBias = -0.012f;
+                else if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard) yBias = -0.008f;
+                else if (!elevSeg && sp.kind == NairobiRoadKind.Superhighway) yBias = -0.004f;
+                else if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = +0.006f;
 
                 Vector3 pA = a.position + Vector3.up * yBias;
                 Vector3 pB = b.position + Vector3.up * yBias;
 
-                // Driving asphalt deck (strict +Y upward winding: left0, right0, left1, right1!)
+                // Driving asphalt/murram deck (strict +Y upward winding: left0, right0, left1, right1!)
                 Vector3 lA = pA - rA * hw;
                 Vector3 rrA = pA + rA * hw;
                 Vector3 lB = pB - rB * hw;
@@ -215,6 +220,26 @@ namespace KenyaStreetSim.NairobiHub
                 float u0 = a.sDist * 0.08f;
                 float u1 = b.sDist * 0.08f;
                 tarmac.AddQuad(lA, rrA, lB, rrB, new Vector2(0f, u0), new Vector2(hw * 0.25f, u0), new Vector2(0f, u1), new Vector2(hw * 0.25f, u1));
+
+                // Karura Forest Off-Road Track: rustic KFS trail posts every 28 m, NO painted urban tarmac markings!
+                if (isOffRoad)
+                {
+                    if (b.sDist >= nextLampS)
+                    {
+                        nextLampS = b.sDist + 28f;
+                        Vector3 mid = (pA + pB) * 0.5f;
+                        Vector3 rMid = ((rA + rB) * 0.5f).normalized;
+                        Vector3 fwd = (pB - pA);
+                        float yawRad = Mathf.Atan2(fwd.x, fwd.z);
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            Vector3 postPos = mid + rMid * (side * (hw + 0.85f));
+                            KenyaArchitectureMeshBuilder.AddCylinder(arch.plasterTerra, postPos, yawRad, Vector3.zero, 0.11f, 1.05f, 6, true);
+                            KenyaArchitectureMeshBuilder.AddBox(arch.accentYellow, postPos, yawRad, new Vector3(0f, 0.88f, 0f), new Vector3(0.24f, 0.16f, 0.24f));
+                        }
+                    }
+                    continue;
+                }
 
                 // Yellow outer shoulder edge lines (+0.022 m above asphalt)
                 float edgeIn = hw - 0.34f;

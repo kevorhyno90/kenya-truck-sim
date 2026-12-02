@@ -19,8 +19,9 @@ namespace KenyaStreetSim.Editor
         public const string ScenePath = "Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity";
         private const string AssetFolder = "Assets/KenyaStreetSim/Materials/NairobiHub";
         private const string MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase1Meshes.asset";
+        private const string Phase2MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset";
 
-        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Phase 1)")]
+        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Phase 1+2)")]
         public static string BuildNairobiHubScene()
         {
             if (!Directory.Exists(AssetFolder)) Directory.CreateDirectory(AssetFolder);
@@ -56,47 +57,55 @@ namespace KenyaStreetSim.Editor
             hubCtrl.streetCamera = streetCam;
             hubCtrl.assetBank = assetBank;
 
+            var wildlifeMgr = sysRoot.AddComponent<NairobiWildlifeHazardManager>();
+            wildlifeMgr.assetBank = assetBank;
+
             KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
             sysRoot.AddComponent<KenyaBusMusicPlayer>();
 
             // 3. Bake Crisp Nairobi 5-Sector Biome Terrain Albedo Material (Savannah South, Karura North, Uhuru Park, Urban Sectors)
             Material biomeTerrainMat = EnsureNairobiBiomeTerrainMaterial();
 
-            // 4. Build Complete Phase 1 Compressed Hub-and-Spoke Road Network, Viaducts, Toll Plazas & Roundabouts!
+            // 4. Build Phase 1 Compressed Hub-and-Spoke Road Network, Viaducts, Toll Plazas, Roundabouts & Karura Off-Road Trails!
             var layout = NairobiHubLayoutData.GetOrBuild(forceRebuild: true);
             var worldRoot = new GameObject("NairobiHubWorldRoot");
             var ownedMeshes = new List<Mesh>();
             NairobiHubMeshBuilder.BuildRoadNetworkWorld(worldRoot.transform, layout, assetBank, biomeTerrainMat, ownedMeshes);
 
-            // 5. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
-            PersistMeshesAsset(ownedMeshes);
+            // 5. Build Phase 2: All 5 Connected Sectors Architecture, 7 Iconic Landmarks, Nairobi National Park & Karura Forest Canopy!
+            var phase2Meshes = new List<Mesh>();
+            string p2Summary = NairobiHubDistrictBuilder.BuildAllFiveSectorsAndBorders(worldRoot.transform, layout, assetBank, phase2Meshes);
 
-            // 6. Save Scene & Register in BuildSettings alongside KenyaRealWorld.unity
+            // 6. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
+            PersistMeshesAsset(ownedMeshes, MeshContainerPath);
+            PersistMeshesAsset(phase2Meshes, Phase2MeshContainerPath);
+
+            // 7. Save Scene & Register in BuildSettings alongside KenyaRealWorld.unity
             AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(scene, ScenePath);
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Phase 1 Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | PersistedMeshes={ownedMeshes.Count}";
+            string summary = $"[NairobiHubWorld] Phase 1+2 Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | P1Meshes={ownedMeshes.Count} | {p2Summary}";
             Debug.Log(summary);
             return summary;
         }
 
-        private static void PersistMeshesAsset(List<Mesh> meshes)
+        private static void PersistMeshesAsset(List<Mesh> meshes, string assetPath)
         {
             if (meshes == null || meshes.Count == 0) return;
 
-            if (AssetDatabase.LoadAssetAtPath<Object>(MeshContainerPath) != null)
+            if (AssetDatabase.LoadAssetAtPath<Object>(assetPath) != null)
             {
-                AssetDatabase.DeleteAsset(MeshContainerPath);
+                AssetDatabase.DeleteAsset(assetPath);
             }
 
-            AssetDatabase.CreateAsset(meshes[0], MeshContainerPath);
+            AssetDatabase.CreateAsset(meshes[0], assetPath);
             for (int i = 1; i < meshes.Count; i++)
             {
                 if (meshes[i] != null)
                 {
-                    AssetDatabase.AddObjectToAsset(meshes[i], MeshContainerPath);
+                    AssetDatabase.AddObjectToAsset(meshes[i], assetPath);
                 }
             }
             AssetDatabase.SaveAssets();

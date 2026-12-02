@@ -223,6 +223,9 @@ namespace KenyaStreetSim.NairobiHub
             // 8. OUTER METRO RING LOOP (Southern Bypass, Northern Limuru/Karura Ring, Outering Rd + Donholm Flyover)
             BuildOuterMetroRingAndEastlands();
 
+            // 8B. KARURA FOREST RESERVE TIGHT CANOPY OFF-ROAD MURRAM TRAILS (NORTH NATURAL BORDER!)
+            BuildKaruraOffRoadTrails();
+
             // 9. RIGHT-SIDE-UP 3D KENYAN ROUNDABOUTS
             BuildRoundabouts();
 
@@ -821,6 +824,44 @@ namespace KenyaStreetSim.NairobiHub
                 }, halfW: 8.2f, median: true);
         }
 
+        private void BuildKaruraOffRoadTrails()
+        {
+            // Authentic tight-canopy Kenyan red-murram off-road tracks looping deep into Karura Forest Reserve (North Z > 1700)!
+            var mainLoopCtrl = new List<Vector2>
+            {
+                new Vector2(-280f, 1700f), // West Karura KFS Gate off Limuru Bypass
+                new Vector2(-210f, 1890f),
+                new Vector2(-40f,  2060f), // Sigiria Canopy Ridge Junction
+                new Vector2(190f,  2140f),
+                new Vector2(360f,  2110f), // Karura Waterfall Timber Bridge!
+                new Vector2(540f,  1960f),
+                new Vector2(640f,  1685f)  // East Karura Gate rejoining Limuru/Muthaiga Bypass
+            };
+            AddOffRoadMurramTrail("Karura Forest Canopy Loop (Off-Road)", NairobiSectorId.NortheastThika, mainLoopCtrl, halfW: 3.7f);
+
+            var westSpurCtrl = new List<Vector2>
+            {
+                new Vector2(-40f,  2060f),
+                new Vector2(-340f, 2110f),
+                new Vector2(-650f, 2020f),
+                new Vector2(-820f, 1850f),
+                new Vector2(-840f, 1690f)  // Rejoins Red Hill / Limuru Bypass cleanly!
+            };
+            AddOffRoadMurramTrail("Karura Sigiria Forest Track (Off-Road)", NairobiSectorId.NorthwestWestlands, westSpurCtrl, halfW: 3.5f);
+        }
+
+        private void AddOffRoadMurramTrail(string name, NairobiSectorId sector, List<Vector2> ctrl, float halfW)
+        {
+            var dense = SampleCatmullRomXZ(ctrl, stepMeters: 8f);
+            var pts = new List<Vector3>(dense.Count);
+            for (int i = 0; i < dense.Count; i++)
+                pts.Add(new Vector3(dense[i].x, GroundRoadY, dense[i].y));
+            roads.Add(CreateSplineFromDensePoints(
+                name, NairobiRoadKind.OffRoadTrack, sector, pts, halfW, 0f,
+                hasSidewalks: false, hasCenterMedian: false, isOneWay: false,
+                isRestrictedExpressway: false, hasPiers: false));
+        }
+
         private void BuildRoundabouts()
         {
             // Verified right-side-up 3D Kenyan roundabouts placed strictly clear of Expressway piers!
@@ -931,6 +972,38 @@ namespace KenyaStreetSim.NairobiHub
                 subtitle = "June 2026 Ngong–Naivasha Road Elevated Flyover & Karen",
                 position = new Vector3(-780f, GroundRoadY + 0.5f, -765f),
                 yawDeg = 228f,
+                sector = NairobiSectorId.SouthwestKaren
+            });
+
+            // 7) North Border: Karura Forest Tight Canopy Off-Road Murram Trail (sampled directly on exact spline center!)
+            Vector3 karuraSpawn = new Vector3(-250f, GroundRoadY + 0.5f, 1785f);
+            float karuraYaw = 22f;
+            for (int r = 0; r < roads.Count; r++)
+            {
+                if (roads[r].kind == NairobiRoadKind.OffRoadTrack && roads[r].samples.Count > 16)
+                {
+                    var s = roads[r].samples[14];
+                    karuraSpawn = s.position + Vector3.up * 0.50f;
+                    karuraYaw = Mathf.Atan2(s.tangent.x, s.tangent.z) * Mathf.Rad2Deg;
+                    break;
+                }
+            }
+            jumpPresets.Add(new NairobiJumpPreset
+            {
+                label = "NORTH: KARURA OFF-ROAD",
+                subtitle = "Karura Forest Reserve Tight Canopy Murram Trail",
+                position = karuraSpawn,
+                yawDeg = karuraYaw,
+                sector = NairobiSectorId.NortheastThika
+            });
+
+            // 8) South Border: Nairobi National Park Main Gate & Wildlife Crossing!
+            jumpPresets.Add(new NairobiJumpPreset
+            {
+                label = "SOUTH: NAIROBI PARK",
+                subtitle = "Nairobi National Park Main Gate & Southern Bypass Wildlife Hazard",
+                position = new Vector3(-232f, GroundRoadY + 0.5f, -1560f),
+                yawDeg = 270f,
                 sector = NairobiSectorId.SouthwestKaren
             });
         }
@@ -1146,6 +1219,7 @@ namespace KenyaStreetSim.NairobiHub
             {
                 var (rIdx, sIdx) = bucket[i];
                 var sp = roads[rIdx];
+                if (sp.kind == NairobiRoadKind.OffRoadTrack) continue; // Karura murram trails trigger genuine off-road grip & rumble!
                 Vector3 a3 = sp.samples[sIdx].position;
                 Vector3 b3 = sp.samples[sIdx + 1].position;
                 float d = DistPointToSegmentXZ(pt, new Vector2(a3.x, a3.z), new Vector2(b3.x, b3.z), out float segT);
@@ -1281,6 +1355,47 @@ namespace KenyaStreetSim.NairobiHub
                     return true;
             }
             return false;
+        }
+
+        public bool IsInUhuruOrCentralPark(Vector2 xz)
+        {
+            Vector2 uv = ToBackboneUV(xz);
+            return uv.x > -150f && uv.x < 345f && uv.y < -18f && uv.y > -235f;
+        }
+
+        /// <summary>
+        /// 5-point footprint clearance gate (center + 4 rotated corners) ensuring ZERO buildings
+        /// or structures ever encroach within minClear meters of any road, viaduct, toll plaza, or roundabout!
+        /// </summary>
+        public bool CanPlaceStructure(Vector2 center, float halfW, float halfD, float yawRad, float minClear, bool avoidParks = true)
+        {
+            if (Mathf.Abs(center.x) > WorldHalfExtent - 90f || Mathf.Abs(center.y) > WorldHalfExtent - 90f)
+                return false;
+            if (avoidParks && (IsInUhuruOrCentralPark(center) || IsInNairobiNationalPark(center) || IsInKaruraForest(center)))
+                return false;
+
+            float c = Mathf.Cos(yawRad);
+            float s = Mathf.Sin(yawRad);
+
+            // Check center + all 4 corners against roads, viaducts, roundabouts & toll plazas!
+            for (int k = 0; k < 5; k++)
+            {
+                float lx = k == 0 ? 0f : ((k == 1 || k == 3) ? -halfW : +halfW);
+                float lz = k == 0 ? 0f : ((k == 1 || k == 2) ? -halfD : +halfD);
+                Vector2 pt = new Vector2(center.x + lx * c + lz * s, center.y - lx * s + lz * c);
+
+                if (MinRoadClearance(pt, includeElevated: true) < minClear)
+                    return false;
+                if (avoidParks && IsInUhuruOrCentralPark(pt))
+                    return false;
+                for (int t = 0; t < tollPlazas.Count; t++)
+                {
+                    var tp = tollPlazas[t].position;
+                    if (Vector2.Distance(pt, new Vector2(tp.x, tp.z)) < 36f)
+                        return false;
+                }
+            }
+            return true;
         }
 
         public static float DistPointToSegmentXZ(Vector2 p, Vector2 a, Vector2 b) => DistPointToSegmentXZ(p, a, b, out _);

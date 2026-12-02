@@ -38,6 +38,8 @@ namespace KenyaStreetSim.NairobiHub
         private TextMeshProUGUI coachInfoText;
         private TextMeshProUGUI toastText;
         private Image toastBg;
+        private TextMeshProUGUI hazardText;
+        private Image hazardBg;
         private RectTransform radarPlayerArrow;
         private Image radarMapImage;
 
@@ -140,15 +142,36 @@ namespace KenyaStreetSim.NairobiHub
                     nextContextPoll = Time.time + 0.25f;
                     var ctx = Layout.QueryLocationContext(veh.transform.position);
                     string secName = NairobiHubLayoutData.GetSectorName(ctx.sector);
-                    string tierTag = ctx.onElevatedTier ? "UPPER ELEVATED TIER" : "LOWER GROUND TIER";
-                    string tierCol = ctx.onElevatedTier ? "#FFD447" : "#4CE8FF";
+                    bool inKarura = NairobiHubLayoutData.IsInKaruraForest(new Vector2(veh.transform.position.x, veh.transform.position.z))
+                                    || ctx.roadName.Contains("Karura");
+                    bool nearPark = veh.transform.position.z < -1500f;
+                    string tierTag = ctx.onElevatedTier ? "UPPER ELEVATED TIER"
+                                   : (inKarura ? "KARURA OFF-ROAD MURRAM"
+                                      : (nearPark ? "NAIROBI PARK WILDLIFE EDGE" : "LOWER GROUND TIER"));
+                    string tierCol = ctx.onElevatedTier ? "#FFD447"
+                                   : (inKarura ? "#FF9C4A"
+                                      : (nearPark ? "#9CF56A" : "#4CE8FF"));
                     if (sectorBannerText != null) sectorBannerText.text = secName;
                     if (corridorTierText != null)
                         corridorTierText.text = $"<color={tierCol}><b>{tierTag}</b></color>  •  {ctx.roadName.ToUpperInvariant()}";
 
                     KenyaRealWorldDriveController.SetPlaceLabels(
                         NairobiHubLayoutData.GetSectorShortName(ctx.sector),
-                        ctx.onElevatedTier ? "EXPRESSWAY" : "CBD HUB");
+                        ctx.onElevatedTier ? "EXPRESSWAY" : (inKarura ? "KARURA FOREST" : "CBD HUB"));
+                }
+
+                // Live Nairobi National Park Wildlife Crossing Hazard Alert Banner
+                if (hazardBg != null)
+                {
+                    string hAlert = NairobiWildlifeHazardManager.Instance != null ? NairobiWildlifeHazardManager.Instance.ActiveHazardAlert : "";
+                    bool showHazard = !string.IsNullOrEmpty(hAlert);
+                    if (hazardBg.gameObject.activeSelf != showHazard) hazardBg.gameObject.SetActive(showHazard);
+                    if (showHazard && hazardText != null)
+                    {
+                        hazardText.text = hAlert;
+                        float pulse = 0.78f + 0.20f * Mathf.Sin(Time.time * 7.5f);
+                        hazardBg.color = new Color(0.68f * pulse, 0.28f * pulse, 0.04f, 0.94f);
+                    }
                 }
 
                 UpdateHudLive(veh);
@@ -261,7 +284,7 @@ namespace KenyaStreetSim.NairobiHub
                 "<color=#4CE8FF><b>LOWER GROUND TIER</b></color>  •  UHURU HIGHWAY", 13.5f, FontStyles.Normal, new Color(0.84f, 0.90f, 0.96f),
                 new Vector2(0f, -13f), new Vector2(730f, 24f), TextAlignmentOptions.Center);
 
-            // 2) TOAST BANNER
+            // 2) TOAST & WILDLIFE HAZARD BANNERS
             toastBg = CreatePanel(canvasGo.transform, "ToastBanner",
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -78f), new Vector2(820f, 34f),
                 new Color(0.04f, 0.22f, 0.14f, 0.92f)).GetComponent<Image>();
@@ -269,6 +292,14 @@ namespace KenyaStreetSim.NairobiHub
             toastText = CreateText(toastBg.transform, "ToastText", "", 13f, FontStyles.Bold, Color.white,
                 Vector2.zero, new Vector2(790f, 28f), TextAlignmentOptions.Center);
             toastBg.gameObject.SetActive(false);
+
+            hazardBg = CreatePanel(canvasGo.transform, "WildlifeHazardBanner",
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -118f), new Vector2(860f, 38f),
+                new Color(0.66f, 0.26f, 0.04f, 0.94f)).GetComponent<Image>();
+            hazardBg.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
+            hazardText = CreateText(hazardBg.transform, "HazardText", "", 13.5f, FontStyles.Bold, new Color(1f, 0.96f, 0.72f),
+                Vector2.zero, new Vector2(830f, 30f), TextAlignmentOptions.Center);
+            hazardBg.gameObject.SetActive(false);
 
             // 3) BOTTOM-LEFT HUB-AND-SPOKE MINI-RADAR + QUICK SECTOR JUMP STRIP
             var radarCard = CreatePanel(canvasGo.transform, "NairobiRadarCard",
@@ -295,24 +326,27 @@ namespace KenyaStreetSim.NairobiHub
             arrowImg.sprite = arrowSprite;
             arrowImg.color = new Color(0.18f, 1f, 0.42f);
 
-            // Quick Sector & Expressway Jump Buttons right beside the radar (clean 1-click playtest & travel!)
+            // Quick Sector, Expressway & Natural Border Jump Buttons right beside the radar (clean 2x5 layout!)
             var jumpBar = CreatePanel(canvasGo.transform, "SectorJumpBar",
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 16f), new Vector2(560f, 82f),
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 16f), new Vector2(656f, 82f),
                 new Color(0.05f, 0.08f, 0.13f, 0.82f));
             jumpBar.GetComponent<RectTransform>().pivot = new Vector2(0f, 0f);
-            string[] shortLabels = { "S1 CBD", "EXPRESSWAY", "S2 JKIA", "S3 WESTLANDS", "S4 THIKA", "S5 NGONG", "FULL KENYA" };
+            string[] shortLabels = { "S1 CBD", "EXPRESSWAY", "S2 JKIA", "S3 WESTLANDS", "S4 THIKA", "S5 NGONG", "KARURA TRAIL", "PARK SAFARI", "FULL KENYA" };
             for (int i = 0; i < shortLabels.Length; i++)
             {
                 int idx = i;
-                int row = i < 4 ? 0 : 1;
-                int col = i < 4 ? i : (i - 4);
-                float bx = 10f + col * 136f;
+                int row = i < 5 ? 0 : 1;
+                int col = i < 5 ? i : (i - 5);
+                float bx = 8f + col * 129f;
                 float by = row == 0 ? 44f : 8f;
                 Color bgCol = idx == 1 ? new Color(0.12f, 0.34f, 0.68f, 0.95f)
-                            : (idx == 6 ? new Color(0.10f, 0.42f, 0.24f, 0.95f) : new Color(0.14f, 0.18f, 0.26f, 0.92f));
-                CreateCornerButton(jumpBar.transform, shortLabels[i], new Vector2(bx, by), new Vector2(128f, 30f), bgCol, () =>
+                            : (idx == 6 ? new Color(0.12f, 0.38f, 0.16f, 0.95f)
+                            : (idx == 7 ? new Color(0.54f, 0.34f, 0.10f, 0.95f)
+                            : (idx == 8 ? new Color(0.08f, 0.42f, 0.28f, 0.95f)
+                                        : new Color(0.14f, 0.18f, 0.26f, 0.92f))));
+                CreateCornerButton(jumpBar.transform, shortLabels[i], new Vector2(bx, by), new Vector2(123f, 30f), bgCol, () =>
                 {
-                    if (idx < 6) JumpToPreset(idx);
+                    if (idx < 8) JumpToPreset(idx);
                     else SwitchToFullKenyaMap();
                 });
             }
@@ -435,9 +469,10 @@ namespace KenyaStreetSim.NairobiHub
 
                     Color col = isExp
                         ? new Color(0.16f, 0.78f, 1f, 1f)
-                        : (sp.kind == NairobiRoadKind.FlyoverDeck ? new Color(1f, 0.78f, 0.22f, 1f)
-                           : (sp.kind == NairobiRoadKind.Superhighway ? new Color(0.95f, 0.66f, 0.24f, 1f)
-                              : new Color(0.56f, 0.62f, 0.72f, 1f)));
+                        : (sp.kind == NairobiRoadKind.OffRoadTrack ? new Color(0.84f, 0.48f, 0.24f, 1f)
+                           : (sp.kind == NairobiRoadKind.FlyoverDeck ? new Color(1f, 0.78f, 0.22f, 1f)
+                              : (sp.kind == NairobiRoadKind.Superhighway ? new Color(0.95f, 0.66f, 0.24f, 1f)
+                                 : new Color(0.56f, 0.62f, 0.72f, 1f))));
                     int rad = isExp ? 2 : 1;
 
                     for (int s = 0; s < sp.samples.Count - 1; s++)
@@ -607,13 +642,13 @@ namespace KenyaStreetSim.NairobiHub
         {
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            if (kb != null)
-            {
-                if (kc == KeyCode.B) return kb.bKey.wasPressedThisFrame;
-                if (kc == KeyCode.F6) return kb.f6Key.wasPressedThisFrame;
-            }
-#endif
+            if (kb == null) return false;
+            if (kc == KeyCode.B) return kb.bKey.wasPressedThisFrame;
+            if (kc == KeyCode.F6) return kb.f6Key.wasPressedThisFrame;
+            return false;
+#else
             return Input.GetKeyDown(kc);
+#endif
         }
     }
 }
