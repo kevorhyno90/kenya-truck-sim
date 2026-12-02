@@ -40,8 +40,15 @@ namespace KenyaStreetSim.NairobiHub
                     {
                         lastTriggerTime = Time.time;
                         KenyaStreetAudio.Instance?.PlayUiClick();
-                        RealWorld.KenyaRealWorldDriveController.ShowGlobalToast(
-                            $"MTC EXPRESS PASS • {plazaName} — KSh {tollKsh} CLEARED • BARRIER OPEN");
+                        if (NairobiHubEconomyManager.Instance != null)
+                        {
+                            NairobiHubEconomyManager.Instance.ChargeExpresswayToll(plazaName, tollKsh);
+                        }
+                        else
+                        {
+                            RealWorld.KenyaRealWorldDriveController.ShowGlobalToast(
+                                $"MTC EXPRESS PASS • {plazaName} — KSh {tollKsh} CLEARED • BARRIER OPEN");
+                        }
                     }
                 }
             }

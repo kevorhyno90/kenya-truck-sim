@@ -40,7 +40,12 @@ namespace KenyaStreetSim.NairobiHub
         private Image toastBg;
         private TextMeshProUGUI hazardText;
         private Image hazardBg;
+        private TextMeshProUGUI terminalPromptText;
+        private Image terminalPromptBg;
+        private TextMeshProUGUI economyWalletText;
+        private TextMeshProUGUI economyRouteText;
         private RectTransform radarPlayerArrow;
+        private RectTransform radarTargetRing;
         private Image radarMapImage;
 
         private Image btnLightsImg, btnWiperImg, btnDoorImg, btnHazImg, btnParkImg, btnRainImg, btnTransImg;
@@ -142,22 +147,16 @@ namespace KenyaStreetSim.NairobiHub
                     nextContextPoll = Time.time + 0.25f;
                     var ctx = Layout.QueryLocationContext(veh.transform.position);
                     string secName = NairobiHubLayoutData.GetSectorName(ctx.sector);
-                    bool inKarura = NairobiHubLayoutData.IsInKaruraForest(new Vector2(veh.transform.position.x, veh.transform.position.z))
-                                    || ctx.roadName.Contains("Karura");
-                    bool nearPark = veh.transform.position.z < -1500f;
-                    string tierTag = ctx.onElevatedTier ? "UPPER ELEVATED TIER"
-                                   : (inKarura ? "KARURA OFF-ROAD MURRAM"
-                                      : (nearPark ? "NAIROBI PARK WILDLIFE EDGE" : "LOWER GROUND TIER"));
-                    string tierCol = ctx.onElevatedTier ? "#FFD447"
-                                   : (inKarura ? "#FF9C4A"
-                                      : (nearPark ? "#9CF56A" : "#4CE8FF"));
+                    var corr = Layout.GetCorridorTypeAt(veh.transform.position, ctx.roadName, ctx.onElevatedTier);
+                    var (badgeTxt, badgeCol) = NairobiHubEconomyManager.GetCorridorBadge(corr);
                     if (sectorBannerText != null) sectorBannerText.text = secName;
                     if (corridorTierText != null)
-                        corridorTierText.text = $"<color={tierCol}><b>{tierTag}</b></color>  •  {ctx.roadName.ToUpperInvariant()}";
+                        corridorTierText.text = $"<color={badgeCol}><b>[{badgeTxt}]</b></color>  •  {ctx.roadName.ToUpperInvariant()}";
 
+                    var econ = NairobiHubEconomyManager.Instance;
                     KenyaRealWorldDriveController.SetPlaceLabels(
                         NairobiHubLayoutData.GetSectorShortName(ctx.sector),
-                        ctx.onElevatedTier ? "EXPRESSWAY" : (inKarura ? "KARURA FOREST" : "CBD HUB"));
+                        econ?.TargetTerminal != null ? econ.TargetTerminal.shortLabel : (ctx.onElevatedTier ? "EXPRESSWAY" : "CBD HUB"));
                 }
 
                 // Live Nairobi National Park Wildlife Crossing Hazard Alert Banner
@@ -171,6 +170,42 @@ namespace KenyaStreetSim.NairobiHub
                         hazardText.text = hAlert;
                         float pulse = 0.78f + 0.20f * Mathf.Sin(Time.time * 7.5f);
                         hazardBg.color = new Color(0.68f * pulse, 0.28f * pulse, 0.04f, 0.94f);
+                    }
+                }
+
+                // Live District Terminal Boarding / Alighting Prompt Banner
+                var economy = NairobiHubEconomyManager.Instance;
+                if (terminalPromptBg != null)
+                {
+                    string tPrompt = economy != null ? economy.TerminalPrompt : "";
+                    bool showTerm = !string.IsNullOrEmpty(tPrompt);
+                    if (terminalPromptBg.gameObject.activeSelf != showTerm) terminalPromptBg.gameObject.SetActive(showTerm);
+                    if (showTerm && terminalPromptText != null)
+                    {
+                        terminalPromptText.text = tPrompt;
+                    }
+                }
+
+                // Live Top-Left Career Economy & Route Contract Card
+                if (economy != null)
+                {
+                    if (economyWalletText != null)
+                    {
+                        economyWalletText.text = $"<color=#4CFF96><b>KSh {economy.WalletKsh:N0}</b></color>   |   PAX: <color=#FFD447><b>{economy.PassengersOnboard}/{NairobiHubEconomyManager.MaxPassengers}</b></color>   |   TRIPS: {economy.CompletedTrips}";
+                    }
+                    if (economyRouteText != null && economy.TargetTerminal != null)
+                    {
+                        float km = economy.DistanceToTargetMeters / 1000f;
+                        int est = economy.EstimateContractPayout(economy.TargetTerminal);
+                        economyRouteText.text = $"NEXT HUB: <color=#4CE8FF><b>{economy.TargetTerminal.shortLabel}</b></color> ({km:0.00} km)  •  FARE KSh {est:N0}";
+                    }
+                    if (radarTargetRing != null && economy.TargetTerminal != null)
+                    {
+                        float tx = Mathf.Clamp(economy.TargetTerminal.position.x / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                        float tz = Mathf.Clamp(economy.TargetTerminal.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                        radarTargetRing.anchoredPosition = new Vector2(tx * 102f, tz * 102f);
+                        float s = 1.0f + 0.22f * Mathf.Sin(Time.time * 5.5f);
+                        radarTargetRing.localScale = new Vector3(s, s, 1f);
                     }
                 }
 
@@ -301,6 +336,30 @@ namespace KenyaStreetSim.NairobiHub
                 Vector2.zero, new Vector2(830f, 30f), TextAlignmentOptions.Center);
             hazardBg.gameObject.SetActive(false);
 
+            // 2B) DISTRICT TERMINAL BOARDING PROMPT BANNER (bottom-center cleanly above jump strip!)
+            terminalPromptBg = CreatePanel(canvasGo.transform, "TerminalPromptBanner",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 114f), new Vector2(860f, 40f),
+                new Color(0.05f, 0.34f, 0.22f, 0.94f)).GetComponent<Image>();
+            terminalPromptBg.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 0f);
+            terminalPromptText = CreateText(terminalPromptBg.transform, "TerminalPromptText", "", 13.5f, FontStyles.Bold, Color.white,
+                Vector2.zero, new Vector2(830f, 32f), TextAlignmentOptions.Center);
+            terminalPromptBg.gameObject.SetActive(false);
+
+            // 2C) TOP-LEFT CAREER WALLET, PASSENGERS & ACTIVE ROUTE CONTRACT CARD
+            var econCard = CreatePanel(canvasGo.transform, "EconomyContractCard",
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -10f), new Vector2(410f, 76f),
+                new Color(0.05f, 0.08f, 0.13f, 0.86f));
+            econCard.GetComponent<RectTransform>().pivot = new Vector2(0f, 1f);
+            economyWalletText = CreateText(econCard.transform, "WalletTxt",
+                "<color=#4CFF96><b>KSh 5,000</b></color>   |   PAX: <color=#FFD447><b>24/44</b></color>   |   TRIPS: 0",
+                13.5f, FontStyles.Normal, Color.white, new Vector2(0f, 16f), new Vector2(390f, 24f), TextAlignmentOptions.Left);
+            economyRouteText = CreateText(econCard.transform, "RouteTxt",
+                "NEXT HUB: <color=#4CE8FF><b>WESTLANDS HUB</b></color> (1.20 km)  •  FARE KSh 2,420",
+                12f, FontStyles.Normal, new Color(0.86f, 0.91f, 0.97f), new Vector2(0f, -14f), new Vector2(280f, 24f), TextAlignmentOptions.Left);
+            economyRouteText.rectTransform.anchoredPosition = new Vector2(-54f, -14f);
+            CreateCornerButton(econCard.transform, "NEXT [N]", new Vector2(316f, 10f), new Vector2(84f, 24f),
+                new Color(0.12f, 0.34f, 0.56f, 0.95f), () => NairobiHubEconomyManager.Instance?.CycleNextTargetTerminal());
+
             // 3) BOTTOM-LEFT HUB-AND-SPOKE MINI-RADAR + QUICK SECTOR JUMP STRIP
             var radarCard = CreatePanel(canvasGo.transform, "NairobiRadarCard",
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, 16f), new Vector2(236f, 268f),
@@ -325,6 +384,14 @@ namespace KenyaStreetSim.NairobiHub
             var arrowImg = arrowGo.AddComponent<Image>();
             arrowImg.sprite = arrowSprite;
             arrowImg.color = new Color(0.18f, 1f, 0.42f);
+
+            var tgtGo = new GameObject("TargetHubMarker");
+            tgtGo.transform.SetParent(mapGo.transform, false);
+            radarTargetRing = tgtGo.AddComponent<RectTransform>();
+            radarTargetRing.sizeDelta = new Vector2(14f, 14f);
+            var tgtImg = tgtGo.AddComponent<Image>();
+            tgtImg.sprite = CreateRingSprite();
+            tgtImg.color = new Color(1f, 0.86f, 0.16f);
 
             // Quick Sector, Expressway & Natural Border Jump Buttons right beside the radar (clean 2x5 layout!)
             var jumpBar = CreatePanel(canvasGo.transform, "SectorJumpBar",
@@ -485,16 +552,41 @@ namespace KenyaStreetSim.NairobiHub
                 }
             }
 
-            // Highlight Toll Plazas as bright gold dots
+            // Highlight Toll Plazas as bright gold dots & all 6 District Terminals as bright emerald squares!
             for (int i = 0; i < layout.tollPlazas.Count; i++)
             {
                 int px = WorldToPx(layout.tollPlazas[i].position.x, sz, half);
                 int py = WorldToPx(layout.tollPlazas[i].position.z, sz, half);
                 DrawDiskOnTex(tex, px, py, 3, new Color(1f, 0.88f, 0.24f, 1f));
             }
+            for (int i = 0; i < layout.terminals.Count; i++)
+            {
+                int px = WorldToPx(layout.terminals[i].position.x, sz, half);
+                int py = WorldToPx(layout.terminals[i].position.z, sz, half);
+                DrawDiskOnTex(tex, px, py, 4, new Color(0.14f, 0.96f, 0.48f, 1f));
+            }
 
             tex.Apply();
             return tex;
+        }
+
+        private static Sprite CreateRingSprite()
+        {
+            const int sz = 32;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float u = (x / (float)(sz - 1)) * 2f - 1f;
+                    float v = (y / (float)(sz - 1)) * 2f - 1f;
+                    float r = Mathf.Sqrt(u * u + v * v);
+                    bool ring = r >= 0.56f && r <= 0.96f;
+                    tex.SetPixel(x, y, ring ? Color.white : Color.clear);
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f));
         }
 
         private static int WorldToPx(float coord, int sz, float half)

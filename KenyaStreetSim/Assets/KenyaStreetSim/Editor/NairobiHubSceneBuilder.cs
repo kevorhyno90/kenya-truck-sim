@@ -20,8 +20,9 @@ namespace KenyaStreetSim.Editor
         private const string AssetFolder = "Assets/KenyaStreetSim/Materials/NairobiHub";
         private const string MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase1Meshes.asset";
         private const string Phase2MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset";
+        private const string Phase3MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase3Meshes.asset";
 
-        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Phase 1+2)")]
+        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Phase 1-3)")]
         public static string BuildNairobiHubScene()
         {
             if (!Directory.Exists(AssetFolder)) Directory.CreateDirectory(AssetFolder);
@@ -60,6 +61,8 @@ namespace KenyaStreetSim.Editor
             var wildlifeMgr = sysRoot.AddComponent<NairobiWildlifeHazardManager>();
             wildlifeMgr.assetBank = assetBank;
 
+            sysRoot.AddComponent<NairobiHubEconomyManager>();
+
             KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
             sysRoot.AddComponent<KenyaBusMusicPlayer>();
 
@@ -76,17 +79,22 @@ namespace KenyaStreetSim.Editor
             var phase2Meshes = new List<Mesh>();
             string p2Summary = NairobiHubDistrictBuilder.BuildAllFiveSectorsAndBorders(worldRoot.transform, layout, assetBank, phase2Meshes);
 
-            // 6. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
+            // 6. Build Phase 3: All 6 Major District Terminals & Hubs + Waiting Commuters + NTSA 2.65 m Restricted Height Portals!
+            var phase3Meshes = new List<Mesh>();
+            string p3Summary = NairobiTerminalBuilder.BuildTerminalsAndPortals(worldRoot.transform, layout, assetBank, phase3Meshes);
+
+            // 7. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
             PersistMeshesAsset(phase2Meshes, Phase2MeshContainerPath);
+            PersistMeshesAsset(phase3Meshes, Phase3MeshContainerPath);
 
-            // 7. Save Scene & Register in BuildSettings alongside KenyaRealWorld.unity
+            // 8. Save Scene & Register in BuildSettings alongside KenyaRealWorld.unity
             AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(scene, ScenePath);
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Phase 1+2 Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | P1Meshes={ownedMeshes.Count} | {p2Summary}";
+            string summary = $"[NairobiHubWorld] Phase 1-3 Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | P1Meshes={ownedMeshes.Count} | {p2Summary} | {p3Summary}";
             Debug.Log(summary);
             return summary;
         }

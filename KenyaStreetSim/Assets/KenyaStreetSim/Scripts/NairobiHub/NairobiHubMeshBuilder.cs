@@ -241,10 +241,18 @@ namespace KenyaStreetSim.NairobiHub
                     continue;
                 }
 
-                // Yellow outer shoulder edge lines (+0.022 m above asphalt)
+                // Yellow outer shoulder edge lines (+0.024 m above asphalt)
                 float edgeIn = hw - 0.34f;
                 AddRoadRibbon(yellowLines, pA, pB, rA, rB, -edgeIn - 0.14f, -edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
                 AddRoadRibbon(yellowLines, pA, pB, rA, rB, +edgeIn - 0.14f, +edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+
+                // Phase 3: Crisp Emerald-Green CBD PSV / Bus Priority Lane markings on Moi, Kenyatta & Haile Selassie Aves!
+                if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard &&
+                    (sp.name.Contains("Moi Avenue") || sp.name.Contains("Kenyatta Avenue") || sp.name.Contains("Haile Selassie Avenue")))
+                {
+                    AddRoadRibbon(arch.canopyAccent, pA, pB, rA, rB, -edgeIn + 0.25f, -edgeIn + 0.65f, 0.026f, a.sDist, b.sDist);
+                    AddRoadRibbon(arch.canopyAccent, pA, pB, rA, rB, +edgeIn - 0.65f, +edgeIn - 0.25f, 0.026f, a.sDist, b.sDist);
+                }
 
                 // Centerline / dashed lane dividers
                 bool dashOn = ((int)(a.sDist / 6.5f) % 2) == 0;

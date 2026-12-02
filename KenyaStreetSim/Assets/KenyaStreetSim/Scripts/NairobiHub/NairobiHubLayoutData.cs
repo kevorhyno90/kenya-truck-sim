@@ -80,6 +80,28 @@ namespace KenyaStreetSim.NairobiHub
         public NairobiSectorId sector;
     }
 
+    public enum NairobiCorridorType
+    {
+        SharedArterial = 0,
+        RestrictedExpresswayToll = 1,
+        CbdPsvPriority = 2,
+        ParkWildlifeZone = 3,
+        RestrictedKaruraTrail = 4
+    }
+
+    public sealed class NairobiTerminalDef
+    {
+        public string id;
+        public string displayName;
+        public string shortLabel;
+        public Vector3 position;
+        public float yawDeg;
+        public Vector2 roadConnectXZ;
+        public NairobiSectorId sector;
+        public int baseFareKsh;
+        public bool isCbdHub;
+    }
+
     public sealed class NairobiJumpPreset
     {
         public string label;
@@ -125,6 +147,7 @@ namespace KenyaStreetSim.NairobiHub
         public readonly List<NairobiRoadSpline> roads = new List<NairobiRoadSpline>();
         public readonly List<NairobiRoundaboutDef> roundabouts = new List<NairobiRoundaboutDef>();
         public readonly List<NairobiTollPlazaDef> tollPlazas = new List<NairobiTollPlazaDef>();
+        public readonly List<NairobiTerminalDef> terminals = new List<NairobiTerminalDef>();
         public readonly List<NairobiJumpPreset> jumpPresets = new List<NairobiJumpPreset>();
 
         // Cross-street exclusion zones along the Expressway backbone (u coordinates where piers must skip)
@@ -193,6 +216,7 @@ namespace KenyaStreetSim.NairobiHub
             roads.Clear();
             roundabouts.Clear();
             tollPlazas.Clear();
+            terminals.Clear();
             jumpPresets.Clear();
             backbonePierSkipU.Clear();
 
@@ -228,6 +252,9 @@ namespace KenyaStreetSim.NairobiHub
 
             // 9. RIGHT-SIDE-UP 3D KENYAN ROUNDABOUTS
             BuildRoundabouts();
+
+            // 9B. SIX MAJOR NAIROBI DISTRICT TERMINALS & HUBS (PHASE 3)
+            BuildDistrictTerminals();
 
             // 10. QUICK JUMP / SPAWN PRESETS FOR ALL 5 SECTORS & BOTH TIERS
             BuildJumpPresets();
@@ -909,6 +936,108 @@ namespace KenyaStreetSim.NairobiHub
             });
         }
 
+        private void BuildDistrictTerminals()
+        {
+            // All 6 Major Nairobi District Terminals & Hubs cleanly set back off their host arterials
+            // with wide paved pull-in bus bay aprons (zero road or toll blocking!)
+
+            // 1) Greenpark / Railways Central Terminal (Sector 1 CBD, right beside Haile Selassie Ave!)
+            Vector2 gpPos = FromBackboneUV(-225f, +92f);
+            Vector2 gpRoad = FromBackboneUV(-160f, +92f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "greenpark_cbd",
+                displayName = "GREENPARK / RAILWAYS CBD TERMINUS",
+                shortLabel = "GREENPARK CBD",
+                position = new Vector3(gpPos.x, GroundRoadY, gpPos.y),
+                yawDeg = 315f,
+                roadConnectXZ = gpRoad,
+                sector = NairobiSectorId.CbdHub,
+                baseFareKsh = 1450,
+                isCbdHub = true
+            });
+
+            // 2) Muthurwa Matatu & Country Bus Hub (Sector 1 CBD East, Haile Selassie / Tom Mboya!)
+            Vector2 muthPos = FromBackboneUV(-230f, +305f);
+            Vector2 muthRoad = FromBackboneUV(-160f, +305f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "muthurwa_hub",
+                displayName = "MUTHURWA MATATU & COUNTRY BUS HUB",
+                shortLabel = "MUTHURWA HUB",
+                position = new Vector3(muthPos.x, GroundRoadY, muthPos.y),
+                yawDeg = 315f,
+                roadConnectXZ = muthRoad,
+                sector = NairobiSectorId.CbdHub,
+                baseFareKsh = 1350,
+                isCbdHub = true
+            });
+
+            // 3) JKIA Airport International Coach Terminal (Sector 2 SE Gateway, fronting Terminal 1A!)
+            Vector2 jkiaPos = FromBackboneUV(-1935f, -64f);
+            Vector2 jkiaRoad = FromBackboneUV(-1935f, -22f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "jkia_terminal",
+                displayName = "JKIA AIRPORT COACH TERMINAL",
+                shortLabel = "JKIA AIRPORT",
+                position = new Vector3(jkiaPos.x, GroundRoadY, jkiaPos.y),
+                yawDeg = 45f,
+                roadConnectXZ = jkiaRoad,
+                sector = NairobiSectorId.SoutheastJkia,
+                baseFareKsh = 2200,
+                isCbdHub = false
+            });
+
+            // 4) Westlands Bus & Matatu Hub (Sector 3 NW Corporate Hub, beside Ring Rd Westlands & GTC!)
+            Vector2 westPos = FromBackboneUV(+1248f, +96f);
+            Vector2 westRoad = FromBackboneUV(+1180f, +96f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "westlands_hub",
+                displayName = "WESTLANDS CORPORATE & MATATU HUB",
+                shortLabel = "WESTLANDS HUB",
+                position = new Vector3(westPos.x, GroundRoadY, westPos.y),
+                yawDeg = 135f,
+                roadConnectXZ = westRoad,
+                sector = NairobiSectorId.NorthwestWestlands,
+                baseFareKsh = 1750,
+                isCbdHub = false
+            });
+
+            // 5) Kasarani / Roasters Regional Hub (Sector 4 NE Thika Superhighway A2!)
+            Vector2 kasPos = new Vector2(1430f, 1635f);
+            Vector2 kasRoad = new Vector2(1430f, 1595f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "kasarani_hub",
+                displayName = "KASARANI / ROASTERS REGIONAL HUB",
+                shortLabel = "KASARANI HUB",
+                position = new Vector3(kasPos.x, GroundRoadY, kasPos.y),
+                yawDeg = 180f,
+                roadConnectXZ = kasRoad,
+                sector = NairobiSectorId.NortheastThika,
+                baseFareKsh = 1950,
+                isCbdHub = false
+            });
+
+            // 6) Karen / Bomas Scenic Hub (Sector 5 SW Ngong Rd & Southern Bypass!)
+            Vector2 karPos = new Vector2(-1455f, -1505f);
+            Vector2 karRoad = new Vector2(-1455f, -1448f);
+            terminals.Add(new NairobiTerminalDef
+            {
+                id = "karen_hub",
+                displayName = "KAREN / BOMAS SCENIC TERMINUS",
+                shortLabel = "KAREN HUB",
+                position = new Vector3(karPos.x, GroundRoadY, karPos.y),
+                yawDeg = 0f,
+                roadConnectXZ = karRoad,
+                sector = NairobiSectorId.SouthwestKaren,
+                baseFareKsh = 1850,
+                isCbdHub = false
+            });
+        }
+
         private void BuildJumpPresets()
         {
             // 1) Default spawn: Uhuru Highway Lower Tier right beside CBD & underneath the Nairobi Expressway!
@@ -1394,8 +1523,29 @@ namespace KenyaStreetSim.NairobiHub
                     if (Vector2.Distance(pt, new Vector2(tp.x, tp.z)) < 36f)
                         return false;
                 }
+                for (int tm = 0; tm < terminals.Count; tm++)
+                {
+                    var tmP = terminals[tm].position;
+                    if (Vector2.Distance(pt, new Vector2(tmP.x, tmP.z)) < 38f)
+                        return false;
+                }
             }
             return true;
+        }
+
+        public NairobiCorridorType GetCorridorTypeAt(Vector3 worldPos, string roadName, bool onElevated)
+        {
+            if (onElevated && roadName.Contains("Expressway"))
+                return NairobiCorridorType.RestrictedExpresswayToll;
+            if (roadName.Contains("Expressway"))
+                return NairobiCorridorType.RestrictedExpresswayToll;
+            if (roadName.Contains("Karura") || IsInKaruraForest(new Vector2(worldPos.x, worldPos.z)))
+                return NairobiCorridorType.RestrictedKaruraTrail;
+            if (worldPos.z < -1500f || roadName.Contains("Southern Bypass"))
+                return NairobiCorridorType.ParkWildlifeZone;
+            if (roadName.Contains("Moi Avenue") || roadName.Contains("Kenyatta Avenue") || roadName.Contains("Haile Selassie Avenue"))
+                return NairobiCorridorType.CbdPsvPriority;
+            return NairobiCorridorType.SharedArterial;
         }
 
         public static float DistPointToSegmentXZ(Vector2 p, Vector2 a, Vector2 b) => DistPointToSegmentXZ(p, a, b, out _);
