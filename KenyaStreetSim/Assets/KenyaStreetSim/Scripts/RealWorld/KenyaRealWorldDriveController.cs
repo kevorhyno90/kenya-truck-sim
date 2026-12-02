@@ -18,11 +18,36 @@ namespace KenyaStreetSim.RealWorld
     public sealed class KenyaRealWorldDriveController : MonoBehaviour
     {
         public static KenyaRealWorldDriveController Instance { get; private set; }
-        public static bool IsDrivingActive => Instance != null && (Instance.nationalMap == null || !Instance.nationalMap.IsMapOpen);
-        public static KenyaStreetVehicle ActiveVehicleStatic => Instance != null ? Instance.ActiveVehicle : null;
-        public static KenyaStreetCamera ActiveCameraStatic => Instance != null ? Instance.streetCamera : null;
+        public static System.Func<bool> ExternalDrivingActive;
+        public static System.Func<KenyaStreetVehicle> ExternalActiveVehicle;
+        public static System.Func<KenyaStreetCamera> ExternalActiveCamera;
+        public static System.Action<string> ExternalToast;
+        public static System.Func<Vector3, float> ExternalGroundHeight;
+        public static System.Func<Vector3, (Vector3 pos, Quaternion rot)?> ExternalResetPoseProvider;
+        public static System.Func<Vector3, bool> ExternalIsOffRoadProvider;
+
+        public static bool HasActiveWorldController => Instance != null || ExternalDrivingActive != null;
+        public static bool IsDrivingActive =>
+            (Instance != null && (Instance.nationalMap == null || !Instance.nationalMap.IsMapOpen))
+            || (ExternalDrivingActive != null && ExternalDrivingActive());
+        public static KenyaStreetVehicle ActiveVehicleStatic =>
+            Instance != null ? Instance.ActiveVehicle : ExternalActiveVehicle?.Invoke();
+        public static KenyaStreetCamera ActiveCameraStatic =>
+            Instance != null ? Instance.streetCamera : ExternalActiveCamera?.Invoke();
         public static string CurrentPlaceLabelStatic { get; private set; } = "NAIROBI CBD";
         public static string CurrentRouteDestinationStatic { get; private set; } = "MOMBASA";
+
+        public static void SetPlaceLabels(string place, string destination)
+        {
+            if (!string.IsNullOrEmpty(place)) CurrentPlaceLabelStatic = place;
+            if (!string.IsNullOrEmpty(destination)) CurrentRouteDestinationStatic = destination;
+        }
+
+        public static void ShowGlobalToast(string message)
+        {
+            if (Instance != null) Instance.ShowToast(message);
+            else ExternalToast?.Invoke(message);
+        }
 
         [Header("Scene Wiring")]
         public KenyaStreetVehicle[] fleet;

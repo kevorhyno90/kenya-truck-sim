@@ -83,7 +83,7 @@ namespace KenyaStreetSim.Editor
             return summary;
         }
 
-        private static void PopulateAssetBank(KenyaRealWorldAssetBank bank)
+        public static void PopulateAssetBank(KenyaRealWorldAssetBank bank)
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
 

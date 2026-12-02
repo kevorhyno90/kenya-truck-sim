@@ -1,0 +1,619 @@
+using System.Collections.Generic;
+using KenyaStreetSim.RealWorld;
+using TMPro;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
+namespace KenyaStreetSim.NairobiHub
+{
+    /// <summary>
+    /// Runtime Driving, Sector Telemetry & Hub-and-Spoke Mini-Radar Controller for NairobiHubWorld.unity.
+    /// Bridges the playable flagship coach fleet, ETS2 cockpit, weather, time-of-day, audio, and
+    /// camera seamlessly with the 5-Sector Compressed Nairobi Metro world.
+    /// </summary>
+    public sealed class NairobiHubController : MonoBehaviour
+    {
+        public static NairobiHubController Instance { get; private set; }
+
+        [Header("Scene Wiring")]
+        public KenyaStreetVehicle[] fleet;
+        public KenyaStreetCamera streetCamera;
+        public KenyaRealWorldAssetBank assetBank;
+
+        public NairobiHubLayoutData Layout { get; private set; }
+        public int ActiveVehicleIndex { get; private set; }
+        public KenyaStreetVehicle ActiveVehicle =>
+            (fleet != null && fleet.Length > 0) ? fleet[Mathf.Clamp(ActiveVehicleIndex, 0, fleet.Length - 1)] : null;
+
+        // HUD elements
+        private Canvas hudCanvas;
+        private TextMeshProUGUI sectorBannerText;
+        private TextMeshProUGUI corridorTierText;
+        private TextMeshProUGUI speedText;
+        private TextMeshProUGUI gearText;
+        private TextMeshProUGUI coachInfoText;
+        private TextMeshProUGUI toastText;
+        private Image toastBg;
+        private RectTransform radarPlayerArrow;
+        private Image radarMapImage;
+
+        private Image btnLightsImg, btnWiperImg, btnDoorImg, btnHazImg, btnParkImg, btnRainImg, btnTransImg;
+        private TextMeshProUGUI btnLightsTxt, btnWiperTxt, btnDoorTxt, btnParkTxt, btnRainTxt, btnTransTxt;
+
+        private float toastTimer;
+        private float nextContextPoll;
+        private float fallRecoveryCooldown;
+        private Sprite solidSprite;
+        private Sprite arrowSprite;
+        private Texture2D radarTex;
+
+        private void Awake()
+        {
+            Instance = this;
+            Layout = NairobiHubLayoutData.GetOrBuild();
+            RegisterGlobalHooks();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+                UnregisterGlobalHooks();
+            }
+            if (radarTex != null) Destroy(radarTex);
+        }
+
+        private void RegisterGlobalHooks()
+        {
+            KenyaRealWorldDriveController.ExternalDrivingActive = () => this != null && isActiveAndEnabled;
+            KenyaRealWorldDriveController.ExternalActiveVehicle = () => ActiveVehicle;
+            KenyaRealWorldDriveController.ExternalActiveCamera = () => streetCamera;
+            KenyaRealWorldDriveController.ExternalToast = ShowToast;
+            KenyaRealWorldDriveController.ExternalGroundHeight = pos => Layout != null ? Layout.SampleTerrainHeight(pos.x, pos.z) : 0f;
+            KenyaRealWorldDriveController.ExternalResetPoseProvider = pos =>
+            {
+                if (Layout != null && Layout.FindNearestRoadPose(pos, out Vector3 p, out Quaternion r))
+                    return (p, r);
+                return null;
+            };
+            KenyaRealWorldDriveController.ExternalIsOffRoadProvider = pos =>
+                Layout != null && !Layout.IsOnPavedRoad(pos);
+        }
+
+        private void UnregisterGlobalHooks()
+        {
+            KenyaRealWorldDriveController.ExternalDrivingActive = null;
+            KenyaRealWorldDriveController.ExternalActiveVehicle = null;
+            KenyaRealWorldDriveController.ExternalActiveCamera = null;
+            KenyaRealWorldDriveController.ExternalToast = null;
+            KenyaRealWorldDriveController.ExternalGroundHeight = null;
+            KenyaRealWorldDriveController.ExternalResetPoseProvider = null;
+            KenyaRealWorldDriveController.ExternalIsOffRoadProvider = null;
+        }
+
+        private void Start()
+        {
+            solidSprite = CreateSolidSprite();
+            arrowSprite = CreateArrowSprite();
+
+            // Activate coach 0 at default Sector 1 CBD Uhuru Highway Lower Tier underneath Nairobi Expressway
+            var startPreset = Layout.jumpPresets.Count > 0 ? Layout.jumpPresets[0] : null;
+            Vector3 spawnPos = startPreset != null ? startPreset.position : new Vector3(0f, 0.55f, 0f);
+            float spawnYaw = startPreset != null ? startPreset.yawDeg : 315f;
+            ActivateVehicle(0, spawnPos, spawnYaw);
+
+            BuildHud();
+            ShowToast("NAIROBI 5-SECTOR HUB (PHASE 1) • [W/A/S/D] DRIVE • [F6] SWITCH EXPRESSWAY TIER • [C] CAMERA • [B] BUS");
+        }
+
+        private void Update()
+        {
+            if (Layout == null) return;
+
+            if (WasKeyPressed(KeyCode.B)) CycleNextCoach();
+            if (WasKeyPressed(KeyCode.F6)) ToggleExpresswayTierInstant();
+
+            var veh = ActiveVehicle;
+            if (veh != null)
+            {
+                // Safety net: if vehicle ever drops below world floor, recover cleanly to nearest road
+                if (fallRecoveryCooldown > 0f) fallRecoveryCooldown -= Time.deltaTime;
+                if (veh.transform.position.y < -4.5f && fallRecoveryCooldown <= 0f)
+                {
+                    fallRecoveryCooldown = 2.0f;
+                    if (Layout.FindNearestRoadPose(veh.transform.position, out Vector3 rPos, out Quaternion rRot))
+                    {
+                        veh.ResetToPose(rPos, rRot);
+                        streetCamera?.SnapToTarget();
+                        ShowToast("RECOVERED ONTO NEAREST NAIROBI CARRIAGEWAY");
+                    }
+                }
+
+                // Update location / sector / tier telemetry at 4 Hz
+                if (Time.time >= nextContextPoll)
+                {
+                    nextContextPoll = Time.time + 0.25f;
+                    var ctx = Layout.QueryLocationContext(veh.transform.position);
+                    string secName = NairobiHubLayoutData.GetSectorName(ctx.sector);
+                    string tierTag = ctx.onElevatedTier ? "UPPER ELEVATED TIER" : "LOWER GROUND TIER";
+                    string tierCol = ctx.onElevatedTier ? "#FFD447" : "#4CE8FF";
+                    if (sectorBannerText != null) sectorBannerText.text = secName;
+                    if (corridorTierText != null)
+                        corridorTierText.text = $"<color={tierCol}><b>{tierTag}</b></color>  •  {ctx.roadName.ToUpperInvariant()}";
+
+                    KenyaRealWorldDriveController.SetPlaceLabels(
+                        NairobiHubLayoutData.GetSectorShortName(ctx.sector),
+                        ctx.onElevatedTier ? "EXPRESSWAY" : "CBD HUB");
+                }
+
+                UpdateHudLive(veh);
+            }
+
+            if (toastTimer > 0f)
+            {
+                toastTimer -= Time.deltaTime;
+                if (toastTimer <= 0f && toastBg != null) toastBg.gameObject.SetActive(false);
+            }
+        }
+
+        public void ActivateVehicle(int index, Vector3 worldPos, float yawDeg)
+        {
+            if (fleet == null || fleet.Length == 0) return;
+            ActiveVehicleIndex = ((index % fleet.Length) + fleet.Length) % fleet.Length;
+
+            for (int i = 0; i < fleet.Length; i++)
+            {
+                if (fleet[i] == null) continue;
+                bool active = i == ActiveVehicleIndex;
+                fleet[i].gameObject.SetActive(active);
+                if (active)
+                {
+                    fleet[i].ResetToPose(worldPos, Quaternion.Euler(0f, yawDeg, 0f));
+                }
+            }
+
+            if (streetCamera != null && ActiveVehicle != null)
+            {
+                streetCamera.SetTarget(ActiveVehicle);
+                streetCamera.SnapToTarget();
+            }
+        }
+
+        public void JumpToPreset(int presetIndex)
+        {
+            if (Layout == null || presetIndex < 0 || presetIndex >= Layout.jumpPresets.Count) return;
+            var preset = Layout.jumpPresets[presetIndex];
+            var veh = ActiveVehicle;
+            if (veh == null) return;
+
+            veh.ResetToPose(preset.position, Quaternion.Euler(0f, preset.yawDeg, 0f));
+            streetCamera?.SnapToTarget();
+            KenyaStreetAudio.Instance?.PlayUiClick();
+            ShowToast($"JUMPED TO {preset.label} — {preset.subtitle.ToUpperInvariant()}");
+        }
+
+        public void ToggleExpresswayTierInstant()
+        {
+            var veh = ActiveVehicle;
+            if (veh == null) return;
+            bool onUpper = veh.transform.position.y > 4.2f;
+            JumpToPreset(onUpper ? 0 : 1);
+        }
+
+        public void CycleNextCoach()
+        {
+            var cur = ActiveVehicle;
+            Vector3 pos = cur != null ? cur.transform.position + Vector3.up * 0.4f : new Vector3(0f, 0.55f, 0f);
+            float yaw = cur != null ? cur.transform.eulerAngles.y : 315f;
+            ActivateVehicle(ActiveVehicleIndex + 1, pos, yaw);
+            if (ActiveVehicle != null)
+                ShowToast($"ACTIVE COACH: {ActiveVehicle.displayName.ToUpperInvariant()}");
+        }
+
+        public void ShowToast(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            if (toastText != null) toastText.text = message;
+            if (toastBg != null) toastBg.gameObject.SetActive(true);
+            toastTimer = 4.2f;
+        }
+
+        // =====================================================================
+        // CLEAN PHASE 1 NAIROBI METRO HUD + HUB-AND-SPOKE MINI-RADAR
+        // =====================================================================
+        private void BuildHud()
+        {
+            var canvasGo = new GameObject("NairobiHubHUDCanvas");
+            hudCanvas = canvasGo.AddComponent<Canvas>();
+            hudCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            hudCanvas.sortingOrder = 25;
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            canvasGo.AddComponent<GraphicRaycaster>();
+
+            if (FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() == null)
+            {
+                var es = new GameObject("EventSystem");
+                es.AddComponent<UnityEngine.EventSystems.EventSystem>();
+#if ENABLE_INPUT_SYSTEM
+                es.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
+#else
+                es.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+#endif
+            }
+
+            // 1) TOP-CENTER SECTOR & CORRIDOR TIER BANNER (top-pivoted cleanly below top screen margin!)
+            var topCard = CreatePanel(canvasGo.transform, "SectorBanner",
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(760f, 62f),
+                new Color(0.05f, 0.08f, 0.13f, 0.86f));
+            topCard.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
+            sectorBannerText = CreateText(topCard.transform, "SectorTitle",
+                "SECTOR 1 • CENTRAL CBD & UPPER HILL", 17f, FontStyles.Bold, new Color(0.95f, 0.97f, 1f),
+                new Vector2(0f, 13f), new Vector2(730f, 26f), TextAlignmentOptions.Center);
+            corridorTierText = CreateText(topCard.transform, "CorridorTier",
+                "<color=#4CE8FF><b>LOWER GROUND TIER</b></color>  •  UHURU HIGHWAY", 13.5f, FontStyles.Normal, new Color(0.84f, 0.90f, 0.96f),
+                new Vector2(0f, -13f), new Vector2(730f, 24f), TextAlignmentOptions.Center);
+
+            // 2) TOAST BANNER
+            toastBg = CreatePanel(canvasGo.transform, "ToastBanner",
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -78f), new Vector2(820f, 34f),
+                new Color(0.04f, 0.22f, 0.14f, 0.92f)).GetComponent<Image>();
+            toastBg.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
+            toastText = CreateText(toastBg.transform, "ToastText", "", 13f, FontStyles.Bold, Color.white,
+                Vector2.zero, new Vector2(790f, 28f), TextAlignmentOptions.Center);
+            toastBg.gameObject.SetActive(false);
+
+            // 3) BOTTOM-LEFT HUB-AND-SPOKE MINI-RADAR + QUICK SECTOR JUMP STRIP
+            var radarCard = CreatePanel(canvasGo.transform, "NairobiRadarCard",
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, 16f), new Vector2(236f, 268f),
+                new Color(0.05f, 0.08f, 0.13f, 0.86f));
+            radarCard.GetComponent<RectTransform>().pivot = new Vector2(0f, 0f);
+            CreateText(radarCard.transform, "RadarHdr", "NAIROBI 5-SECTOR HUB RADAR", 11.5f, FontStyles.Bold,
+                new Color(0.32f, 0.88f, 1f), new Vector2(0f, 118f), new Vector2(220f, 20f), TextAlignmentOptions.Center);
+
+            radarTex = BakeHubRadarTexture(Layout, 256);
+            var mapGo = new GameObject("RadarMap");
+            mapGo.transform.SetParent(radarCard.transform, false);
+            var mapRt = mapGo.AddComponent<RectTransform>();
+            mapRt.anchoredPosition = new Vector2(0f, -8f);
+            mapRt.sizeDelta = new Vector2(214f, 214f);
+            radarMapImage = mapGo.AddComponent<Image>();
+            radarMapImage.sprite = Sprite.Create(radarTex, new Rect(0, 0, radarTex.width, radarTex.height), new Vector2(0.5f, 0.5f));
+
+            var arrowGo = new GameObject("PlayerArrow");
+            arrowGo.transform.SetParent(mapGo.transform, false);
+            radarPlayerArrow = arrowGo.AddComponent<RectTransform>();
+            radarPlayerArrow.sizeDelta = new Vector2(18f, 18f);
+            var arrowImg = arrowGo.AddComponent<Image>();
+            arrowImg.sprite = arrowSprite;
+            arrowImg.color = new Color(0.18f, 1f, 0.42f);
+
+            // Quick Sector & Expressway Jump Buttons right beside the radar (clean 1-click playtest & travel!)
+            var jumpBar = CreatePanel(canvasGo.transform, "SectorJumpBar",
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 16f), new Vector2(560f, 82f),
+                new Color(0.05f, 0.08f, 0.13f, 0.82f));
+            jumpBar.GetComponent<RectTransform>().pivot = new Vector2(0f, 0f);
+            string[] shortLabels = { "S1 CBD", "EXPRESSWAY", "S2 JKIA", "S3 WESTLANDS", "S4 THIKA", "S5 NGONG", "FULL KENYA" };
+            for (int i = 0; i < shortLabels.Length; i++)
+            {
+                int idx = i;
+                int row = i < 4 ? 0 : 1;
+                int col = i < 4 ? i : (i - 4);
+                float bx = 10f + col * 136f;
+                float by = row == 0 ? 44f : 8f;
+                Color bgCol = idx == 1 ? new Color(0.12f, 0.34f, 0.68f, 0.95f)
+                            : (idx == 6 ? new Color(0.10f, 0.42f, 0.24f, 0.95f) : new Color(0.14f, 0.18f, 0.26f, 0.92f));
+                CreateCornerButton(jumpBar.transform, shortLabels[i], new Vector2(bx, by), new Vector2(128f, 30f), bgCol, () =>
+                {
+                    if (idx < 6) JumpToPreset(idx);
+                    else SwitchToFullKenyaMap();
+                });
+            }
+
+            // 4) BOTTOM-RIGHT SPEEDOMETER + SIDE BUS CONTROLS
+            var speedCard = CreatePanel(canvasGo.transform, "SpeedCard",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 16f), new Vector2(250f, 126f),
+                new Color(0.05f, 0.08f, 0.13f, 0.86f));
+            speedCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
+
+            speedText = CreateText(speedCard.transform, "SpeedVal", "0", 48f, FontStyles.Bold, Color.white,
+                new Vector2(-42f, 18f), new Vector2(140f, 56f), TextAlignmentOptions.Right);
+            CreateText(speedCard.transform, "SpeedUnit", "KM/H", 13f, FontStyles.Bold, new Color(0.45f, 0.85f, 1f),
+                new Vector2(62f, 8f), new Vector2(64f, 24f), TextAlignmentOptions.Left);
+            gearText = CreateText(speedCard.transform, "GearVal", "D1 • AUTO", 17f, FontStyles.Bold, new Color(1f, 0.84f, 0.28f),
+                new Vector2(0f, -24f), new Vector2(226f, 26f), TextAlignmentOptions.Center);
+            coachInfoText = CreateText(speedCard.transform, "CoachInfo", "SCANIA MF 1200  •  FUEL 88%", 11.5f, FontStyles.Normal,
+                new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -48f), new Vector2(232f, 20f), TextAlignmentOptions.Center);
+
+            // Right-edge compact quick bus buttons
+            var sideCard = CreatePanel(canvasGo.transform, "BusControlsCard",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 148f),
+                new Color(0.05f, 0.08f, 0.13f, 0.80f));
+            sideCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
+
+            (btnLightsImg, btnLightsTxt) = CreateToggleBtn(sideCard.transform, "LIGHTS [L]", new Vector2(8f, 110f), () => ActiveVehicle?.CycleHeadlights());
+            (btnWiperImg, btnWiperTxt)   = CreateToggleBtn(sideCard.transform, "WIPER [K]", new Vector2(128f, 110f), () =>
+            {
+                var dw = ActiveVehicle != null ? ActiveVehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
+                if (dw != null) dw.SetWipers(!dw.WipersOn);
+            });
+            (btnDoorImg, btnDoorTxt)     = CreateToggleBtn(sideCard.transform, "DOOR [O]", new Vector2(8f, 76f), () =>
+            {
+                var dw = ActiveVehicle != null ? ActiveVehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
+                if (dw != null) dw.SetDoorOpen(!dw.DoorOpen);
+            });
+            (btnHazImg, _)               = CreateToggleBtn(sideCard.transform, "HAZARDS", new Vector2(128f, 76f), () => ActiveVehicle?.ToggleHazards());
+            (btnParkImg, btnParkTxt)     = CreateToggleBtn(sideCard.transform, "PARK [P]", new Vector2(8f, 42f), () => ActiveVehicle?.ToggleParkingBrake());
+            (btnTransImg, btnTransTxt)   = CreateToggleBtn(sideCard.transform, "AUTO [T]", new Vector2(128f, 42f), () => ActiveVehicle?.ToggleTransmissionMode());
+            (btnRainImg, btnRainTxt)     = CreateToggleBtn(sideCard.transform, "STORM [F8]", new Vector2(8f, 8f), () =>
+            {
+                var ws = KenyaWeatherSystem.Instance;
+                if (ws != null) ws.SetRaining(!ws.IsRaining);
+            });
+            CreateToggleBtn(sideCard.transform, "CAM [C]", new Vector2(128f, 8f), () => streetCamera?.CycleMode());
+        }
+
+        private void UpdateHudLive(KenyaStreetVehicle veh)
+        {
+            if (speedText != null) speedText.text = Mathf.RoundToInt(veh.SpeedKmh).ToString();
+            if (gearText != null) gearText.text = $"{veh.GearLabel}  •  {veh.TransmissionLabel}";
+            if (coachInfoText != null)
+            {
+                string clock = KenyaTimeOfDay.Instance != null ? KenyaTimeOfDay.Instance.FormattedClock24 : "14:00";
+                coachInfoText.text = $"{veh.displayName}  •  {clock}  •  {veh.FuelPercent:0}%";
+            }
+
+            if (radarPlayerArrow != null)
+            {
+                float nx = Mathf.Clamp(veh.transform.position.x / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                float nz = Mathf.Clamp(veh.transform.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                radarPlayerArrow.anchoredPosition = new Vector2(nx * 102f, nz * 102f);
+                radarPlayerArrow.localRotation = Quaternion.Euler(0f, 0f, -veh.transform.eulerAngles.y);
+            }
+
+            SetToggleVisual(btnLightsImg, btnLightsTxt, veh.HeadlightsOn, $"LGT: {veh.HeadlightModeLabel}");
+            var dw = veh.GetComponent<KenyaVehicleDoorAndWipers>();
+            SetToggleVisual(btnWiperImg, btnWiperTxt, dw != null && dw.WipersOn, dw != null && dw.WipersOn ? "WIPER: ON" : "WIPER [K]");
+            SetToggleVisual(btnDoorImg, btnDoorTxt, dw != null && dw.DoorOpen, dw != null && dw.DoorOpen ? "DOOR: OPEN" : "DOOR [O]");
+            SetToggleVisual(btnHazImg, null, veh.HazardsOn, "HAZARDS");
+            SetToggleVisual(btnParkImg, btnParkTxt, veh.ParkingBrakeOn, veh.ParkingBrakeOn ? "P-BRAKE ON" : "PARK [P]");
+            SetToggleVisual(btnTransImg, btnTransTxt, veh.IsManualTransmission, veh.TransmissionLabel);
+            bool raining = KenyaWeatherSystem.Instance != null && KenyaWeatherSystem.Instance.IsRaining;
+            SetToggleVisual(btnRainImg, btnRainTxt, raining, raining ? "RAIN: ON" : "STORM [F8]");
+        }
+
+        private static void SwitchToFullKenyaMap()
+        {
+            if (Application.CanStreamedLevelBeLoaded("KenyaRealWorld"))
+            {
+                SceneManager.LoadScene("KenyaRealWorld");
+            }
+            else
+            {
+                Instance?.ShowToast("OPEN KenyaRealWorld.unity FROM SCENES OR BUILD SETTINGS");
+            }
+        }
+
+        // =====================================================================
+        // VECTOR HUB-AND-SPOKE MINI-RADAR TEXTURE BAKER
+        // =====================================================================
+        private static Texture2D BakeHubRadarTexture(NairobiHubLayoutData layout, int sz)
+        {
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            float half = NairobiHubLayoutData.WorldHalfExtent;
+
+            // Base dark navy-slate map background with natural border zones (Karura North / Park South)
+            for (int y = 0; y < sz; y++)
+            {
+                float wz = Mathf.Lerp(-half, half, y / (float)(sz - 1));
+                for (int x = 0; x < sz; x++)
+                {
+                    float wx = Mathf.Lerp(-half, half, x / (float)(sz - 1));
+                    Color c = new Color(0.08f, 0.11f, 0.16f, 1f);
+                    if (wz < -1600f) c = new Color(0.24f, 0.21f, 0.11f, 1f);      // Nairobi National Park savannah
+                    else if (wz > 1640f) c = new Color(0.07f, 0.22f, 0.12f, 1f);  // Karura Forest canopy
+                    else if (new Vector2(wx, wz).magnitude < 560f) c = new Color(0.11f, 0.15f, 0.22f, 1f); // CBD Hub
+                    tex.SetPixel(x, y, c);
+                }
+            }
+
+            // Draw road splines in priority order (ground first, Expressway bright cyan-blue on top!)
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int r = 0; r < layout.roads.Count; r++)
+                {
+                    var sp = layout.roads[r];
+                    bool isExp = sp.kind == NairobiRoadKind.ExpresswayViaduct || sp.kind == NairobiRoadKind.ExpresswayRamp;
+                    if ((pass == 0 && isExp) || (pass == 1 && !isExp)) continue;
+
+                    Color col = isExp
+                        ? new Color(0.16f, 0.78f, 1f, 1f)
+                        : (sp.kind == NairobiRoadKind.FlyoverDeck ? new Color(1f, 0.78f, 0.22f, 1f)
+                           : (sp.kind == NairobiRoadKind.Superhighway ? new Color(0.95f, 0.66f, 0.24f, 1f)
+                              : new Color(0.56f, 0.62f, 0.72f, 1f)));
+                    int rad = isExp ? 2 : 1;
+
+                    for (int s = 0; s < sp.samples.Count - 1; s++)
+                    {
+                        Vector3 a = sp.samples[s].position;
+                        Vector3 b = sp.samples[s + 1].position;
+                        DrawLineOnTex(tex, WorldToPx(a.x, sz, half), WorldToPx(a.z, sz, half),
+                            WorldToPx(b.x, sz, half), WorldToPx(b.z, sz, half), col, rad);
+                    }
+                }
+            }
+
+            // Highlight Toll Plazas as bright gold dots
+            for (int i = 0; i < layout.tollPlazas.Count; i++)
+            {
+                int px = WorldToPx(layout.tollPlazas[i].position.x, sz, half);
+                int py = WorldToPx(layout.tollPlazas[i].position.z, sz, half);
+                DrawDiskOnTex(tex, px, py, 3, new Color(1f, 0.88f, 0.24f, 1f));
+            }
+
+            tex.Apply();
+            return tex;
+        }
+
+        private static int WorldToPx(float coord, int sz, float half)
+        {
+            return Mathf.Clamp(Mathf.RoundToInt(((coord + half) / (half * 2f)) * (sz - 1)), 0, sz - 1);
+        }
+
+        private static void DrawLineOnTex(Texture2D tex, int x0, int y0, int x1, int y1, Color col, int rad)
+        {
+            int steps = Mathf.Max(1, Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0)));
+            for (int i = 0; i <= steps; i++)
+            {
+                float t = i / (float)steps;
+                int x = Mathf.RoundToInt(Mathf.Lerp(x0, x1, t));
+                int y = Mathf.RoundToInt(Mathf.Lerp(y0, y1, t));
+                DrawDiskOnTex(tex, x, y, rad, col);
+            }
+        }
+
+        private static void DrawDiskOnTex(Texture2D tex, int cx, int cy, int rad, Color col)
+        {
+            int w = tex.width, h = tex.height;
+            for (int dy = -rad; dy <= rad; dy++)
+            {
+                int py = cy + dy;
+                if (py < 0 || py >= h) continue;
+                for (int dx = -rad; dx <= rad; dx++)
+                {
+                    int px = cx + dx;
+                    if (px < 0 || px >= w) continue;
+                    if (dx * dx + dy * dy <= rad * rad) tex.SetPixel(px, py, col);
+                }
+            }
+        }
+
+        // =====================================================================
+        // UI & INPUT HELPERS
+        // =====================================================================
+        private GameObject CreatePanel(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 pos, Vector2 size, Color bg)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            var img = go.AddComponent<Image>();
+            img.sprite = solidSprite;
+            img.color = bg;
+            return go;
+        }
+
+        private static TextMeshProUGUI CreateText(Transform parent, string name, string text, float size, FontStyles style, Color col, Vector2 pos, Vector2 dims, TextAlignmentOptions align)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = dims;
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.fontSize = size;
+            tmp.fontStyle = style;
+            tmp.color = col;
+            tmp.alignment = align;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
+        private void CreateCornerButton(Transform parent, string label, Vector2 bottomLeftPos, Vector2 size, Color bg, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject("Btn_" + label);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.zero;
+            rt.pivot = Vector2.zero;
+            rt.anchoredPosition = bottomLeftPos;
+            rt.sizeDelta = size;
+            var img = go.AddComponent<Image>();
+            img.sprite = solidSprite;
+            img.color = bg;
+            var btn = go.AddComponent<Button>();
+            btn.onClick.AddListener(onClick);
+            CreateText(go.transform, "Lbl", label, 11.5f, FontStyles.Bold, Color.white, Vector2.zero, size, TextAlignmentOptions.Center);
+        }
+
+        private (Image img, TextMeshProUGUI txt) CreateToggleBtn(Transform parent, string label, Vector2 bottomLeftPos, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject("Toggle_" + label);
+            go.transform.SetParent(parent, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.zero;
+            rt.pivot = Vector2.zero;
+            rt.anchoredPosition = bottomLeftPos;
+            rt.sizeDelta = new Vector2(114f, 28f);
+            var img = go.AddComponent<Image>();
+            img.sprite = solidSprite;
+            img.color = new Color(0.14f, 0.19f, 0.27f, 0.94f);
+            var btn = go.AddComponent<Button>();
+            btn.onClick.AddListener(onClick);
+            var txt = CreateText(go.transform, "Lbl", label, 11f, FontStyles.Bold, Color.white, Vector2.zero, new Vector2(110f, 24f), TextAlignmentOptions.Center);
+            return (img, txt);
+        }
+
+        private static void SetToggleVisual(Image img, TextMeshProUGUI txt, bool active, string label)
+        {
+            if (img != null)
+                img.color = active ? new Color(0.10f, 0.56f, 0.30f, 0.96f) : new Color(0.14f, 0.19f, 0.27f, 0.92f);
+            if (txt != null)
+                txt.text = label;
+        }
+
+        private static Sprite CreateSolidSprite()
+        {
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            tex.SetPixels(new[] { Color.white, Color.white, Color.white, Color.white });
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f));
+        }
+
+        private static Sprite CreateArrowSprite()
+        {
+            const int sz = 32;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+            for (int y = 0; y < sz; y++)
+            {
+                for (int x = 0; x < sz; x++)
+                {
+                    float u = (x / (float)(sz - 1)) * 2f - 1f;
+                    float v = (y / (float)(sz - 1)) * 2f - 1f;
+                    bool inside = v <= 0.85f && v >= -0.75f && Mathf.Abs(u) <= Mathf.Lerp(0.75f, 0f, (v + 0.75f) / 1.60f);
+                    if (inside && v < -0.35f && Mathf.Abs(u) < 0.24f) inside = false;
+                    tex.SetPixel(x, y, inside ? Color.white : Color.clear);
+                }
+            }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f));
+        }
+
+        private static bool WasKeyPressed(KeyCode kc)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kc == KeyCode.B) return kb.bKey.wasPressedThisFrame;
+                if (kc == KeyCode.F6) return kb.f6Key.wasPressedThisFrame;
+            }
+#endif
+            return Input.GetKeyDown(kc);
+        }
+    }
+}

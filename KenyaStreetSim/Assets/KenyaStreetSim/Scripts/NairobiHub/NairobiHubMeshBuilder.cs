@@ -1,0 +1,918 @@
+using System.Collections.Generic;
+using KenyaStreetSim.RealWorld;
+using TMPro;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace KenyaStreetSim.NairobiHub
+{
+    /// <summary>
+    /// Procedural civil-engineering mesh builder for NairobiHubWorld.unity (Phase 1):
+    /// - Sculpted 4.8 km x 4.8 km Nairobi terrain with crisp biome ground texture
+    /// - Dark charcoal tarmac roads, cabro walkways, landscaped medians & lane stripes
+    /// - True precast segmental trapezoidal box-girder viaducts (+8.60 m Expressway & +8.20 m flyovers)
+    ///   with sloped Jersey parapet walls (with colliders), outer-parapet LED streetlights, and
+    ///   central green vertical-garden hammerhead piers strictly inside medians (skipping all intersections!)
+    /// - Verified +Y upward-normal 3D Kenyan roundabouts with black/white kerbs & floral domes
+    /// - Interactive Blue-Canopy Nairobi Expressway MTC / M-Pesa Toll Plazas (animated barrier gates)
+    /// - Authentic KeNHA overhead highway gantries (zero colliders on overhead beams!)
+    /// </summary>
+    public static class NairobiHubMeshBuilder
+    {
+        public static void BuildRoadNetworkWorld(
+            Transform worldRoot,
+            NairobiHubLayoutData layout,
+            KenyaRealWorldAssetBank bank,
+            Material terrainBiomeMat,
+            List<Mesh> outOwnedMeshes = null)
+        {
+            var ownedMeshes = outOwnedMeshes ?? new List<Mesh>();
+            var fallback = bank?.matStationConcrete ?? new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
+
+            // 1. Sculpted 4.8 km x 4.8 km Nairobi Metro Terrain
+            BuildTerrainMesh(worldRoot, layout, terrainBiomeMat ?? bank?.matTerrain ?? fallback, ownedMeshes);
+
+            // 2. Shared high-craft batched road & viaduct buckets
+            var tarmacGround = new KenyaArchitectureMeshBuilder.Bucket();
+            var tarmacElevated = new KenyaArchitectureMeshBuilder.Bucket();
+            var cabroWalks = new KenyaArchitectureMeshBuilder.Bucket();
+            var concreteCurbs = new KenyaArchitectureMeshBuilder.Bucket();
+            var viaductBox = new KenyaArchitectureMeshBuilder.Bucket();
+            var viaductWalls = new KenyaArchitectureMeshBuilder.Bucket(); // Collidable concrete Jersey barriers!
+            var whiteLines = new KenyaArchitectureMeshBuilder.Bucket();
+            var yellowLines = new KenyaArchitectureMeshBuilder.Bucket();
+            var blackKerbs = new KenyaArchitectureMeshBuilder.Bucket();
+            var grassDomes = new KenyaArchitectureMeshBuilder.Bucket();
+            var arch = new KenyaArchitectureMeshBuilder(); // Piers, streetlights, hedges, flowers, guardrails, steel rails
+
+            // 3. Build every road spline (ground arterials, lower backbone, Expressway viaduct, side-peel ramps, flyovers)
+            for (int r = 0; r < layout.roads.Count; r++)
+            {
+                BuildSplineGeometry(
+                    layout, layout.roads[r],
+                    tarmacGround, tarmacElevated, cabroWalks, concreteCurbs,
+                    viaductBox, viaductWalls, whiteLines, yellowLines, arch);
+            }
+
+            // 4. Build Landscaped Central Median along the Lower Backbone (with green floral hedges between piers!)
+            BuildBackboneCentralMedian(layout, concreteCurbs, grassDomes, arch);
+
+            // 5. Build Verified Right-Side-Up 3D Kenyan Roundabouts
+            for (int i = 0; i < layout.roundabouts.Count; i++)
+            {
+                BuildRoundabout3D(
+                    layout.roundabouts[i],
+                    tarmacGround, concreteCurbs, blackKerbs, whiteLines, grassDomes, arch);
+            }
+
+            // 6. Emit batched meshes cleanly onto worldRoot
+            var roadsRoot = new GameObject("NairobiRoadNetwork").transform;
+            roadsRoot.SetParent(worldRoot, false);
+
+            EmitMesh(roadsRoot, "Tarmac_GroundNetwork", tarmacGround, bank?.matTarmac ?? fallback, ownedMeshes, withCollider: true);
+            EmitMesh(roadsRoot, "Tarmac_ElevatedViaducts", tarmacElevated, bank?.matTarmac ?? fallback, ownedMeshes, withCollider: true);
+            EmitMesh(roadsRoot, "Sidewalks_Cabro", cabroWalks, bank?.matCabroSidewalk ?? fallback, ownedMeshes, withCollider: true);
+            EmitMesh(roadsRoot, "Curbs_Precast", concreteCurbs, bank?.matCurb ?? fallback, ownedMeshes, withCollider: false);
+            EmitMesh(roadsRoot, "Viaduct_PrecastBoxGirder", viaductBox, bank?.matViaductConcrete ?? fallback, ownedMeshes, withCollider: false);
+            EmitMesh(roadsRoot, "Viaduct_JerseyParapetWalls", viaductWalls, bank?.matViaductConcrete ?? fallback, ownedMeshes, withCollider: true);
+            EmitMesh(roadsRoot, "Markings_WhiteLines", whiteLines, bank?.matWhiteLine ?? fallback, ownedMeshes, withCollider: false);
+            EmitMesh(roadsRoot, "Markings_YellowLines", yellowLines, bank?.matYellowLine ?? fallback, ownedMeshes, withCollider: false);
+            EmitMesh(roadsRoot, "Roundabout_BlackKerbs", blackKerbs, bank?.matBlackKerb ?? fallback, ownedMeshes, withCollider: false);
+            EmitMesh(roadsRoot, "Landscaping_TurfIslands", grassDomes, bank?.matRoundaboutGrass ?? fallback, ownedMeshes, withCollider: false);
+
+            var structRoot = new GameObject("NairobiViaductStructures").transform;
+            structRoot.SetParent(worldRoot, false);
+            arch.EmitAllMeshes(structRoot, "NairobiHub", bank, ownedMeshes, fallback);
+
+            // 7. Interactive Blue-Canopy Nairobi Expressway MTC / M-Pesa Toll Plazas
+            var tollRoot = new GameObject("NairobiExpresswayTollPlazas").transform;
+            tollRoot.SetParent(worldRoot, false);
+            for (int i = 0; i < layout.tollPlazas.Count; i++)
+            {
+                BuildTollPlaza3D(tollRoot, layout.tollPlazas[i], bank, fallback);
+            }
+
+            // 8. Authentic KeNHA Green Overhead Highway Gantries (ZERO colliders on overhead beams!)
+            var gantryRoot = new GameObject("KeNhaOverheadGantries").transform;
+            gantryRoot.SetParent(worldRoot, false);
+            BuildKeyNairobiGantries(gantryRoot, bank, fallback);
+
+            // 9. Uhuru Park Boating Lake Water Plane (instant iconic CBD visual landmark!)
+            BuildUhuruParkLake(worldRoot, bank, fallback);
+        }
+
+        // =====================================================================
+        // 1. SCULPTED 4.8 KM x 4.8 KM NAIROBI TERRAIN
+        // =====================================================================
+        private static void BuildTerrainMesh(Transform parent, NairobiHubLayoutData layout, Material mat, List<Mesh> owned)
+        {
+            const int res = 176;
+            float half = NairobiHubLayoutData.WorldHalfExtent;
+            float span = half * 2f;
+
+            var verts = new Vector3[(res + 1) * (res + 1)];
+            var uvs = new Vector2[verts.Length];
+            var tris = new int[res * res * 6];
+
+            int vi = 0;
+            for (int iz = 0; iz <= res; iz++)
+            {
+                float vz = iz / (float)res;
+                float z = -half + vz * span;
+                for (int ix = 0; ix <= res; ix++)
+                {
+                    float vx = ix / (float)res;
+                    float x = -half + vx * span;
+                    float y = layout.SampleTerrainHeight(x, z);
+                    verts[vi] = new Vector3(x, y, z);
+                    uvs[vi] = new Vector2(vx, vz);
+                    vi++;
+                }
+            }
+
+            int ti = 0;
+            int stride = res + 1;
+            for (int iz = 0; iz < res; iz++)
+            {
+                for (int ix = 0; ix < res; ix++)
+                {
+                    int i00 = iz * stride + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + stride;
+                    int i11 = i01 + 1;
+                    // +Y upward winding in Unity left-handed coords: (i00, i01, i10) & (i10, i01, i11)
+                    tris[ti++] = i00; tris[ti++] = i01; tris[ti++] = i10;
+                    tris[ti++] = i10; tris[ti++] = i01; tris[ti++] = i11;
+                }
+            }
+
+            var mesh = new Mesh { name = "NairobiHub_TerrainMesh", indexFormat = IndexFormat.UInt32 };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            owned.Add(mesh);
+
+            var go = new GameObject("NairobiHubTerrain");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            go.AddComponent<MeshCollider>().sharedMesh = mesh;
+        }
+
+        // =====================================================================
+        // 2. ROAD SPLINE, BOX-GIRDER VIADUCT, PARAPETS, LAMPS & PIERS
+        // =====================================================================
+        private static void BuildSplineGeometry(
+            NairobiHubLayoutData layout,
+            NairobiRoadSpline sp,
+            KenyaArchitectureMeshBuilder.Bucket tarmacGround,
+            KenyaArchitectureMeshBuilder.Bucket tarmacElevated,
+            KenyaArchitectureMeshBuilder.Bucket cabroWalks,
+            KenyaArchitectureMeshBuilder.Bucket concreteCurbs,
+            KenyaArchitectureMeshBuilder.Bucket viaductBox,
+            KenyaArchitectureMeshBuilder.Bucket viaductWalls,
+            KenyaArchitectureMeshBuilder.Bucket whiteLines,
+            KenyaArchitectureMeshBuilder.Bucket yellowLines,
+            KenyaArchitectureMeshBuilder arch)
+        {
+            if (sp.samples.Count < 2) return;
+
+            float hw = sp.halfWidth;
+            float deckDepth = Mathf.Max(1.1f, sp.deckThickness);
+            float nextPierS = 24f;
+            float nextLampS = 18f;
+
+            for (int i = 0; i < sp.samples.Count - 1; i++)
+            {
+                var a = sp.samples[i];
+                var b = sp.samples[i + 1];
+                float segLen = Vector3.Distance(a.position, b.position);
+                if (segLen < 0.05f) continue;
+
+                bool elevSeg = a.isElevated || b.isElevated || a.position.y > NairobiHubLayoutData.GroundRoadY + 0.35f;
+                var tarmac = elevSeg ? tarmacElevated : tarmacGround;
+
+                Vector3 rA = new Vector3(a.rightXZ.x, 0f, a.rightXZ.y);
+                Vector3 rB = new Vector3(b.rightXZ.x, 0f, b.rightXZ.y);
+
+                // Tiny vertical layering bias so elevated decks never z-fight at ground touchdowns,
+                // and secondary city streets sit cleanly flush with primary arterials
+                float yBias = 0f;
+                if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard) yBias = -0.008f;
+                if (!elevSeg && sp.kind == NairobiRoadKind.Superhighway) yBias = -0.004f;
+                if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = +0.006f;
+
+                Vector3 pA = a.position + Vector3.up * yBias;
+                Vector3 pB = b.position + Vector3.up * yBias;
+
+                // Driving asphalt deck (strict +Y upward winding: left0, right0, left1, right1!)
+                Vector3 lA = pA - rA * hw;
+                Vector3 rrA = pA + rA * hw;
+                Vector3 lB = pB - rB * hw;
+                Vector3 rrB = pB + rB * hw;
+                float u0 = a.sDist * 0.08f;
+                float u1 = b.sDist * 0.08f;
+                tarmac.AddQuad(lA, rrA, lB, rrB, new Vector2(0f, u0), new Vector2(hw * 0.25f, u0), new Vector2(0f, u1), new Vector2(hw * 0.25f, u1));
+
+                // Yellow outer shoulder edge lines (+0.022 m above asphalt)
+                float edgeIn = hw - 0.34f;
+                AddRoadRibbon(yellowLines, pA, pB, rA, rB, -edgeIn - 0.14f, -edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+                AddRoadRibbon(yellowLines, pA, pB, rA, rB, +edgeIn - 0.14f, +edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+
+                // Centerline / dashed lane dividers
+                bool dashOn = ((int)(a.sDist / 6.5f) % 2) == 0;
+                if (sp.hasCenterMedian)
+                {
+                    // Solid double-yellow median edge stripes flanking the central jersey/kerb divider
+                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, -0.58f, -0.40f, 0.026f, a.sDist, b.sDist);
+                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, +0.40f, +0.58f, 0.026f, a.sDist, b.sDist);
+                    // Crisp low central precast Jersey divider on Expressway & major superhighways
+                    if (elevSeg || sp.kind == NairobiRoadKind.ExpresswayViaduct)
+                    {
+                        AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, 0f, 0.36f, 0.72f);
+                    }
+                    else
+                    {
+                        AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, -0.38f, +0.38f, 0.20f);
+                    }
+                    // Dashed lane dividers in each direction (2 or 3 lanes per side)
+                    if (dashOn)
+                    {
+                        float midLane = hw * 0.50f;
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, -midLane - 0.09f, -midLane + 0.09f, 0.025f, a.sDist, b.sDist);
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, +midLane - 0.09f, +midLane + 0.09f, 0.025f, a.sDist, b.sDist);
+                    }
+                }
+                else if (sp.isDualCarriagewayHalf)
+                {
+                    // 3-lane one-way carriageway (Mombasa Rd / Uhuru Hwy / Waiyaki Way): 2 dashed white lane lines!
+                    if (dashOn)
+                    {
+                        float l1 = -hw * 0.33f;
+                        float l2 = +hw * 0.33f;
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, l1 - 0.09f, l1 + 0.09f, 0.025f, a.sDist, b.sDist);
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, l2 - 0.09f, l2 + 0.09f, 0.025f, a.sDist, b.sDist);
+                    }
+                }
+                else if (dashOn)
+                {
+                    // Two-lane street or ramp centerline
+                    if (sp.isOneWay)
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, -0.09f, +0.09f, 0.025f, a.sDist, b.sDist);
+                    else
+                        AddRoadRibbon(yellowLines, pA, pB, rA, rB, -0.10f, +0.10f, 0.025f, a.sDist, b.sDist);
+                }
+
+                // GROUND ROAD: Cabro NMT pedestrian sidewalks + precast curbs (strictly outside ground roads!)
+                if (!elevSeg && sp.hasSidewalks)
+                {
+                    float walkW = (sp.kind == NairobiRoadKind.ArterialCarriageway || sp.kind == NairobiRoadKind.Superhighway) ? 3.5f : 2.6f;
+                    // On dual carriageway halves, only place pedestrian cabro sidewalk on the OUTER side (not inside the central median!)
+                    bool buildLeftWalk = !sp.isDualCarriagewayHalf || sp.carriagewaySide < 0;
+                    bool buildRightWalk = !sp.isDualCarriagewayHalf || sp.carriagewaySide > 0;
+                    if (buildLeftWalk)
+                    {
+                        AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, -hw - 0.30f, -hw, 0.14f);
+                        AddRoadRibbon(cabroWalks, pA, pB, rA, rB, -hw - 0.30f - walkW, -hw - 0.30f, 0.14f, a.sDist, b.sDist);
+                    }
+                    if (buildRightWalk)
+                    {
+                        AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, +hw, +hw + 0.30f, 0.14f);
+                        AddRoadRibbon(cabroWalks, pA, pB, rA, rB, +hw + 0.30f, +hw + 0.30f + walkW, 0.14f, a.sDist, b.sDist);
+                    }
+                }
+
+                // ELEVATED VIADUCT / FLYOVER / RAMP: Trapezoidal Precast Box-Girder + Collidable Jersey Parapets + Steel Crash Rails!
+                if (elevSeg)
+                {
+                    float clearH = Mathf.Min(a.position.y, b.position.y) - NairobiHubLayoutData.GroundRoadY;
+                    float localDepth = Mathf.Min(deckDepth, Mathf.Max(0.45f, clearH + 0.12f));
+                    AddTrapezoidalBoxGirderSegment(viaductBox, pA, pB, rA, rB, hw + 0.42f, localDepth);
+
+                    // Collidable concrete Jersey parapet barriers along both outer viaduct edges (+1.02 m high!)
+                    AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, -(hw + 0.22f), 0.22f, 1.02f);
+                    AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, +(hw + 0.22f), 0.22f, 1.02f);
+
+                    // Twin galvanized steel crash handrail above parapet (visual polish!)
+                    AddRailBar(arch.steelPole, pA, pB, rA, rB, -(hw + 0.24f), 1.24f, 0.08f);
+                    AddRailBar(arch.steelPole, pA, pB, rA, rB, +(hw + 0.24f), 1.24f, 0.08f);
+
+                    // Low ground ramp approaches (0.35..3.8 m): solid tapered precast concrete MSE retaining abutment
+                    // so ramps NEVER look floating above ground!
+                    if (clearH < 3.8f)
+                    {
+                        AddAbutmentRetainingSkirt(viaductBox, pA, pB, rA, rB, hw + 0.28f, NairobiHubLayoutData.GroundRoadY - 0.15f);
+                    }
+                }
+
+                // ELEVATED PIERS (Green Vertical-Garden Hammerhead Piers strictly inside medians, skipping intersections!)
+                if (sp.hasPiers && elevSeg && b.sDist >= nextPierS)
+                {
+                    nextPierS = b.sDist + sp.pierSpacing;
+                    Vector3 mid = (a.position + b.position) * 0.5f;
+                    float clearH = mid.y - deckDepth - NairobiHubLayoutData.GroundRoadY;
+                    if (clearH >= 3.4f)
+                    {
+                        Vector2 midXZ = new Vector2(mid.x, mid.z);
+                        bool skip = false;
+                        if (sp.kind == NairobiRoadKind.ExpresswayViaduct && layout.ShouldSkipBackbonePier(midXZ))
+                            skip = true;
+                        if (layout.IsNearAnyRoundaboutOrCrossroad(midXZ, radiusPad: 12f))
+                            skip = true;
+
+                        // For flyovers crossing perpendicular ground streets (All Saints, Muthaiga, Kasarani, Ngong 2026, Donholm),
+                        // skip placing a pier directly on top of a perpendicular ground road!
+                        if (!skip && sp.kind != NairobiRoadKind.ExpresswayViaduct)
+                        {
+                            if (IsPointOnPerpendicularGroundRoad(layout, sp, midXZ))
+                                skip = true;
+                        }
+
+                        if (!skip)
+                        {
+                            Vector3 fwd = (b.position - a.position);
+                            float yawRad = Mathf.Atan2(fwd.x, fwd.z);
+                            Vector3 pierOrigin = new Vector3(mid.x, NairobiHubLayoutData.GroundRoadY, mid.z);
+                            if (sp.kind == NairobiRoadKind.ExpresswayRamp)
+                            {
+                                // Only place ramp column once ramp has flared cleanly outside ground carriageways!
+                                Vector2 uv = NairobiHubLayoutData.ToBackboneUV(midXZ);
+                                if (Mathf.Abs(uv.y) >= 21.5f)
+                                {
+                                    arch.AddExpresswaySingleRampColumn(pierOrigin, yawRad, clearH + 0.20f, hw);
+                                }
+                            }
+                            else
+                            {
+                                arch.AddExpresswayHammerheadPier(pierOrigin, yawRad, clearH + 0.20f, hw);
+                            }
+                        }
+                    }
+                }
+
+                // STREETLIGHTS (Mounted strictly OUTSIDE parapets on viaducts & OUTSIDE sidewalks on ground!)
+                if (b.sDist >= nextLampS)
+                {
+                    float lampStep = elevSeg ? 38f : 42f;
+                    nextLampS = b.sDist + lampStep;
+                    Vector3 mid = (a.position + b.position) * 0.5f;
+                    Vector3 fwd = (b.position - a.position);
+                    float yawRad = Mathf.Atan2(fwd.x, fwd.z);
+                    Vector3 rMid = ((rA + rB) * 0.5f).normalized;
+
+                    if (elevSeg && sp.kind != NairobiRoadKind.ExpresswayRamp)
+                    {
+                        // Outer parapet twin cobra-head LED lamps mounted strictly outside concrete wall (zero lane intrusion!)
+                        Vector3 leftLampPos = mid - rMid * (hw + 0.52f) + Vector3.up * 0.95f;
+                        Vector3 rightLampPos = mid + rMid * (hw + 0.52f) + Vector3.up * 0.95f;
+                        AddElevatedParapetLamp(arch, leftLampPos, yawRad + Mathf.PI * 0.5f);
+                        AddElevatedParapetLamp(arch, rightLampPos, yawRad - Mathf.PI * 0.5f);
+                    }
+                    else if (!elevSeg && !sp.isDualCarriagewayHalf && sp.kind != NairobiRoadKind.CityBoulevard)
+                    {
+                        // Outer sidewalk boulevard LED lamps (alternating left/right for crisp rhythm)
+                        int side = (((int)(b.sDist / lampStep)) % 2 == 0) ? 1 : -1;
+                        Vector3 lampPos = mid + rMid * (side * (hw + 2.4f));
+                        Vector2 lampXZ = new Vector2(lampPos.x, lampPos.z);
+                        if (!layout.IsNearAnyRoundaboutOrCrossroad(lampXZ, 6f) && !IsNearAnyTollPlaza(layout, lampXZ, 42f))
+                        {
+                            AddGroundBoulevardLamp(arch, lampPos, yawRad + (side > 0 ? -Mathf.PI * 0.5f : Mathf.PI * 0.5f));
+                        }
+                    }
+                }
+            }
+        }
+
+        private static bool IsNearAnyTollPlaza(NairobiHubLayoutData layout, Vector2 pt, float pad)
+        {
+            for (int i = 0; i < layout.tollPlazas.Count; i++)
+            {
+                var tp = layout.tollPlazas[i].position;
+                if (Vector2.Distance(pt, new Vector2(tp.x, tp.z)) < pad) return true;
+            }
+            return false;
+        }
+
+        private static bool IsPointOnPerpendicularGroundRoad(NairobiHubLayoutData layout, NairobiRoadSpline self, Vector2 pt)
+        {
+            for (int r = 0; r < layout.roads.Count; r++)
+            {
+                var other = layout.roads[r];
+                if (other == self || other.IsElevatedKind) continue;
+                for (int s = 0; s < other.samples.Count - 1; s++)
+                {
+                    if (other.samples[s].isElevated) continue;
+                    Vector3 a3 = other.samples[s].position;
+                    Vector3 b3 = other.samples[s + 1].position;
+                    float d = NairobiHubLayoutData.DistPointToSegmentXZ(pt, new Vector2(a3.x, a3.z), new Vector2(b3.x, b3.z));
+                    if (d < other.halfWidth + 4.5f) return true;
+                }
+            }
+            return false;
+        }
+
+        // =====================================================================
+        // 3. LOWER BACKBONE CENTRAL LANDSCAPED MEDIAN (4.2 m GREEN PIER ISLAND)
+        // =====================================================================
+        private static void BuildBackboneCentralMedian(
+            NairobiHubLayoutData layout,
+            KenyaArchitectureMeshBuilder.Bucket concreteCurbs,
+            KenyaArchitectureMeshBuilder.Bucket grassDomes,
+            KenyaArchitectureMeshBuilder arch)
+        {
+            // Runs between the two lower carriageways along u in [-1560, +1560], skipping every cross-street!
+            Vector3 rightNE = new Vector3(NairobiHubLayoutData.DirNE.x, 0f, NairobiHubLayoutData.DirNE.y);
+            float yawNW = Mathf.Atan2(NairobiHubLayoutData.DirNW.x, NairobiHubLayoutData.DirNW.y);
+
+            for (float u = -1540f; u < 1540f; u += 12f)
+            {
+                float uMid = u + 6f;
+                Vector2 midXZ = NairobiHubLayoutData.FromBackboneUV(uMid, 0f);
+                if (layout.ShouldSkipBackbonePier(midXZ)) continue;
+
+                Vector2 aXZ = NairobiHubLayoutData.FromBackboneUV(u, 0f);
+                Vector2 bXZ = NairobiHubLayoutData.FromBackboneUV(u + 12f, 0f);
+                Vector3 pA = new Vector3(aXZ.x, NairobiHubLayoutData.GroundRoadY, aXZ.y);
+                Vector3 pB = new Vector3(bXZ.x, NairobiHubLayoutData.GroundRoadY, bXZ.y);
+
+                // Raised curb walls + lush Kikuyu grass island (width 4.0 m)
+                AddExtrudedCurb(concreteCurbs, pA, pB, rightNE, rightNE, -2.05f, -1.75f, 0.22f);
+                AddExtrudedCurb(concreteCurbs, pA, pB, rightNE, rightNE, +1.75f, +2.05f, 0.22f);
+                AddRoadRibbon(grassDomes, pA, pB, rightNE, rightNE, -1.78f, +1.78f, 0.21f, u, u + 12f);
+
+                // Trimmed evergreen hedge + magenta Bougainvillea & golden Marigold beds between piers!
+                Vector3 center = new Vector3(midXZ.x, NairobiHubLayoutData.GroundRoadY + 0.20f, midXZ.y);
+                arch.AddMedianFlowerBedAndHedge(center, yawNW, 9.6f, 1.70f, Mathf.Abs((int)uMid));
+            }
+        }
+
+        // =====================================================================
+        // 4. VERIFIED +Y UPWARD 3D KENYAN ROUNDABOUTS
+        // =====================================================================
+        private static void BuildRoundabout3D(
+            NairobiRoundaboutDef rb,
+            KenyaArchitectureMeshBuilder.Bucket tarmac,
+            KenyaArchitectureMeshBuilder.Bucket curbs,
+            KenyaArchitectureMeshBuilder.Bucket blackKerbs,
+            KenyaArchitectureMeshBuilder.Bucket whiteLines,
+            KenyaArchitectureMeshBuilder.Bucket grass,
+            KenyaArchitectureMeshBuilder arch)
+        {
+            const int segs = 40;
+            float y = rb.y + 0.036f; // Cleanly covers incoming road lane stripes inside roundabout!
+            Vector3 c = new Vector3(rb.center.x, y, rb.center.y);
+            float rIn = rb.innerRadius;
+            float rOut = rb.outerRadius;
+            float rMid = (rIn + rOut) * 0.5f;
+
+            Vector3 domeApex = c + Vector3.up * 1.15f;
+
+            for (int i = 0; i < segs; i++)
+            {
+                float a0 = (i / (float)segs) * Mathf.PI * 2f;
+                float a1 = ((i + 1) / (float)segs) * Mathf.PI * 2f;
+                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
+                Vector3 d1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
+
+                // Circulating dark tarmac apron — VERIFIED +Y UPWARD WINDING: AddQuad(i0, o0, i1, o1)!
+                tarmac.AddQuad(
+                    c + d0 * rIn, c + d0 * rOut,
+                    c + d1 * rIn, c + d1 * rOut,
+                    new Vector2(0f, i), new Vector2(2f, i), new Vector2(0f, i + 1), new Vector2(2f, i + 1));
+
+                // Dashed white circulating lane divider
+                if (i % 2 == 0)
+                {
+                    whiteLines.AddQuad(
+                        c + d0 * (rMid - 0.11f) + Vector3.up * 0.025f,
+                        c + d0 * (rMid + 0.11f) + Vector3.up * 0.025f,
+                        c + d1 * (rMid - 0.11f) + Vector3.up * 0.025f,
+                        c + d1 * (rMid + 0.11f) + Vector3.up * 0.025f,
+                        Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                }
+
+                // Alternating Kenyan black & white painted raised inner island kerb
+                var kerbBucket = (i % 2 == 0) ? whiteLines : blackKerbs;
+                float rKerbIn = rIn - 0.55f;
+                float kerbH = 0.26f;
+                Vector3 ki0 = c + d0 * rKerbIn + Vector3.up * kerbH;
+                Vector3 ko0 = c + d0 * rIn + Vector3.up * kerbH;
+                Vector3 ki1 = c + d1 * rKerbIn + Vector3.up * kerbH;
+                Vector3 ko1 = c + d1 * rIn + Vector3.up * kerbH;
+                kerbBucket.AddQuad(ki0, ko0, ki1, ko1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                // Outer kerb vertical face (outward normal)
+                kerbBucket.AddQuad(c + d0 * rIn, c + d1 * rIn, ko0, ko1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+                // Lush domed Kikuyu-turf central island (+Y upward normal!)
+                float rDomeMid = rKerbIn * 0.55f;
+                Vector3 gm0 = c + d0 * rDomeMid + Vector3.up * 0.78f;
+                Vector3 gm1 = c + d1 * rDomeMid + Vector3.up * 0.78f;
+                grass.AddQuad(gm0, ki0, gm1, ki1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                // Apex fan: AddTri(apex, gm1, gm0) -> Check Cross(gm1 - apex, gm0 - apex) => upward +Y!
+                grass.AddTri(domeApex, gm1, gm0, new Vector2(0.5f, 0.5f), Vector2.right, Vector2.up);
+
+                // Roundabout safety guardrail + chevron boards on the outer island rim
+                if (i % 2 == 0)
+                {
+                    arch.AddRoundaboutGuardrailArc(
+                        c + d0 * (rIn - 0.90f) + Vector3.up * 0.24f,
+                        c + d1 * (rIn - 0.90f) + Vector3.up * 0.24f,
+                        (i % 4) == 0);
+                }
+                if (i % 10 == 0)
+                {
+                    float midA = (a0 + a1) * 0.5f;
+                    Vector3 chevPos = c + new Vector3(Mathf.Cos(midA), 0f, Mathf.Sin(midA)) * (rIn - 1.35f) + Vector3.up * 0.28f;
+                    float chevYaw = Mathf.Atan2(Mathf.Cos(midA), Mathf.Sin(midA));
+                    arch.AddRoundaboutChevronBoard(chevPos, chevYaw);
+                }
+
+                // Concentric Kenyan Bougainvillea & golden Marigold floral crown!
+                if (i % 2 == 0)
+                {
+                    Vector3 flPos = c + d0 * (rKerbIn * 0.68f) + Vector3.up * 0.62f;
+                    var flBkt = (i % 4 == 0) ? arch.flowerMag : arch.flowerGold;
+                    KenyaArchitectureMeshBuilder.AddOrganicBushDome(flBkt, flPos, 0f, Vector3.zero, 0.58f, 0.36f);
+                }
+            }
+
+            // Sculpted central Kenyan civic monument & mast on signature roundabouts
+            if (rb.hasMonument)
+            {
+                Vector3 monBase = c + Vector3.up * 1.05f;
+                KenyaArchitectureMeshBuilder.AddCylinder(arch.concrete, monBase, 0f, Vector3.zero, 2.4f, 0.75f, 12, true);
+                KenyaArchitectureMeshBuilder.AddCylinder(arch.concrete, monBase, 0f, new Vector3(0f, 0.75f, 0f), 1.55f, 0.65f, 12, true);
+                KenyaArchitectureMeshBuilder.AddCylinder(arch.steelPole, monBase, 0f, new Vector3(0f, 1.40f, 0f), 0.16f, 9.5f, 8, true);
+                // Kenyan national flag bands fluttering cleanly at the top
+                KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, monBase, 0f, new Vector3(1.15f, 10.35f, 0f), new Vector3(2.2f, 0.42f, 0.06f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.sigRed, monBase, 0f, new Vector3(1.15f, 9.85f, 0f), new Vector3(2.2f, 0.46f, 0.06f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.sigGreen, monBase, 0f, new Vector3(1.15f, 9.35f, 0f), new Vector3(2.2f, 0.42f, 0.06f));
+            }
+        }
+
+        // =====================================================================
+        // 5. BLUE-CANOPY NAIROBI EXPRESSWAY MTC / M-PESA TOLL PLAZAS
+        // =====================================================================
+        private static void BuildTollPlaza3D(Transform parent, NairobiTollPlazaDef def, KenyaRealWorldAssetBank bank, Material fallback)
+        {
+            var root = new GameObject("TollPlaza_" + def.name.Replace(" ", "_"));
+            root.transform.SetParent(parent, false);
+            root.transform.position = def.position;
+            root.transform.rotation = Quaternion.Euler(0f, def.yawDeg, 0f);
+
+            Material matCanopy = bank?.matExpresswayCanopy ?? fallback;
+            Material matSteel = bank?.matSteel ?? fallback;
+            Material matConc = bank?.matViaductConcrete ?? fallback;
+            Material matWhite = bank?.matWhiteLine ?? fallback;
+            Material matRed = bank?.matSignalRed ?? bank?.matCraneRed ?? fallback;
+            Material matYellow = bank?.matYellowLine ?? fallback;
+            Material matGreen = bank?.matSignalGreen ?? bank?.matSignGreen ?? fallback;
+            Material matGlass = bank?.matSkyscraperGlass ?? fallback;
+
+            int lanes = Mathf.Clamp(def.laneCount, 2, 6);
+            float laneClearW = 4.35f; // Generous 4.35 m lane width — 2.55 m Scania/Marcopolo coaches glide right through!
+            float islandW = 1.35f;
+            float pitch = laneClearW + islandW;
+            float spanW = lanes * laneClearW + (lanes + 1) * islandW;
+            float canopyH = 6.35f; // Massive 6.35 m clearance under canopy (double-decker friendly!)
+
+            // Wide dark tarmac apron underneath toll lanes (with collider)
+            var apron = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            apron.name = "TollApron";
+            apron.transform.SetParent(root.transform, false);
+            apron.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+            apron.transform.localScale = new Vector3(spanW + 2.5f, 0.06f, 26f);
+            apron.GetComponent<Renderer>().sharedMaterial = bank?.matTarmac ?? fallback;
+
+            // Signature Sweeping Moja Expressway Royal Blue & White Roof Canopy (ZERO colliders overhead!)
+            CreateBoxPart(root.transform, "BlueCanopyMain", new Vector3(0f, canopyH + 0.65f, 0f), new Vector3(spanW + 3.2f, 1.30f, 11.5f), matCanopy, withCollider: false);
+            CreateBoxPart(root.transform, "CanopyWhiteFasciaF", new Vector3(0f, canopyH + 0.14f, -5.80f), new Vector3(spanW + 3.0f, 0.22f, 0.12f), matWhite, withCollider: false);
+            CreateBoxPart(root.transform, "CanopyWhiteFasciaB", new Vector3(0f, canopyH + 0.14f, +5.80f), new Vector3(spanW + 3.0f, 0.22f, 0.12f), matWhite, withCollider: false);
+            CreateBoxPart(root.transform, "CanopyGoldTrimF", new Vector3(0f, canopyH + 1.26f, -5.80f), new Vector3(spanW + 3.0f, 0.16f, 0.12f), matYellow, withCollider: false);
+            CreateBoxPart(root.transform, "CanopyGoldTrimB", new Vector3(0f, canopyH + 1.26f, +5.80f), new Vector3(spanW + 3.0f, 0.16f, 0.12f), matYellow, withCollider: false);
+
+            // Crisp 3D Expressway Fascia Signage (TMP faces -Z by default: -Z side = identity, +Z side = 180 deg!)
+            CreateOverheadLabel(root.transform, "NAIROBI EXPRESSWAY • MTC / M-PESA", new Vector3(0f, canopyH + 0.86f, -5.92f), Quaternion.identity, 8.8f);
+            CreateOverheadLabel(root.transform, "NAIROBI EXPRESSWAY • MTC / M-PESA", new Vector3(0f, canopyH + 0.86f, +5.92f), Quaternion.Euler(0f, 180f, 0f), 8.8f);
+            CreateOverheadLabel(root.transform, def.name, new Vector3(0f, canopyH + 0.36f, -5.92f), Quaternion.identity, 5.2f);
+            CreateOverheadLabel(root.transform, def.name, new Vector3(0f, canopyH + 0.36f, +5.92f), Quaternion.Euler(0f, 180f, 0f), 5.2f);
+
+            // Concrete toll islands, glass booths, steel columns & automated barrier arms
+            var pivots = new List<Transform>();
+            var signals = new List<Renderer>();
+
+            for (int i = 0; i <= lanes; i++)
+            {
+                float ix = -spanW * 0.5f + islandW * 0.5f + i * pitch;
+                // Raised concrete crash island strictly BETWEEN driving lanes (low bevelled crash cushion)
+                CreateBoxPart(root.transform, $"TollIsland_{i}", new Vector3(ix, 0.22f, 0f), new Vector3(islandW, 0.44f, 13.5f), matConc, withCollider: true);
+                CreateBoxPart(root.transform, $"IslandBollardF_{i}", new Vector3(ix, 0.62f, -6.5f), new Vector3(0.42f, 0.80f, 0.42f), matYellow, withCollider: false);
+                CreateBoxPart(root.transform, $"IslandBollardB_{i}", new Vector3(ix, 0.62f, +6.5f), new Vector3(0.42f, 0.80f, 0.42f), matYellow, withCollider: false);
+
+                // Steel canopy support pillar on every island
+                CreateBoxPart(root.transform, $"CanopyPillar_{i}", new Vector3(ix, canopyH * 0.5f + 0.20f, 0f), new Vector3(0.42f, canopyH, 0.56f), matSteel, withCollider: false);
+
+                // Air-conditioned glass & white toll collector booth
+                if (i > 0 && i < lanes)
+                {
+                    CreateBoxPart(root.transform, $"TollBoothBase_{i}", new Vector3(ix, 1.05f, 0f), new Vector3(1.12f, 1.35f, 3.10f), matWhite, withCollider: false);
+                    CreateBoxPart(root.transform, $"TollBoothGlass_{i}", new Vector3(ix, 2.20f, 0f), new Vector3(1.06f, 1.05f, 2.90f), matGlass, withCollider: false);
+                    CreateBoxPart(root.transform, $"TollBoothRoof_{i}", new Vector3(ix, 2.80f, 0f), new Vector3(1.22f, 0.18f, 3.25f), matCanopy, withCollider: false);
+                }
+
+                // Animated MTC Barrier Boom spanning lane i -> i+1 (ZERO colliders so coaches glide through cleanly!)
+                if (i < lanes)
+                {
+                    float laneCenterX = ix + islandW * 0.5f + laneClearW * 0.5f;
+                    var pivot = new GameObject($"BarrierPivot_{i}").transform;
+                    pivot.SetParent(root.transform, false);
+                    pivot.localPosition = new Vector3(ix + islandW * 0.45f, 1.05f, 2.6f);
+                    // Boom arm extending across lane (+X direction)
+                    CreateBoxPart(pivot, "BoomArmWhite", new Vector3(laneClearW * 0.46f, 0f, 0f), new Vector3(laneClearW * 0.88f, 0.10f, 0.08f), matWhite, withCollider: false);
+                    CreateBoxPart(pivot, "BoomStripe1", new Vector3(laneClearW * 0.24f, 0f, 0f), new Vector3(0.65f, 0.11f, 0.09f), matRed, withCollider: false);
+                    CreateBoxPart(pivot, "BoomStripe2", new Vector3(laneClearW * 0.62f, 0f, 0f), new Vector3(0.65f, 0.11f, 0.09f), matRed, withCollider: false);
+                    pivots.Add(pivot);
+
+                    // Overhead lane status lamp (amber -> bright green when coach approaches!)
+                    var sigGo = CreateBoxPart(root.transform, $"LaneSignal_{i}", new Vector3(laneCenterX, canopyH - 0.18f, -5.65f), new Vector3(0.75f, 0.55f, 0.24f), matGreen, withCollider: false);
+                    signals.Add(sigGo.GetComponent<Renderer>());
+                }
+            }
+
+            var gate = root.AddComponent<NairobiTollGate>();
+            gate.plazaName = def.name;
+            gate.tollKsh = def.tollKsh;
+            gate.barrierPivots = pivots.ToArray();
+            gate.signalLightRenderers = signals.ToArray();
+        }
+
+        // =====================================================================
+        // 6. AUTHENTIC KeNHA GREEN OVERHEAD HIGHWAY GANTRIES (ZERO OVERHEAD COLLIDERS!)
+        // =====================================================================
+        private static void BuildKeyNairobiGantries(Transform parent, KenyaRealWorldAssetBank bank, Material fallback)
+        {
+            // Expressway Upper Tier Gantries (span = 22.4 m, mounted cleanly above +8.60 m deck!)
+            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(-1400f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
+                "NAIROBI EXPRESSWAY  ▲  CBD • HAILE SELASSIE • WESTLANDS", bank, fallback);
+            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(-520f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
+                "EXIT RIGHT ➔ HAILE SELASSIE CBD  |  STRAIGHT ▲ MUSEUM HILL • WESTLANDS", bank, fallback);
+            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(+320f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
+                "MUSEUM HILL • THIKA RD ➔  |  STRAIGHT ▲ WESTLANDS • JAMES GICHURU", bank, fallback);
+            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(+1320f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 135f, 22.8f,
+                "NAIROBI EXPRESSWAY  ▲  CBD • NYAYO • JKIA AIRPORT", bank, fallback);
+
+            // Lower Tier Uhuru Hwy / Mombasa Rd / Thika Rd / Ngong Rd Gantries
+            AddGantry(parent, new Vector2(560f, 720f), NairobiHubLayoutData.GroundRoadY, 48f, 25.5f,
+                "THIKA SUPERHIGHWAY (A2)  ▲  MUTHAIGA FLYOVER • KASARANI • KARURA", bank, fallback);
+            AddGantry(parent, new Vector2(-680f, -675f), NairobiHubLayoutData.GroundRoadY, 228f, 22.5f,
+                "NGONG ROAD  ▲  2026 NAIVASHA FLYOVER • KAREN • BOMAS", bank, fallback);
+            AddGantry(parent, new Vector2(-340f, -1560f), NairobiHubLayoutData.GroundRoadY, 270f, 22.5f,
+                "SOUTHERN BYPASS  •  NAIROBI NATIONAL PARK BOUNDARY  •  WILDLIFE CROSSING", bank, fallback);
+        }
+
+        private static void AddGantry(
+            Transform parent, Vector2 xz, float deckY, float yawDeg, float spanW,
+            string signText, KenyaRealWorldAssetBank bank, Material fallback)
+        {
+            var g = new GameObject("KeNhaGantry_" + Mathf.RoundToInt(xz.x));
+            g.transform.SetParent(parent, false);
+            g.transform.position = new Vector3(xz.x, deckY, xz.y);
+            g.transform.rotation = Quaternion.Euler(0f, yawDeg, 0f);
+
+            Material matSteel = bank?.matSteel ?? fallback;
+            Material matGreen = bank?.matSignGreen ?? fallback;
+            Material matWhite = bank?.matWhiteLine ?? fallback;
+
+            float halfS = spanW * 0.5f;
+            float beamY = 6.95f; // Generous 6.95 m clearance overhead — ZERO colliders on beam or board!
+
+            CreateBoxPart(g.transform, "LegL", new Vector3(-halfS, beamY * 0.5f, 0f), new Vector3(0.45f, beamY + 0.5f, 0.45f), matSteel, withCollider: false);
+            CreateBoxPart(g.transform, "LegR", new Vector3(+halfS, beamY * 0.5f, 0f), new Vector3(0.45f, beamY + 0.5f, 0.45f), matSteel, withCollider: false);
+            CreateBoxPart(g.transform, "CrossBeam", new Vector3(0f, beamY, 0f), new Vector3(spanW + 0.6f, 0.48f, 0.42f), matSteel, withCollider: false);
+
+            // Classic Kenyan KeNHA emerald green overhead sign board with crisp white border
+            float boardW = Mathf.Min(spanW - 2.4f, 16.5f);
+            CreateBoxPart(g.transform, "SignBorder", new Vector3(0f, beamY + 0.2f, 0f), new Vector3(boardW + 0.24f, 2.35f, 0.14f), matWhite, withCollider: false);
+            CreateBoxPart(g.transform, "SignBoard", new Vector3(0f, beamY + 0.2f, 0f), new Vector3(boardW, 2.12f, 0.20f), matGreen, withCollider: false);
+
+            CreateOverheadLabel(g.transform, signText, new Vector3(0f, beamY + 0.2f, -0.14f), Quaternion.identity, 5.2f);
+            CreateOverheadLabel(g.transform, signText, new Vector3(0f, beamY + 0.2f, +0.14f), Quaternion.Euler(0f, 180f, 0f), 5.2f);
+        }
+
+        private static void BuildUhuruParkLake(Transform worldRoot, KenyaRealWorldAssetBank bank, Material fallback)
+        {
+            Vector2 lakeCenter = NairobiHubLayoutData.FromBackboneUV(+75f, -128f);
+            var lake = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            lake.name = "UhuruPark_BoatingLake";
+            lake.transform.SetParent(worldRoot, false);
+            lake.transform.position = new Vector3(lakeCenter.x, 0.04f, lakeCenter.y);
+            lake.transform.rotation = Quaternion.Euler(0f, 315f, 0f);
+            lake.transform.localScale = new Vector3(115f, 0.04f, 72f);
+            Object.DestroyImmediate(lake.GetComponent<Collider>());
+            lake.GetComponent<Renderer>().sharedMaterial = bank?.matWater ?? fallback;
+        }
+
+        // =====================================================================
+        // PRIMITIVE RIBBON & EXTRUSION HELPERS (100% VERIFIED +Y WINDING!)
+        // =====================================================================
+        private static void AddRoadRibbon(
+            KenyaArchitectureMeshBuilder.Bucket bkt,
+            Vector3 pA, Vector3 pB, Vector3 rA, Vector3 rB,
+            float leftOff, float rightOff, float yOff, float sA, float sB)
+        {
+            Vector3 aL = pA + rA * leftOff + Vector3.up * yOff;
+            Vector3 aR = pA + rA * rightOff + Vector3.up * yOff;
+            Vector3 bL = pB + rB * leftOff + Vector3.up * yOff;
+            Vector3 bR = pB + rB * rightOff + Vector3.up * yOff;
+            bkt.AddQuad(aL, aR, bL, bR, new Vector2(0f, sA * 0.1f), new Vector2(1f, sA * 0.1f), new Vector2(0f, sB * 0.1f), new Vector2(1f, sB * 0.1f));
+        }
+
+        private static void AddExtrudedCurb(
+            KenyaArchitectureMeshBuilder.Bucket bkt,
+            Vector3 pA, Vector3 pB, Vector3 rA, Vector3 rB,
+            float leftOff, float rightOff, float h)
+        {
+            Vector3 aL0 = pA + rA * leftOff;
+            Vector3 aR0 = pA + rA * rightOff;
+            Vector3 bL0 = pB + rB * leftOff;
+            Vector3 bR0 = pB + rB * rightOff;
+
+            Vector3 aL1 = aL0 + Vector3.up * h;
+            Vector3 aR1 = aR0 + Vector3.up * h;
+            Vector3 bL1 = bL0 + Vector3.up * h;
+            Vector3 bR1 = bR0 + Vector3.up * h;
+
+            // Top (+Y)
+            bkt.AddQuad(aL1, aR1, bL1, bR1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            // Left face (-right) & Right face (+right)
+            bkt.AddQuad(aL1, bL1, aL0, bL0, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aR0, bR0, aR1, bR1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+        }
+
+        private static void AddExtrudedConcreteBarrier(
+            KenyaArchitectureMeshBuilder.Bucket bkt,
+            Vector3 pA, Vector3 pB, Vector3 rA, Vector3 rB,
+            float centerOff, float halfW, float height)
+        {
+            float baseHW = halfW;
+            float topHW = halfW * 0.56f;
+            Vector3 aL0 = pA + rA * (centerOff - baseHW);
+            Vector3 aR0 = pA + rA * (centerOff + baseHW);
+            Vector3 bL0 = pB + rB * (centerOff - baseHW);
+            Vector3 bR0 = pB + rB * (centerOff + baseHW);
+
+            Vector3 aL1 = pA + rA * (centerOff - topHW) + Vector3.up * height;
+            Vector3 aR1 = pA + rA * (centerOff + topHW) + Vector3.up * height;
+            Vector3 bL1 = pB + rB * (centerOff - topHW) + Vector3.up * height;
+            Vector3 bR1 = pB + rB * (centerOff + topHW) + Vector3.up * height;
+
+            // Top cap (+Y), Left sloped face (-right), Right sloped face (+right)
+            bkt.AddQuad(aL1, aR1, bL1, bR1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aL1, bL1, aL0, bL0, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aR0, bR0, aR1, bR1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+        }
+
+        private static void AddTrapezoidalBoxGirderSegment(
+            KenyaArchitectureMeshBuilder.Bucket bkt,
+            Vector3 pA, Vector3 pB, Vector3 rA, Vector3 rB,
+            float topHalfW, float depth)
+        {
+            // Authentic Nairobi Expressway precast segmental trapezoidal box-girder cross-section:
+            // Top wing edge -> subtle overhang fascia -> sloped cantilever soffit -> deep spine web -> flat bottom soffit!
+            float fasciaH = Mathf.Min(0.32f, depth * 0.25f);
+            float webTopW = topHalfW * 0.62f;
+            float webBotW = topHalfW * 0.44f;
+
+            Vector3 aLT = pA - rA * topHalfW;
+            Vector3 aRT = pA + rA * topHalfW;
+            Vector3 bLT = pB - rB * topHalfW;
+            Vector3 bRT = pB + rB * topHalfW;
+
+            Vector3 aLF = aLT - Vector3.up * fasciaH;
+            Vector3 aRF = aRT - Vector3.up * fasciaH;
+            Vector3 bLF = bLT - Vector3.up * fasciaH;
+            Vector3 bRF = bRT - Vector3.up * fasciaH;
+
+            Vector3 aLW = pA - rA * webTopW - Vector3.up * (fasciaH + 0.16f);
+            Vector3 aRW = pA + rA * webTopW - Vector3.up * (fasciaH + 0.16f);
+            Vector3 bLW = pB - rB * webTopW - Vector3.up * (fasciaH + 0.16f);
+            Vector3 bRW = pB + rB * webTopW - Vector3.up * (fasciaH + 0.16f);
+
+            Vector3 aLB = pA - rA * webBotW - Vector3.up * depth;
+            Vector3 aRB = pA + rA * webBotW - Vector3.up * depth;
+            Vector3 bLB = pB - rB * webBotW - Vector3.up * depth;
+            Vector3 bRB = pB + rB * webBotW - Vector3.up * depth;
+
+            // Left outer fascia (-right), Right outer fascia (+right)
+            bkt.AddQuad(aLT, bLT, aLF, bLF, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aRF, bRF, aRT, bRT, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+            // Cantilevered undersides (facing downward -Y)
+            bkt.AddQuad(aLF, bLF, aLW, bLW, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aRW, bRW, aRF, bRF, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+            // Sloped structural spine webs
+            bkt.AddQuad(aLW, bLW, aLB, bLB, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aRB, bRB, aRW, bRW, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+            // Bottom soffit (facing downward -Y -> right0, left0, right1, left1)
+            bkt.AddQuad(aRB, aLB, bRB, bLB, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+        }
+
+        private static void AddAbutmentRetainingSkirt(
+            KenyaArchitectureMeshBuilder.Bucket bkt,
+            Vector3 pA, Vector3 pB, Vector3 rA, Vector3 rB,
+            float halfW, float groundY)
+        {
+            Vector3 aLT = pA - rA * halfW;
+            Vector3 aRT = pA + rA * halfW;
+            Vector3 bLT = pB - rB * halfW;
+            Vector3 bRT = pB + rB * halfW;
+
+            Vector3 aLB = new Vector3(aLT.x, groundY, aLT.z);
+            Vector3 aRB = new Vector3(aRT.x, groundY, aRT.z);
+            Vector3 bLB = new Vector3(bLT.x, groundY, bLT.z);
+            Vector3 bRB = new Vector3(bRT.x, groundY, bRT.z);
+
+            bkt.AddQuad(aLT, bLT, aLB, bLB, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(aRB, bRB, aRT, bRT, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+        }
+
+        private static void AddRailBar(
+            KenyaArchitectureMeshBuilder.Bucket bkt,
+            Vector3 pA, Vector3 pB, Vector3 rA, Vector3 rB,
+            float sideOff, float yOff, float rad)
+        {
+            Vector3 a0 = pA + rA * sideOff + Vector3.up * (yOff - rad);
+            Vector3 b0 = pB + rB * sideOff + Vector3.up * (yOff - rad);
+            Vector3 a1 = a0 + Vector3.up * (rad * 2f);
+            Vector3 b1 = b0 + Vector3.up * (rad * 2f);
+            bkt.AddQuad(a1, b1, a0, b0, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+            bkt.AddQuad(a0, b0, a1, b1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+        }
+
+        private static void AddElevatedParapetLamp(KenyaArchitectureMeshBuilder arch, Vector3 pos, float yawRad)
+        {
+            // Sleek galvanized LED mast mounted strictly outside viaduct parapet; arm tilts inward only at +7.2 m height!
+            KenyaArchitectureMeshBuilder.AddCylinder(arch.steelPole, pos, yawRad, Vector3.zero, 0.085f, 7.2f, 6, true);
+            KenyaArchitectureMeshBuilder.AddBox(arch.steelPole, pos, yawRad, new Vector3(0f, 7.12f, 0.85f), new Vector3(0.11f, 0.11f, 1.85f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, pos, yawRad, new Vector3(0f, 7.15f, 1.75f), new Vector3(0.32f, 0.14f, 0.68f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.lampGlow, pos, yawRad, new Vector3(0f, 7.06f, 1.75f), new Vector3(0.24f, 0.06f, 0.56f));
+        }
+
+        private static void AddGroundBoulevardLamp(KenyaArchitectureMeshBuilder arch, Vector3 pos, float yawRad)
+        {
+            KenyaArchitectureMeshBuilder.AddCylinder(arch.steelPole, pos, yawRad, Vector3.zero, 0.10f, 8.4f, 6, true);
+            KenyaArchitectureMeshBuilder.AddBox(arch.steelPole, pos, yawRad, new Vector3(0f, 8.32f, 1.05f), new Vector3(0.12f, 0.12f, 2.2f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, pos, yawRad, new Vector3(0f, 8.34f, 2.15f), new Vector3(0.36f, 0.15f, 0.72f));
+            KenyaArchitectureMeshBuilder.AddBox(arch.lampGlow, pos, yawRad, new Vector3(0f, 8.24f, 2.15f), new Vector3(0.26f, 0.06f, 0.58f));
+        }
+
+        private static GameObject CreateBoxPart(Transform parent, string name, Vector3 localPos, Vector3 localScale, Material mat, bool withCollider)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = localScale;
+            if (!withCollider)
+            {
+                var c = go.GetComponent<Collider>();
+                if (c != null) Object.DestroyImmediate(c);
+            }
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static void CreateOverheadLabel(Transform parent, string text, Vector3 localPos, Quaternion localRot, float fontSize)
+        {
+            var go = new GameObject("SignText");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = localRot;
+            var tmp = go.AddComponent<TextMeshPro>();
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = Color.white;
+            tmp.rectTransform.sizeDelta = new Vector2(28f, 3.2f);
+        }
+
+        private static void EmitMesh(
+            Transform parent, string name, KenyaArchitectureMeshBuilder.Bucket bucket,
+            Material mat, List<Mesh> owned, bool withCollider)
+        {
+            Mesh mesh = bucket.ToMesh(name);
+            if (mesh == null) return;
+            owned.Add(mesh);
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            if (withCollider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
+        }
+    }
+}

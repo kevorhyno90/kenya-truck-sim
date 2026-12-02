@@ -127,7 +127,7 @@ namespace KenyaStreetSim
                 if (StreetGameLoop.Instance?.hud != null)
                     StreetGameLoop.Instance.hud.ShowToast(msg);
                 else
-                    RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast(msg);
+                    RealWorld.KenyaRealWorldDriveController.ShowGlobalToast(msg);
             }
         }
 

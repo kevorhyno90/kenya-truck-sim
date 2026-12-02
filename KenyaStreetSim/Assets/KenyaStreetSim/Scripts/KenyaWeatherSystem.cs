@@ -115,7 +115,7 @@ namespace KenyaStreetSim
                 if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
                     StreetGameLoop.Instance.hud.ShowToast(msg);
                 else
-                    RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast(msg);
+                    RealWorld.KenyaRealWorldDriveController.ShowGlobalToast(msg);
             }
         }
 
@@ -329,7 +329,7 @@ namespace KenyaStreetSim
             {
                 float sx = anchorCenter.x + fwd.x * 11f;
                 float sz = anchorCenter.z + fwd.z * 11f;
-                float groundY = (loop == null && RealWorld.KenyaRealWorldDriveController.Instance != null)
+                float groundY = (loop == null && RealWorld.KenyaRealWorldDriveController.HasActiveWorldController)
                     ? anchorCenter.y
                     : KenyaNetworkData.GetElevationAt(sx, sz);
                 splashAnchor.position = new Vector3(sx, groundY + 0.08f, sz);

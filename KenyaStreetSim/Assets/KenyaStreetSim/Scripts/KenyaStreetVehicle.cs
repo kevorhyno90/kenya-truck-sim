@@ -944,7 +944,12 @@ namespace KenyaStreetSim
 
             if (resetPressed)
             {
-                if (KenyaNetworkData.FindNearestRoadPoint(transform.position, out Vector3 roadPt, out Vector3 roadFwd, out _))
+                var extPose = RealWorld.KenyaRealWorldDriveController.ExternalResetPoseProvider?.Invoke(transform.position);
+                if (extPose.HasValue)
+                {
+                    ResetToPose(extPose.Value.pos, extPose.Value.rot);
+                }
+                else if (KenyaNetworkData.FindNearestRoadPoint(transform.position, out Vector3 roadPt, out Vector3 roadFwd, out _))
                 {
                     Vector3 left = Vector3.Cross(roadFwd, Vector3.up).normalized;
                     Vector3 spawnPos = roadPt + left * 3.4f;
@@ -1039,12 +1044,19 @@ namespace KenyaStreetSim
             if (surfaceCheckTimer <= 0f)
             {
                 surfaceCheckTimer = 0.18f;
-                if (KenyaNetworkData.FindNearestRoadPoint(transform.position, out _, out _, out float distToRoad))
-                    cachedRoadDist = distToRoad;
+                if (RealWorld.KenyaRealWorldDriveController.ExternalIsOffRoadProvider != null)
+                {
+                    IsOnMurramShoulder = SpeedKmh > 6f && RealWorld.KenyaRealWorldDriveController.ExternalIsOffRoadProvider(transform.position);
+                }
                 else
-                    cachedRoadDist = 0f;
-                bool nearStation = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveStage != null && StreetGameLoop.Instance.ActiveStage.PlayerInside;
-                IsOnMurramShoulder = !nearStation && cachedRoadDist > 6.8f && cachedRoadDist < 26f && SpeedKmh > 6f;
+                {
+                    if (KenyaNetworkData.FindNearestRoadPoint(transform.position, out _, out _, out float distToRoad))
+                        cachedRoadDist = distToRoad;
+                    else
+                        cachedRoadDist = 0f;
+                    bool nearStation = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveStage != null && StreetGameLoop.Instance.ActiveStage.PlayerInside;
+                    IsOnMurramShoulder = !nearStation && cachedRoadDist > 6.8f && cachedRoadDist < 26f && SpeedKmh > 6f;
+                }
             }
 
             // Turbocharger spool & boost pressure (0.0 -> 1.85 bar under load!)

@@ -1,0 +1,238 @@
+using System.Collections.Generic;
+using System.IO;
+using KenyaStreetSim.NairobiHub;
+using KenyaStreetSim.RealWorld;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace KenyaStreetSim.Editor
+{
+    /// <summary>
+    /// Builds and opens the dedicated Compressed 5-Sector Hub-and-Spoke Nairobi Metro Scene
+    /// (Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity), leaving KenyaRealWorld.unity intact!
+    /// Persists all procedural road, viaduct, terrain, and structure meshes into a clean disk asset
+    /// container so Edit Mode, Play Mode, and StandaloneWindows64 builds load cleanly with zero missing meshes.
+    /// </summary>
+    public static class NairobiHubSceneBuilder
+    {
+        public const string ScenePath = "Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity";
+        private const string AssetFolder = "Assets/KenyaStreetSim/Materials/NairobiHub";
+        private const string MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase1Meshes.asset";
+
+        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Phase 1)")]
+        public static string BuildNairobiHubScene()
+        {
+            if (!Directory.Exists(AssetFolder)) Directory.CreateDirectory(AssetFolder);
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            scene.name = "NairobiHubWorld";
+
+            // 1. Shared Flagship Playable Fleet (Scania MF 1200, MAN Lion's Coach, Marcopolo Paradiso DD),
+            //    ETS2 3D Cockpits, Sun Light, HDR Sky & Main Camera
+            var fleetRoot = new GameObject("PlayerFleet");
+            KenyaStreetTownBuilder.BuildSharedRealWorldCore(
+                fleetRoot.transform,
+                Vector3.zero,
+                out var fleet,
+                out var mainCamObj,
+                out var sunLight,
+                out var skyMat,
+                out var skyProbe);
+
+            var streetCam = mainCamObj.GetComponent<KenyaStreetCamera>();
+            if (streetCam != null && fleet.Length > 0)
+            {
+                streetCam.SetTarget(fleet[0]);
+            }
+
+            // 2. Systems Root + Shared PBR Asset Bank + Audio/Weather/Music + NairobiHubController
+            var sysRoot = new GameObject("NairobiHubSystems");
+            var assetBank = sysRoot.AddComponent<KenyaRealWorldAssetBank>();
+            KenyaRealWorldSceneBuilder.PopulateAssetBank(assetBank);
+
+            var hubCtrl = sysRoot.AddComponent<NairobiHubController>();
+            hubCtrl.fleet = fleet;
+            hubCtrl.streetCamera = streetCam;
+            hubCtrl.assetBank = assetBank;
+
+            KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
+            sysRoot.AddComponent<KenyaBusMusicPlayer>();
+
+            // 3. Bake Crisp Nairobi 5-Sector Biome Terrain Albedo Material (Savannah South, Karura North, Uhuru Park, Urban Sectors)
+            Material biomeTerrainMat = EnsureNairobiBiomeTerrainMaterial();
+
+            // 4. Build Complete Phase 1 Compressed Hub-and-Spoke Road Network, Viaducts, Toll Plazas & Roundabouts!
+            var layout = NairobiHubLayoutData.GetOrBuild(forceRebuild: true);
+            var worldRoot = new GameObject("NairobiHubWorldRoot");
+            var ownedMeshes = new List<Mesh>();
+            NairobiHubMeshBuilder.BuildRoadNetworkWorld(worldRoot.transform, layout, assetBank, biomeTerrainMat, ownedMeshes);
+
+            // 5. Persist EVERY procedural mesh cleanly to disk so Play Mode & Windows Builds never lose sharedMesh references!
+            PersistMeshesAsset(ownedMeshes);
+
+            // 6. Save Scene & Register in BuildSettings alongside KenyaRealWorld.unity
+            AssetDatabase.SaveAssets();
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EnsureSceneInBuildSettings(ScenePath);
+            KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
+
+            string summary = $"[NairobiHubWorld] Phase 1 Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | PersistedMeshes={ownedMeshes.Count}";
+            Debug.Log(summary);
+            return summary;
+        }
+
+        private static void PersistMeshesAsset(List<Mesh> meshes)
+        {
+            if (meshes == null || meshes.Count == 0) return;
+
+            if (AssetDatabase.LoadAssetAtPath<Object>(MeshContainerPath) != null)
+            {
+                AssetDatabase.DeleteAsset(MeshContainerPath);
+            }
+
+            AssetDatabase.CreateAsset(meshes[0], MeshContainerPath);
+            for (int i = 1; i < meshes.Count; i++)
+            {
+                if (meshes[i] != null)
+                {
+                    AssetDatabase.AddObjectToAsset(meshes[i], MeshContainerPath);
+                }
+            }
+            AssetDatabase.SaveAssets();
+        }
+
+        private static Material EnsureNairobiBiomeTerrainMaterial()
+        {
+            string texPath = $"{AssetFolder}/NairobiHub_TerrainAlbedo.png";
+            string matPath = $"{AssetFolder}/NH_TerrainBiome.mat";
+
+            const int sz = 512;
+            float half = NairobiHubLayoutData.WorldHalfExtent;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGB24, true);
+
+            for (int y = 0; y < sz; y++)
+            {
+                float wz = Mathf.Lerp(-half, half, y / (float)(sz - 1));
+                for (int x = 0; x < sz; x++)
+                {
+                    float wx = Mathf.Lerp(-half, half, x / (float)(sz - 1));
+                    Vector2 xz = new Vector2(wx, wz);
+                    Vector2 uv = NairobiHubLayoutData.ToBackboneUV(xz);
+
+                    float n1 = Mathf.PerlinNoise(wx * 0.0022f + 19.3f, wz * 0.0022f + 7.1f);
+                    float n2 = Mathf.PerlinNoise(wx * 0.011f + 53.2f, wz * 0.011f + 31.7f);
+                    float grain = (n2 - 0.5f) * 0.06f;
+
+                    // Base Nairobi highland turf & red-earth blend
+                    Color urbanTurf = new Color(0.24f + n1 * 0.08f, 0.34f + n1 * 0.09f, 0.16f + n1 * 0.04f);
+                    Color industrialPlain = new Color(0.42f + n1 * 0.09f, 0.37f + n1 * 0.07f, 0.25f + n1 * 0.05f);
+                    Color savannahPark = new Color(0.56f + n1 * 0.12f, 0.46f + n1 * 0.08f, 0.22f + n1 * 0.04f);
+                    Color karuraForest = new Color(0.11f + n1 * 0.06f, 0.27f + n1 * 0.09f, 0.10f + n1 * 0.04f);
+                    Color uhuruLawn = new Color(0.18f + n1 * 0.06f, 0.40f + n1 * 0.08f, 0.14f + n1 * 0.04f);
+                    Color karenSuburb = new Color(0.20f + n1 * 0.07f, 0.35f + n1 * 0.08f, 0.14f + n1 * 0.04f);
+
+                    Color col = urbanTurf;
+
+                    // Industrial SE plains
+                    float seW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(300f, 1200f, wx))
+                              * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(100f, -800f, wz));
+                    col = Color.Lerp(col, industrialPlain, seW * 0.72f);
+
+                    // Karen / Ngong leafy highland SW
+                    float swW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-300f, -1200f, wx))
+                              * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-100f, -950f, wz));
+                    col = Color.Lerp(col, karenSuburb, swW * 0.80f);
+
+                    // Nairobi National Park Golden Savannah (South border Z < -1580)
+                    float parkW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1540f, -1720f, wz));
+                    col = Color.Lerp(col, savannahPark, parkW);
+
+                    // Karura Forest Reserve Lush Highland Canopy Floor (North border Z > +1660)
+                    float karuraW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1620f, 1780f, wz));
+                    col = Color.Lerp(col, karuraForest, karuraW);
+
+                    // Uhuru Park & Central Park manicured lawns directly SW of Uhuru Highway!
+                    if (uv.x > -140f && uv.x < 340f && uv.y < -22f && uv.y > -232f)
+                    {
+                        col = Color.Lerp(col, uhuruLawn, 0.90f);
+                    }
+
+                    // Warm earthy tone in dense CBD urban footprint (NE of Uhuru Hwy)
+                    if (uv.x > -340f && uv.x < 380f && uv.y > 26f && uv.y < 440f)
+                    {
+                        col = Color.Lerp(col, new Color(0.32f, 0.31f, 0.28f), 0.52f);
+                    }
+
+                    col.r = Mathf.Clamp01(col.r + grain);
+                    col.g = Mathf.Clamp01(col.g + grain);
+                    col.b = Mathf.Clamp01(col.b + grain * 0.6f);
+                    tex.SetPixel(x, y, col);
+                }
+            }
+            tex.Apply();
+            File.WriteAllBytes(texPath, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+
+            AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(texPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.wrapMode = TextureWrapMode.Clamp;
+                importer.anisoLevel = 8;
+                importer.maxTextureSize = 1024;
+                importer.SaveAndReimport();
+            }
+
+            var savedTex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            var terrainNrm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/TerrainMicroDetail_Normal.png");
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(urpLit) { name = "NH_TerrainBiome" };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.shader = urpLit;
+            }
+
+            mat.SetColor("_BaseColor", Color.white);
+            mat.SetFloat("_Smoothness", 0.08f);
+            mat.SetFloat("_Metallic", 0f);
+            mat.SetTexture("_BaseMap", savedTex);
+            mat.SetTextureScale("_BaseMap", Vector2.one);
+            mat.SetTexture("_BumpMap", terrainNrm);
+            if (terrainNrm != null)
+            {
+                mat.EnableKeyword("_NORMALMAP");
+                mat.SetTextureScale("_BumpMap", new Vector2(360f, 360f));
+                mat.SetFloat("_BumpScale", 0.14f);
+            }
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void EnsureSceneInBuildSettings(string path)
+        {
+            var existing = EditorBuildSettings.scenes;
+            for (int i = 0; i < existing.Length; i++)
+            {
+                if (existing[i].path == path)
+                {
+                    if (!existing[i].enabled)
+                    {
+                        existing[i].enabled = true;
+                        EditorBuildSettings.scenes = existing;
+                    }
+                    return;
+                }
+            }
+            var list = new List<EditorBuildSettingsScene>(existing);
+            list.Add(new EditorBuildSettingsScene(path, true));
+            EditorBuildSettings.scenes = list.ToArray();
+        }
+    }
+}

@@ -107,7 +107,7 @@ namespace KenyaStreetSim
             }
             else
             {
-                RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast($"CAMERA: {label.ToUpperInvariant()}");
+                RealWorld.KenyaRealWorldDriveController.ShowGlobalToast($"CAMERA: {label.ToUpperInvariant()}");
             }
         }
 
@@ -152,7 +152,7 @@ namespace KenyaStreetSim
             }
             else
             {
-                RealWorld.KenyaRealWorldDriveController.Instance?.ShowToast($"CAMERA: {label.ToUpperInvariant()}");
+                RealWorld.KenyaRealWorldDriveController.ShowGlobalToast($"CAMERA: {label.ToUpperInvariant()}");
             }
         }
 
@@ -163,6 +163,10 @@ namespace KenyaStreetSim
             {
                 Vector2 wXZ = rw.floatingOrigin.SceneToWorldXZ(scenePos);
                 return RealWorld.KenyaRealWorldElevation.SampleElevationAtWorld(rw.World, wXZ);
+            }
+            if (RealWorld.KenyaRealWorldDriveController.ExternalGroundHeight != null)
+            {
+                return RealWorld.KenyaRealWorldDriveController.ExternalGroundHeight(scenePos);
             }
             return KenyaNetworkData.GetElevationAt(scenePos.x, scenePos.z);
         }

@@ -296,7 +296,7 @@ namespace KenyaStreetSim
                 
                 string stageName = StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveStage != null
                     ? StreetGameLoop.Instance.ActiveStage.stageName.ToUpperInvariant()
-                    : (RealWorld.KenyaRealWorldDriveController.Instance != null && !string.IsNullOrEmpty(RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic)
+                    : (RealWorld.KenyaRealWorldDriveController.HasActiveWorldController && !string.IsNullOrEmpty(RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic)
                         ? RealWorld.KenyaRealWorldDriveController.CurrentPlaceLabelStatic
                         : "KENYA HIGHWAY");
                 if (stageName.Length > 20) stageName = stageName.Substring(0, 20);
