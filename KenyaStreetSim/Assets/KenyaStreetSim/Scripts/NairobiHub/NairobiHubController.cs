@@ -57,6 +57,8 @@ namespace KenyaStreetSim.NairobiHub
         private Sprite solidSprite;
         private Sprite arrowSprite;
         private Texture2D radarTex;
+        private GameObject karuraCanopyRoot;
+        private GameObject parkSavannahRoot;
 
         private void Awake()
         {
@@ -121,10 +123,26 @@ namespace KenyaStreetSim.NairobiHub
             ActivateVehicle(ActiveVehicleIndex + delta, pos, yaw);
         }
 
+        private static void OptimizeBorderShadows(GameObject root, bool disableAllShadows)
+        {
+            if (root == null) return;
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (disableAllShadows || r.bounds.size.magnitude < 5.5f)
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
         private void Start()
         {
             solidSprite = CreateSolidSprite();
             arrowSprite = CreateArrowSprite();
+
+            // Cache natural border canopy/savannah roots for smooth distance visibility optimization!
+            karuraCanopyRoot = GameObject.Find("KaruraForestReserve_Canopy");
+            parkSavannahRoot = GameObject.Find("NairobiNationalPark_Savannah");
+            OptimizeBorderShadows(karuraCanopyRoot, disableAllShadows: false);
+            OptimizeBorderShadows(parkSavannahRoot, disableAllShadows: true);
 
             // Activate coach 0 at default Sector 1 CBD Uhuru Highway Lower Tier underneath Nairobi Expressway
             var startPreset = Layout.jumpPresets.Count > 0 ? Layout.jumpPresets[0] : null;
@@ -175,6 +193,19 @@ namespace KenyaStreetSim.NairobiHub
                     KenyaRealWorldDriveController.SetPlaceLabels(
                         NairobiHubLayoutData.GetSectorShortName(ctx.sector),
                         econ?.TargetTerminal != null ? econ.TargetTerminal.shortLabel : (ctx.onElevatedTier ? "EXPRESSWAY" : "CBD HUB"));
+
+                    // Smooth distance visibility for far natural border tree clusters (zero GPU waste when 1.5+ km away!)
+                    float pz = veh.transform.position.z;
+                    if (karuraCanopyRoot != null)
+                    {
+                        bool showKarura = pz > 300f;
+                        if (karuraCanopyRoot.activeSelf != showKarura) karuraCanopyRoot.SetActive(showKarura);
+                    }
+                    if (parkSavannahRoot != null)
+                    {
+                        bool showPark = pz < 350f;
+                        if (parkSavannahRoot.activeSelf != showPark) parkSavannahRoot.SetActive(showPark);
+                    }
                 }
 
                 // Live Nairobi National Park Wildlife Crossing Hazard Alert Banner

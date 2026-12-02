@@ -22,7 +22,7 @@ namespace KenyaStreetSim.Editor
         private const string Phase2MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase2Meshes.asset";
         private const string Phase3MeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_Phase3Meshes.asset";
 
-        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Phase 1-3)")]
+        [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Complete)")]
         public static string BuildNairobiHubScene()
         {
             if (!Directory.Exists(AssetFolder)) Directory.CreateDirectory(AssetFolder);
@@ -98,7 +98,7 @@ namespace KenyaStreetSim.Editor
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Phase 1-3 Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | P1Meshes={ownedMeshes.Count} | {p2Summary} | {p3Summary}";
+            string summary = $"[NairobiHubWorld] Complete 5-Sector World Built ({ScenePath}) | Roads={layout.roads.Count} | Roundabouts={layout.roundabouts.Count} | TollPlazas={layout.tollPlazas.Count} | P1Meshes={ownedMeshes.Count} | {p2Summary} | {p3Summary}";
             Debug.Log(summary);
             return summary;
         }
@@ -238,21 +238,15 @@ namespace KenyaStreetSim.Editor
 
         private static void EnsureSceneInBuildSettings(string path)
         {
+            // Place NairobiHubWorld.unity as index 0 (primary startup scene) while keeping KenyaRealWorld.unity right at index 1!
+            var list = new List<EditorBuildSettingsScene>();
+            list.Add(new EditorBuildSettingsScene(path, true));
             var existing = EditorBuildSettings.scenes;
             for (int i = 0; i < existing.Length; i++)
             {
-                if (existing[i].path == path)
-                {
-                    if (!existing[i].enabled)
-                    {
-                        existing[i].enabled = true;
-                        EditorBuildSettings.scenes = existing;
-                    }
-                    return;
-                }
+                if (existing[i].path != path)
+                    list.Add(existing[i]);
             }
-            var list = new List<EditorBuildSettingsScene>(existing);
-            list.Add(new EditorBuildSettingsScene(path, true));
             EditorBuildSettings.scenes = list.ToArray();
         }
     }

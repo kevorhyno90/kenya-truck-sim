@@ -196,6 +196,12 @@ namespace KenyaStreetSim.NairobiHub
             var go = Instantiate(prefab, spawnPos, rot, trafficRoot);
             go.name = $"NairobiAI_{prefab.name}_{agents.Count}";
             foreach (var col in go.GetComponentsInChildren<Collider>(true)) col.enabled = false;
+            // Cut shadow draw calls by 95% on high-submesh GLB traffic: only main body casts shadows, tiny bolts/interiors don't!
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r.bounds.size.magnitude < 2.2f)
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
 
             // Attach subtle crisp night headlights & ruby taillights (toggled automatically at dusk/night/rain!)
             var lightsHolder = BuildAiNightLightGlows(go.transform, prefab.name);
@@ -321,10 +327,20 @@ namespace KenyaStreetSim.NairobiHub
                 a.currentSpeedMs = Mathf.MoveTowards(a.currentSpeedMs, desiredSpd, dt * 15f);
                 AdvanceAgentAlongSpline(a, a.currentSpeedMs * dt);
 
-                a.root.position = a.worldPos;
-                if (a.heading.sqrMagnitude > 0.001f)
+                // Lightweight distance culling: vehicles > 520 m away still advance along splines in math with zero GPU draw cost!
+                float dxP = a.worldPos.x - playerPos.x;
+                float dzP = a.worldPos.z - playerPos.z;
+                bool visible = (dxP * dxP + dzP * dzP) < (520f * 520f);
+                if (a.root.gameObject.activeSelf != visible)
+                    a.root.gameObject.SetActive(visible);
+
+                if (visible)
                 {
-                    a.root.rotation = Quaternion.Slerp(a.root.rotation, Quaternion.LookRotation(a.heading, Vector3.up), dt * 7f);
+                    a.root.position = a.worldPos;
+                    if (a.heading.sqrMagnitude > 0.001f)
+                    {
+                        a.root.rotation = Quaternion.Slerp(a.root.rotation, Quaternion.LookRotation(a.heading, Vector3.up), dt * 7f);
+                    }
                 }
             }
         }

@@ -927,8 +927,15 @@ namespace KenyaStreetSim.RealWorld
             ahl.childForceExpandWidth = true;
 
             AddHudButton(actRow.transform, "FULL MAP [M]", new Color(0.10f, 0.50f, 0.34f, 1f), OpenFullMap);
+            AddHudButton(actRow.transform, "NAIROBI HUB", new Color(0.08f, 0.42f, 0.72f, 1f), () =>
+            {
+                if (Application.CanStreamedLevelBeLoaded("NairobiHubWorld"))
+                    UnityEngine.SceneManagement.SceneManager.LoadScene("NairobiHubWorld");
+                else
+                    ShowToast("OPEN NairobiHubWorld.unity FROM SCENES OR BUILD SETTINGS");
+            });
             AddHudButton(actRow.transform, "CAMERA [C]", new Color(0.18f, 0.28f, 0.42f, 1f), () => streetCamera?.CycleMode());
-            AddHudButton(actRow.transform, "EXPWAY", new Color(0.10f, 0.36f, 0.64f, 1f), FastTravelToElevatedExpressway);
+            AddHudButton(actRow.transform, "EXPWAY", new Color(0.14f, 0.32f, 0.54f, 1f), FastTravelToElevatedExpressway);
             AddHudButton(actRow.transform, "MOMBASA", new Color(0.56f, 0.32f, 0.12f, 1f), () => FastTravelToCity("Mombasa"));
 
             // BOTTOM-RIGHT ETS2 ROUTE ADVISOR + LIVE REAL-KENYA GPS MINIMAP

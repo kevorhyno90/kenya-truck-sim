@@ -230,21 +230,29 @@ namespace KenyaStreetSim.NairobiHub
                     nextPos.y = Mathf.Max(nextPos.y, NairobiHubLayoutData.GroundRoadY);
                 a.root.position = nextPos;
 
-                Vector3 moveDir = a.dir > 0f ? (a.pointB - a.pointA) : (a.pointA - a.pointB);
-                moveDir.y = 0f;
-                if (moveDir.sqrMagnitude > 0.01f)
-                {
-                    a.root.rotation = Quaternion.Slerp(a.root.rotation, Quaternion.LookRotation(moveDir.normalized, Vector3.up), dt * 4.5f);
-                }
+                // Distance-cull wildlife visuals > 620 m away (zero GPU cost in CBD/Westlands/Karura!)
+                bool visible = distToVeh < 620f;
+                if (a.root.gameObject.activeSelf != visible)
+                    a.root.gameObject.SetActive(visible);
 
-                // Organic stride bob & gentle sway on sculpted Blender wildlife mesh
-                if (a.visualChild != null)
+                if (visible)
                 {
-                    float freq = a.rushClearTimer > 0f ? 8.5f : 4.8f;
-                    float bob = walking ? Mathf.Abs(Mathf.Sin(Time.time * freq + a.phase)) * 0.08f : 0f;
-                    float sway = walking ? Mathf.Sin(Time.time * freq + a.phase) * 2.6f : 0f;
-                    a.visualChild.localPosition = new Vector3(0f, bob, 0f);
-                    a.visualChild.localRotation = Quaternion.Euler(0f, 180f, sway);
+                    Vector3 moveDir = a.dir > 0f ? (a.pointB - a.pointA) : (a.pointA - a.pointB);
+                    moveDir.y = 0f;
+                    if (moveDir.sqrMagnitude > 0.01f)
+                    {
+                        a.root.rotation = Quaternion.Slerp(a.root.rotation, Quaternion.LookRotation(moveDir.normalized, Vector3.up), dt * 4.5f);
+                    }
+
+                    // Organic stride bob & gentle sway on sculpted Blender wildlife mesh
+                    if (a.visualChild != null)
+                    {
+                        float freq = a.rushClearTimer > 0f ? 8.5f : 4.8f;
+                        float bob = walking ? Mathf.Abs(Mathf.Sin(Time.time * freq + a.phase)) * 0.08f : 0f;
+                        float sway = walking ? Mathf.Sin(Time.time * freq + a.phase) * 2.6f : 0f;
+                        a.visualChild.localPosition = new Vector3(0f, bob, 0f);
+                        a.visualChild.localRotation = Quaternion.Euler(0f, 180f, sway);
+                    }
                 }
             }
 

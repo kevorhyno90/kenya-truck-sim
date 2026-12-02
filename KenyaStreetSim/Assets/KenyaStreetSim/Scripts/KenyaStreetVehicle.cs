@@ -1083,13 +1083,14 @@ namespace KenyaStreetSim
             var kb = Keyboard.current;
             if (kb != null)
             {
+                bool inNairobiHub = RealWorld.KenyaRealWorldDriveController.ExternalDrivingActive != null;
                 if (kb.uKey.wasPressedThisFrame) ToggleEngineIgnition();
-                if (kb.gKey.wasPressedThisFrame) ToggleTransmissionMode();
-                // Real Bus Sequential Shifting: [M] or [.] = GEAR UP, [N] or [,] = GEAR DOWN (in RealWorld [M] opens the National Map!)
+                if (kb.gKey.wasPressedThisFrame && !inNairobiHub) ToggleTransmissionMode();
+                // Real Bus Sequential Shifting: [M] or [.] = GEAR UP, [N] or [,] = GEAR DOWN (in RealWorld [M] opens Map; in NairobiHub [N] cycles Target Hub!)
                 if ((kb.mKey.wasPressedThisFrame && RealWorld.KenyaRealWorldDriveController.Instance == null) || kb.periodKey.wasPressedThisFrame) ShiftGearUp();
-                else if (kb.nKey.wasPressedThisFrame || kb.commaKey.wasPressedThisFrame) ShiftGearDown();
+                else if ((kb.nKey.wasPressedThisFrame && !inNairobiHub) || kb.commaKey.wasPressedThisFrame) ShiftGearDown();
                 if (kb.f5Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
-                if (kb.f6Key.wasPressedThisFrame) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
+                if (kb.f6Key.wasPressedThisFrame && !inNairobiHub) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
                 if (kb.f7Key.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.CycleGenre();
                 if (kb.leftBracketKey.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.PrevTrack();
                 if (kb.rightBracketKey.wasPressedThisFrame) KenyaBusMusicPlayer.Instance?.NextTrack();
@@ -1101,12 +1102,13 @@ namespace KenyaStreetSim
                 else if (gp.leftShoulder.wasPressedThisFrame) ShiftGearDown();
             }
 #else
+            bool inNairobiHubLegacy = RealWorld.KenyaRealWorldDriveController.ExternalDrivingActive != null;
             if (Input.GetKeyDown(KeyCode.U)) ToggleEngineIgnition();
-            if (Input.GetKeyDown(KeyCode.G)) ToggleTransmissionMode();
+            if (Input.GetKeyDown(KeyCode.G) && !inNairobiHubLegacy) ToggleTransmissionMode();
             if (Input.GetKeyDown(KeyCode.M) && RealWorld.KenyaRealWorldDriveController.Instance == null) ShiftGearUp();
-            else if (Input.GetKeyDown(KeyCode.N)) ShiftGearDown();
+            else if (Input.GetKeyDown(KeyCode.N) && !inNairobiHubLegacy) ShiftGearDown();
             if (Input.GetKeyDown(KeyCode.F5)) KenyaStreetAudio.Instance?.PlayCustomParariraHorn();
-            if (Input.GetKeyDown(KeyCode.F6)) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
+            if (Input.GetKeyDown(KeyCode.F6) && !inNairobiHubLegacy) KenyaStreetAudio.Instance?.CycleCustomHornProfile();
             if (Input.GetKeyDown(KeyCode.F7)) KenyaBusMusicPlayer.Instance?.CycleGenre();
             if (Input.GetKeyDown(KeyCode.LeftBracket)) KenyaBusMusicPlayer.Instance?.PrevTrack();
             if (Input.GetKeyDown(KeyCode.RightBracket)) KenyaBusMusicPlayer.Instance?.NextTrack();
