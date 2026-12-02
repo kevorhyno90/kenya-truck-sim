@@ -289,13 +289,13 @@ namespace KenyaStreetSim.NairobiHub
         private static int BuildCbdTrafficSignals(
             Transform parent, NairobiLivingPropsController liveCtrl, KenyaRealWorldAssetBank bank, Material fallback)
         {
-            // 6 Working 3-Aspect Kenyan CBD Traffic Signals placed cleanly on sidewalk curbs!
+            // 6 Working 3-Aspect Kenyan CBD Traffic Signals placed cleanly on sidewalk curbs OUTSIDE roundabout rims!
             (Vector2 xz, float yaw)[] spots =
             {
-                (NairobiHubLayoutData.FromBackboneUV(+46f, +196f),  315f), // Kenyatta / Moi Ave
-                (NairobiHubLayoutData.FromBackboneUV(-146f, +196f), 315f), // Haile Selassie / Moi Ave
+                (NairobiHubLayoutData.FromBackboneUV(+26f,  +196f), 315f), // Approaching Kenyatta / Moi Roundabout
+                (NairobiHubLayoutData.FromBackboneUV(-126f, +196f), 315f), // Approaching Haile Selassie / Moi Roundabout
                 (NairobiHubLayoutData.FromBackboneUV(+266f, +196f), 315f), // University Way / Moi Ave
-                (NairobiHubLayoutData.FromBackboneUV(+46f, +376f),  315f), // Kenyatta / Tom Mboya
+                (NairobiHubLayoutData.FromBackboneUV(+46f,  +376f), 315f), // Kenyatta / Tom Mboya
                 (NairobiHubLayoutData.FromBackboneUV(-146f, +376f), 315f), // Haile Selassie / River Rd
                 (NairobiHubLayoutData.FromBackboneUV(+1165f, +42f), 135f)  // Westlands Ring Rd
             };
@@ -336,14 +336,15 @@ namespace KenyaStreetSim.NairobiHub
             var walkRoot = new GameObject("NairobiSidewalkPedestrians").transform;
             walkRoot.SetParent(parent, false);
 
-            // Walk strictly on the raised 3.5 m cabro sidewalks (offset = halfW + 1.8 m, ZERO road stepping!)
+            // Walk strictly on straight raised 3.5 m cabro sidewalks cleanly OUTSIDE all widened 26.5 m roundabout rims!
             (Vector2 a, Vector2 b, int count)[] strips =
             {
-                (NairobiHubLayoutData.FromBackboneUV(-120f, +220f), NairobiHubLayoutData.FromBackboneUV(+220f, +220f), 10), // Moi Ave NE walk
-                (NairobiHubLayoutData.FromBackboneUV(-120f, +200f), NairobiHubLayoutData.FromBackboneUV(+220f, +200f), 8),  // Moi Ave SW walk
-                (NairobiHubLayoutData.FromBackboneUV(+71f,  +55f),  NairobiHubLayoutData.FromBackboneUV(+71f,  +355f), 6),  // Kenyatta Ave walk
-                (NairobiHubLayoutData.FromBackboneUV(-149f, +55f),  NairobiHubLayoutData.FromBackboneUV(-149f, +355f), 6),  // Haile Selassie walk
-                (NairobiHubLayoutData.FromBackboneUV(+1190f, +35f), NairobiHubLayoutData.FromBackboneUV(+1190f, +240f), 4)  // Westlands walk
+                (NairobiHubLayoutData.FromBackboneUV(-122f, +221f), NairobiHubLayoutData.FromBackboneUV(+22f,  +221f), 8), // Moi Ave NE (between roundabouts)
+                (NairobiHubLayoutData.FromBackboneUV(-122f, +199f), NairobiHubLayoutData.FromBackboneUV(+22f,  +199f), 8), // Moi Ave SW (between roundabouts)
+                (NairobiHubLayoutData.FromBackboneUV(+98f,  +221f), NairobiHubLayoutData.FromBackboneUV(+245f, +221f), 6), // Moi Ave NE (North of Kenyatta)
+                (NairobiHubLayoutData.FromBackboneUV(+71f,  +55f),  NairobiHubLayoutData.FromBackboneUV(+71f,  +172f), 4), // Kenyatta Ave walk (South of RB)
+                (NairobiHubLayoutData.FromBackboneUV(-149f, +55f),  NairobiHubLayoutData.FromBackboneUV(-149f, +172f), 4), // Haile Selassie walk (South of RB)
+                (NairobiHubLayoutData.FromBackboneUV(+1190f, +35f), NairobiHubLayoutData.FromBackboneUV(+1190f, +165f), 4) // Westlands walk
             };
 
             int total = 0;

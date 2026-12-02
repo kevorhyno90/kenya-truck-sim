@@ -180,6 +180,7 @@ namespace KenyaStreetSim.NairobiHub
 
             for (int i = 0; i < zebraSpots.Length; i++)
             {
+                if (layout.IsNearAnyRoundaboutOrCrossroad(zebraSpots[i], 6.5f)) continue;
                 if (!FindNearestGroundSample(layout, zebraSpots[i], out var smp, out var rd)) continue;
                 float yaw = Mathf.Atan2(smp.tangent.x, smp.tangent.z);
                 float usableHalfW = Mathf.Max(4.5f, rd.halfWidth - 1.2f);

@@ -537,17 +537,20 @@ namespace KenyaStreetSim.NairobiHub
                 pierSpacing: 32f);
             roads.Add(sp);
 
-            // Add clean parallel ground collector link connecting ramp foot (|v| = 29.5) cleanly to lower arterial/cross-road
+            // Add clean parallel ground collector link connecting ramp foot (|v| = 29.5) and curving smoothly into lower carriageway (|v| = 11.5)!
             float uGround = isOffRamp ? uEnd : uStart;
             float uDir = Mathf.Sign(uEnd - uStart);
             var collPts = new List<Vector3>();
-            float c0 = uGround - uDir * 12f;
-            float c1 = uGround + uDir * 48f;
-            for (int i = 0; i <= 10; i++)
+            float c0 = uGround - uDir * 14f;
+            float c1 = uGround + uDir * 72f;
+            for (int i = 0; i <= 14; i++)
             {
-                float t = i / 10f;
+                float t = i / 14f;
                 float u = Mathf.Lerp(c0, c1, t);
-                Vector2 xz = FromBackboneUV(u, sideSign * 29.5f);
+                // Smooth S-curve merge from outer ramp collector (29.5 m) straight onto lower carriageway (11.5 m)
+                float mergeT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.42f, 1.0f, t));
+                float vAbs = Mathf.Lerp(29.5f, 11.5f, mergeT);
+                Vector2 xz = FromBackboneUV(u, sideSign * vAbs);
                 collPts.Add(new Vector3(xz.x, GroundRoadY, xz.y));
             }
             roads.Add(CreateSplineFromDensePoints(
@@ -557,7 +560,7 @@ namespace KenyaStreetSim.NairobiHub
                 collPts,
                 halfWidth: 5.0f,
                 deckThickness: 0f,
-                hasSidewalks: true,
+                hasSidewalks: false,
                 hasCenterMedian: false,
                 isOneWay: false,
                 isRestrictedExpressway: false,
@@ -585,44 +588,51 @@ namespace KenyaStreetSim.NairobiHub
 
         private void BuildCbdStreetGrid()
         {
-            // Authentic Nairobi CBD street grid cleanly positioned on the NE side of Uhuru Highway (v in [0, +460])
-            // plus Upper Hill corporate loop on the SW side past Uhuru Park (v = -240)!
+            // Authentic Nairobi CBD street grid cleanly bounded by Upper Hill Rd (v = -240) and Tom Mboya/River Rd (v = +390)
+            // with ZERO dangling dead-end stubs! Every single endpoint connects cleanly into an avenue or roundabout.
 
-            // 1) Haile Selassie Avenue (u = -160, running SW->NE straight under the Expressway!)
+            // 1) Haile Selassie Avenue (u = -160, running cleanly from Upper Hill Rd under Expressway to Tom Mboya!)
             AddStraightGroundBoulevard("Haile Selassie Avenue", NairobiSectorId.CbdHub,
-                FromBackboneUV(-160f, -240f), FromBackboneUV(-160f, +460f), halfW: 8.0f, median: true);
+                FromBackboneUV(-160f, -240f), FromBackboneUV(-160f, +390f), halfW: 8.0f, median: true);
 
-            // 2) Kenyatta Avenue (u = +60, stately central CBD spine from Serena/Upper Hill under Expressway to CBD!)
+            // 2) Kenyatta Avenue (u = +60, stately central CBD spine from Upper Hill under Expressway to Tom Mboya!)
             AddStraightGroundBoulevard("Kenyatta Avenue", NairobiSectorId.CbdHub,
-                FromBackboneUV(+60f, -240f), FromBackboneUV(+60f, +460f), halfW: 8.8f, median: true);
+                FromBackboneUV(+60f, -240f), FromBackboneUV(+60f, +390f), halfW: 8.8f, median: true);
 
-            // 3) University Way (u = +280, linking Uhuru Hwy & Central Park to Globe Roundabout!)
+            // 3) University Way (u = +280, linking Upper Hill, Uhuru Hwy & Central Park to Tom Mboya & Globe!)
             AddStraightGroundBoulevard("University Way", NairobiSectorId.CbdHub,
-                FromBackboneUV(+280f, -240f), FromBackboneUV(+280f, +460f), halfW: 8.0f, median: true);
+                FromBackboneUV(+280f, -240f), FromBackboneUV(+280f, +390f), halfW: 8.0f, median: true);
 
-            // 4) Moi Avenue (parallel to Uhuru Hwy at v = +210, iconic CBD commercial heart)
+            // 4) Moi Avenue (parallel to Uhuru Hwy at v = +210, connecting Bunyala/Enterprise cleanly to Museum Hill!)
             AddStraightGroundBoulevard("Moi Avenue", NairobiSectorId.CbdHub,
-                FromBackboneUV(-420f, +210f), FromBackboneUV(+460f, +210f), halfW: 8.0f, median: true);
+                FromBackboneUV(-420f, +210f), FromBackboneUV(+460f, +210f), halfW: 8.4f, median: true);
 
-            // 5) Tom Mboya Street / River Road (parallel at v = +390, bustling CBD matatu & trade corridor)
+            // 5) Tom Mboya Street / River Road (parallel at v = +390, cleanly joining Bunyala SE to Museum Hill NW!)
             AddStraightGroundBoulevard("Tom Mboya / River Road", NairobiSectorId.CbdHub,
-                FromBackboneUV(-380f, +390f), FromBackboneUV(+420f, +390f), halfW: 7.2f, median: false);
+                FromBackboneUV(-420f, +390f), FromBackboneUV(+460f, +390f), halfW: 7.4f, median: false);
 
-            // 6) Upper Hill Road / Ralph Bunche Rd (SW side past Uhuru Park at v = -240)
+            // 6) Upper Hill Road / Ralph Bunche Rd (SW side past Uhuru Park at v = -240, Bunyala -> University Way!)
             AddStraightGroundBoulevard("Upper Hill Road", NairobiSectorId.CbdHub,
-                FromBackboneUV(-420f, -240f), FromBackboneUV(+340f, -240f), halfW: 7.8f, median: false);
+                FromBackboneUV(-420f, -240f), FromBackboneUV(+280f, -240f), halfW: 7.8f, median: false);
 
-            // 7) Nyayo / Bunyala Link (u = -420, connecting Upper Hill, Nyayo, Lang'ata Rd & Industrial Area!)
+            // 7) Nyayo / Bunyala Link (u = -420, connecting Upper Hill, Lang'ata, Moi Ave, Enterprise & Tom Mboya!)
             AddStraightGroundBoulevard("Bunyala / Nyayo Link", NairobiSectorId.CbdHub,
-                FromBackboneUV(-420f, -240f), FromBackboneUV(-420f, +240f), halfW: 8.0f, median: true);
+                FromBackboneUV(-420f, -240f), FromBackboneUV(-420f, +390f), halfW: 8.0f, median: true);
 
-            // 8) Museum Hill Ground Cross-Link (u = +460, linking Westlands / Museum Hill Toll Plaza / Globe!)
+            // 8) Museum Hill Ground Cross-Link (u = +460, cleanly joining Uhuru Hwy SW to Tom Mboya & Globe Link!)
             AddStraightGroundBoulevard("Museum Hill Road", NairobiSectorId.NorthwestWestlands,
-                FromBackboneUV(+460f, -140f), FromBackboneUV(+460f, +340f), halfW: 8.2f, median: true);
+                FromBackboneUV(+460f, -12f), FromBackboneUV(+460f, +390f), halfW: 8.2f, median: true);
 
-            // 9) Ring Road Westlands (u = +1180, linking Westlands Hub / GTC to Waiyaki Way!)
-            AddStraightGroundBoulevard("Ring Road Westlands", NairobiSectorId.NorthwestWestlands,
-                FromBackboneUV(+1180f, -280f), FromBackboneUV(+1180f, +360f), halfW: 8.0f, median: true);
+            // 9) Ring Road Westlands – Parklands – Gigiri (zero stubs: connects Lavington <-> Westlands <-> Limuru/Gigiri!)
+            AddSmoothGroundRoad("Ring Road Westlands", NairobiRoadKind.CityBoulevard, NairobiSectorId.NorthwestWestlands,
+                new List<Vector2>
+                {
+                    new Vector2(-1240f, -45f),             // Joins Argwings Kodhek / Lavington cleanly!
+                    FromBackboneUV(+1180f, -140f),         // Westlands SW / Ring Rd Kilimani
+                    FromBackboneUV(+1180f, +140f),         // Westlands Hub / Sarit Centre
+                    new Vector2(-460f, 890f),              // Parklands
+                    new Vector2(-180f, 920f)               // Joins Limuru Rd – Gigiri UN Ave cleanly!
+                }, halfW: 8.0f, median: true);
         }
 
         private void BuildAllSaintsUpperHillViaduct()
@@ -723,15 +733,15 @@ namespace KenyaStreetSim.NairobiHub
                 pierSpacing: 34f));
 
             // Ground Muthaiga / Kiambu Cross-Arterial passing cleanly UNDER Muthaiga Flyover (+6.75 m headroom!)
-            Vector2 dirA2 = (pKasarani - pGlobe).normalized;
-            Vector2 perpA2 = new Vector2(-dirA2.y, dirA2.x);
+            // Connects cleanly from Juja Rd / Eastleigh (SE) all the way to Limuru / Red Hill Bypass (NW) with ZERO stubs!
             AddSmoothGroundRoad("Muthaiga – Kiambu Road", NairobiRoadKind.CityBoulevard, NairobiSectorId.NortheastThika,
                 new List<Vector2>
                 {
-                    pMuthaiga - perpA2 * 360f,
-                    pMuthaiga,
-                    pMuthaiga + perpA2 * 380f,
-                    new Vector2(560f, 1660f) // Connects cleanly to Northern Karura / Limuru Ring!
+                    new Vector2(1145f, 320f),  // Joins Juja Rd – Eastleigh – Buruburu cleanly!
+                    new Vector2(1110f, 740f),
+                    pMuthaiga,                 // Passes cleanly under Muthaiga Flyover!
+                    new Vector2(740f, 1400f),
+                    new Vector2(560f, 1685f)   // Joins Northern Limuru / Red Hill Bypass cleanly!
                 }, halfW: 7.5f, median: false);
         }
 
@@ -778,13 +788,15 @@ namespace KenyaStreetSim.NairobiHub
                 pierSpacing: 34f));
 
             // Ground Naivasha / King'ara Road passing cleanly UNDER the June 2026 Ngong-Naivasha Flyover!
+            // Starts cleanly on Argwings Kodhek / Lavington and ends cleanly on Southern Bypass (ZERO dead ends!)
             AddSmoothGroundRoad("Naivasha / King'ara Road", NairobiRoadKind.CityBoulevard, NairobiSectorId.SouthwestKaren,
                 new List<Vector2>
                 {
-                    new Vector2(-1320f, -620f),
-                    pNaivasha,
-                    new Vector2(-720f, -1340f),
-                    new Vector2(-560f, -1560f) // Connects cleanly to Southern Bypass!
+                    new Vector2(-1240f, -45f), // Joins Argwings Kodhek / Lavington cleanly!
+                    new Vector2(-1180f, -540f),
+                    pNaivasha,                 // Passes cleanly into Naivasha Under-Flyover Roundabout!
+                    new Vector2(-760f, -1320f),
+                    new Vector2(-560f, -1560f) // Joins Southern Bypass cleanly!
                 }, halfW: 7.4f, median: false);
 
             // Spoke 4B: Lang'ata Road from Nyayo -> Wilson Airport -> Nairobi National Park Main Gate -> Southern Bypass
@@ -794,7 +806,7 @@ namespace KenyaStreetSim.NairobiHub
                     FromBackboneUV(-420f, -240f),
                     new Vector2(65f, -690f),
                     new Vector2(-120f, -1080f),
-                    new Vector2(-340f, -1540f)
+                    new Vector2(-340f, -1560f) // Connects flush onto Southern Bypass!
                 }, halfW: 8.6f, median: true);
         }
 
@@ -865,21 +877,20 @@ namespace KenyaStreetSim.NairobiHub
                 hasPiers: true,
                 pierSpacing: 34f));
 
-            // 4) Industrial Area Enterprise / Jogoo Road running East from CBD/Nyayo cleanly UNDER Donholm Flyover!
+            // 4) Industrial Area Enterprise / Jogoo Road running East from CBD/Nyayo cleanly to Outering Rd / Donholm (ZERO outer stub!)
             AddSmoothGroundRoad("Enterprise / Jogoo Road (Industrial Area)", NairobiRoadKind.CityBoulevard, NairobiSectorId.SoutheastJkia,
                 new List<Vector2>
                 {
                     FromBackboneUV(-420f, +210f),
                     new Vector2(820f, -180f),
                     new Vector2(1260f, -150f),
-                    pDonholm,
-                    new Vector2(1940f, -100f)
+                    pDonholm                   // Ends cleanly AT Donholm / Outering Rd!
                 }, halfW: 8.2f, median: true);
         }
 
         private void BuildCompleteNairobiEstateCorridors()
         {
-            // 1) EAST WEDGE: Juja Road – Eastleigh 1st Ave – Buruburu – Outering Boulevard!
+            // 1) EAST WEDGE: Juja Road – Eastleigh 1st Ave – Buruburu – Outering Boulevard (0 m gaps!)
             AddSmoothGroundRoad("Juja Rd – Eastleigh 1st Ave – Buruburu", NairobiRoadKind.CityBoulevard, NairobiSectorId.NortheastThika,
                 new List<Vector2>
                 {
@@ -887,50 +898,51 @@ namespace KenyaStreetSim.NairobiHub
                     new Vector2(620f, 445f),   // Eastleigh 1st Ave / BBS Mall
                     new Vector2(960f, 355f),   // Eastleigh / Airbase
                     new Vector2(1320f, 285f),  // Buruburu / Umoja
-                    new Vector2(1690f, 220f)   // Joins Outering Rd cleanly!
+                    new Vector2(1665f, 220f)   // Joins Outering Rd flush!
                 }, halfW: 8.2f, median: true);
 
-            // 2) WEST WEDGE: Argwings Kodhek – Kilimani Yaya – Lavington – James Gichuru Boulevard!
+            // 2) WEST WEDGE: Argwings Kodhek – Kilimani Yaya – Lavington – Waiyaki Way / Southern Bypass (0 m gaps!)
             AddSmoothGroundRoad("Argwings Kodhek – Kilimani – Lavington", NairobiRoadKind.CityBoulevard, NairobiSectorId.SouthwestKaren,
                 new List<Vector2>
                 {
-                    FromBackboneUV(-150f, -240f), // Upper Hill / Valley Rd link
+                    FromBackboneUV(-160f, -240f), // Joins Haile Selassie / Upper Hill Rd cleanly!
                     new Vector2(-460f, -210f),    // Hurlingham
                     new Vector2(-820f, -175f),    // Kilimani / Yaya Centre
                     new Vector2(-1240f, -45f),    // Lavington Mall
-                    new Vector2(-1475f, 340f),    // James Gichuru / Muthangari
-                    new Vector2(-1480f, 760f)     // Joins Westlands / Waiyaki Way!
+                    new Vector2(-1580f, 420f),    // James Gichuru / Muthangari
+                    new Vector2(-1760f, 840f)     // Joins Southern Bypass / Westlands Western Ring flush!
                 }, halfW: 8.2f, median: true);
 
-            // 3) WEST CROSS-LINK: Ring Road Kilimani – Kileleshwa – Westlands!
+            // 3) WEST CROSS-LINK: Ring Road Kilimani – Kileleshwa – Westlands (0 m gaps!)
             AddSmoothGroundRoad("Ring Road Kilimani – Kileleshwa", NairobiRoadKind.CityBoulevard, NairobiSectorId.NorthwestWestlands,
                 new List<Vector2>
                 {
-                    FromBackboneUV(+1180f, -40f), // Westlands Ring Rd
-                    new Vector2(-855f, 420f),     // Kileleshwa Riverside
-                    new Vector2(-820f, -175f),    // Kilimani Yaya intersection
-                    new Vector2(-780f, -760f)     // Joins Ngong Rd cleanly!
+                    FromBackboneUV(+1180f, -140f), // Joins Ring Rd Westlands cleanly!
+                    new Vector2(-855f, 420f),      // Kileleshwa Riverside
+                    new Vector2(-820f, -175f),     // Kilimani Yaya intersection
+                    new Vector2(-780f, -760f)      // Joins Ngong Rd cleanly!
                 }, halfW: 7.4f, median: false);
 
-            // 4) NORTH WEDGE: Limuru Road – Gigiri UN Ave – Village Market – Runda Boulevard!
+            // 4) NORTH WEDGE: Limuru Road – Gigiri UN Ave – Village Market – Runda Boulevard (0 m gaps!)
             AddSmoothGroundRoad("Limuru Rd – Gigiri UN Ave – Runda", NairobiRoadKind.CityBoulevard, NairobiSectorId.NorthwestWestlands,
                 new List<Vector2>
                 {
-                    new Vector2(-315f, 595f),  // Museum Hill / Parklands
-                    new Vector2(-180f, 920f),  // Parklands / City Park
-                    new Vector2(-85f,  1220f), // UN Headquarters Gigiri & Village Market
-                    new Vector2(140f,  1500f), // Runda Estate
-                    new Vector2(315f,  1685f)  // Joins Northern Bypass / Karura Forest!
+                    FromBackboneUV(+460f, +25f), // Starts cleanly on Museum Hill Road / Waiyaki Way!
+                    new Vector2(-245f, 640f),    // Parklands
+                    new Vector2(-180f, 920f),    // Joins Ring Rd Westlands–Parklands cleanly!
+                    new Vector2(-85f,  1220f),   // UN Headquarters Gigiri & Village Market
+                    new Vector2(140f,  1500f),   // Runda Estate
+                    new Vector2(320f,  1700f)    // Joins Northern Limuru / Red Hill Bypass flush!
                 }, halfW: 8.0f, median: true);
 
-            // 5) SOUTH-CENTRAL WEDGE: South C – Nyayo Stadium – Wilson Airport Link!
+            // 5) SOUTH-CENTRAL WEDGE: South C – Nyayo Stadium – Wilson Airport Link (0 m gaps!)
             AddSmoothGroundRoad("South C – Wilson Airport – Nyayo Blvd", NairobiRoadKind.CityBoulevard, NairobiSectorId.SoutheastJkia,
                 new List<Vector2>
                 {
-                    FromBackboneUV(-640f, -24f), // Mombasa Rd / Capital Centre
+                    FromBackboneUV(-640f, -11f), // Starts cleanly on Mombasa Rd SW Carriageway!
                     new Vector2(290f, -760f),    // South B / South C Mugoya
                     new Vector2(40f,  -1040f),   // South C / Lang'ata approach
-                    new Vector2(-150f, -1120f)   // Joins Lang'ata Rd right beside Wilson Airport!
+                    new Vector2(-120f, -1080f)   // Joins Lang'ata Road flush right beside Wilson Airport!
                 }, halfW: 7.4f, median: false);
         }
 
@@ -974,48 +986,49 @@ namespace KenyaStreetSim.NairobiHub
 
         private void BuildRoundabouts()
         {
-            // Verified right-side-up 3D Kenyan roundabouts placed strictly clear of Expressway piers!
+            // Wide, bus-friendly multi-lane 3D Kenyan roundabouts (15–16 m circulating carriageway = 3 full lanes!)
+            // Strictly clear of Expressway piers, with flared road approaches and open outer curb entrances!
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "Globe Cinema Roundabout",
-                center = new Vector2(160f, 410f),
-                innerRadius = 12f, outerRadius = 25f, hasMonument = true, sector = NairobiSectorId.CbdHub
+                center = new Vector2(160f, 410f), y = GroundRoadY,
+                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.CbdHub
             });
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "Haile Selassie / Moi Ave Roundabout",
-                center = FromBackboneUV(-160f, +210f),
-                innerRadius = 8.5f, outerRadius = 18.5f, hasMonument = false, sector = NairobiSectorId.CbdHub
+                center = FromBackboneUV(-160f, +210f), y = GroundRoadY,
+                innerRadius = 11.5f, outerRadius = 26.5f, hasMonument = false, sector = NairobiSectorId.CbdHub
             });
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "Kenyatta / Moi Ave Roundabout",
-                center = FromBackboneUV(+60f, +210f),
-                innerRadius = 8.5f, outerRadius = 18.5f, hasMonument = true, sector = NairobiSectorId.CbdHub
+                center = FromBackboneUV(+60f, +210f), y = GroundRoadY,
+                innerRadius = 11.5f, outerRadius = 26.5f, hasMonument = true, sector = NairobiSectorId.CbdHub
             });
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "Naivasha Rd Under-Flyover Roundabout",
-                center = new Vector2(-1020f, -980f),
-                innerRadius = 10f, outerRadius = 22f, hasMonument = false, sector = NairobiSectorId.SouthwestKaren
+                center = new Vector2(-1020f, -980f), y = GroundRoadY,
+                innerRadius = 13.0f, outerRadius = 28.5f, hasMonument = false, sector = NairobiSectorId.SouthwestKaren
             });
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "Karen / Bomas Roundabout",
-                center = new Vector2(-1540f, -1420f),
-                innerRadius = 13f, outerRadius = 26f, hasMonument = true, sector = NairobiSectorId.SouthwestKaren
+                center = new Vector2(-1540f, -1420f), y = GroundRoadY,
+                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.SouthwestKaren
             });
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "Kasarani / Thika Rd Hub Roundabout",
-                center = new Vector2(1540f, 1580f),
-                innerRadius = 13f, outerRadius = 26f, hasMonument = true, sector = NairobiSectorId.NortheastThika
+                center = new Vector2(1540f, 1580f), y = GroundRoadY,
+                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.NortheastThika
             });
             roundabouts.Add(new NairobiRoundaboutDef
             {
                 name = "JKIA Airport Gateway Roundabout",
-                center = FromBackboneUV(-2120f, 0f),
-                innerRadius = 13f, outerRadius = 26f, hasMonument = true, sector = NairobiSectorId.SoutheastJkia
+                center = FromBackboneUV(-2120f, 0f), y = GroundRoadY,
+                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.SoutheastJkia
             });
         }
 
@@ -1579,6 +1592,11 @@ namespace KenyaStreetSim.NairobiHub
             {
                 float d = Vector2.Distance(pt, new Vector2(servicePois[i].position.x, servicePois[i].position.z));
                 if (d < padClear) padClear = d;
+            }
+            for (int i = 0; i < roundabouts.Count; i++)
+            {
+                float d = Vector2.Distance(pt, roundabouts[i].center) - roundabouts[i].outerRadius;
+                if (d < padClear) padClear = Mathf.Max(0f, d);
             }
             if (padClear <= 32f) return 0f;
 

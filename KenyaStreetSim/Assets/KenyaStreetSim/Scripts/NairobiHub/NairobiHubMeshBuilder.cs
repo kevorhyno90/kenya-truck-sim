@@ -50,7 +50,7 @@ namespace KenyaStreetSim.NairobiHub
             for (int r = 0; r < layout.roads.Count; r++)
             {
                 BuildSplineGeometry(
-                    layout, layout.roads[r],
+                    layout, layout.roads[r], r,
                     tarmacGround, tarmacElevated, murramOffRoad, cabroWalks, concreteCurbs,
                     viaductBox, viaductWalls, whiteLines, yellowLines, arch);
             }
@@ -58,12 +58,12 @@ namespace KenyaStreetSim.NairobiHub
             // 4. Build Landscaped Central Median along the Lower Backbone (with green floral hedges between piers!)
             BuildBackboneCentralMedian(layout, concreteCurbs, grassDomes, arch);
 
-            // 5. Build Verified Right-Side-Up 3D Kenyan Roundabouts
+            // 5. Build Verified Right-Side-Up Multi-Lane 3D Kenyan Roundabouts (with open road mouths & outer perimeter curbs!)
             for (int i = 0; i < layout.roundabouts.Count; i++)
             {
                 BuildRoundabout3D(
-                    layout.roundabouts[i],
-                    tarmacGround, concreteCurbs, blackKerbs, whiteLines, grassDomes, arch);
+                    layout, layout.roundabouts[i],
+                    tarmacGround, cabroWalks, concreteCurbs, blackKerbs, whiteLines, yellowLines, grassDomes, arch);
             }
 
             // 6. Emit batched meshes cleanly onto worldRoot
@@ -169,6 +169,7 @@ namespace KenyaStreetSim.NairobiHub
         private static void BuildSplineGeometry(
             NairobiHubLayoutData layout,
             NairobiRoadSpline sp,
+            int roadIdx,
             KenyaArchitectureMeshBuilder.Bucket tarmacGround,
             KenyaArchitectureMeshBuilder.Bucket tarmacElevated,
             KenyaArchitectureMeshBuilder.Bucket murramOffRoad,
@@ -200,26 +201,82 @@ namespace KenyaStreetSim.NairobiHub
 
                 Vector3 rA = new Vector3(a.rightXZ.x, 0f, a.rightXZ.y);
                 Vector3 rB = new Vector3(b.rightXZ.x, 0f, b.rightXZ.y);
+                Vector2 midXZ = new Vector2((a.position.x + b.position.x) * 0.5f, (a.position.z + b.position.z) * 0.5f);
+                Vector2 aXZ = new Vector2(a.position.x, a.position.z);
+                Vector2 bXZ = new Vector2(b.position.x, b.position.z);
+                Vector2 selfTan = new Vector2(b.position.x - a.position.x, b.position.z - a.position.z);
+                if (selfTan.sqrMagnitude > 0.0001f) selfTan.Normalize();
 
-                // Tiny vertical layering bias so elevated decks never z-fight at ground touchdowns,
-                // and secondary city streets sit cleanly flush with primary arterials
+                // =============================================================
+                // ROUNDABOUT CUTOUT & BELL-MOUTH FLARE (Ground roads only!)
+                // Eliminates medians/sidewalks/stripes cutting through roundabouts
+                // and smoothly flares approaching road widths right into the 3-lane ring!
+                // =============================================================
+                bool inRoundaboutFlare = false;
+                float flareA = 0f, flareB = 0f;
+                if (!elevSeg && !isOffRoad)
+                {
+                    bool skipInsideIsland = false;
+                    for (int rbIdx = 0; rbIdx < layout.roundabouts.Count; rbIdx++)
+                    {
+                        var rb = layout.roundabouts[rbIdx];
+                        float dMid = Vector2.Distance(midXZ, rb.center);
+                        if (dMid < rb.innerRadius + 0.6f)
+                        {
+                            skipInsideIsland = true;
+                            break;
+                        }
+                        if (dMid < rb.outerRadius + 11.0f)
+                        {
+                            inRoundaboutFlare = true;
+                            float dA = Vector2.Distance(aXZ, rb.center);
+                            float dB = Vector2.Distance(bXZ, rb.center);
+                            float maxBell = Mathf.Clamp(rb.outerRadius * 0.16f, 2.8f, 4.4f);
+                            flareA = Mathf.Max(flareA, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(rb.outerRadius + 11f, rb.outerRadius - 1f, dA)) * maxBell);
+                            flareB = Mathf.Max(flareB, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(rb.outerRadius + 11f, rb.outerRadius - 1f, dB)) * maxBell);
+                        }
+                    }
+                    if (skipInsideIsland) continue;
+                }
+
+                // =============================================================
+                // GROUND CROSS-INTERSECTION CLEARANCE CHECK
+                // Cleanly opens medians, sidewalks, curbs & lane stripes wherever
+                // two ground roads cross — ZERO overlapping curbs or z-fighting!
+                // =============================================================
+                float distToCrossEdge = 999f;
+                if (!elevSeg && !isOffRoad)
+                {
+                    distToCrossEdge = GetDistanceToCrossingGroundRoadEdge(layout, sp, midXZ, selfTan);
+                }
+                bool suppressStripes   = inRoundaboutFlare || distToCrossEdge < 2.0f;
+                bool suppressSidewalks = inRoundaboutFlare || distToCrossEdge < 4.2f;
+                bool suppressMedian    = inRoundaboutFlare || distToCrossEdge < 6.2f;
+
+                // Deterministic micro-Y layering by road hierarchy (+ small per-road tie-breaker) so crossing asphalt NEVER z-fights!
                 float yBias = 0f;
-                if (isOffRoad) yBias = -0.012f;
-                else if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard) yBias = -0.008f;
-                else if (!elevSeg && sp.kind == NairobiRoadKind.Superhighway) yBias = -0.004f;
-                else if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = +0.006f;
+                if (isOffRoad) yBias = -0.014f;
+                else if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = +0.008f;
+                else if (!elevSeg)
+                {
+                    float tier = sp.kind == NairobiRoadKind.ArterialCarriageway ? +0.009f
+                               : (sp.kind == NairobiRoadKind.Superhighway ? +0.005f : 0.000f);
+                    yBias = tier + (roadIdx % 5) * 0.0007f;
+                }
 
                 Vector3 pA = a.position + Vector3.up * yBias;
                 Vector3 pB = b.position + Vector3.up * yBias;
 
                 // Driving asphalt/murram deck (strict +Y upward winding: left0, right0, left1, right1!)
-                Vector3 lA = pA - rA * hw;
-                Vector3 rrA = pA + rA * hw;
-                Vector3 lB = pB - rB * hw;
-                Vector3 rrB = pB + rB * hw;
+                float hwA = hw + flareA;
+                float hwB = hw + flareB;
+                Vector3 lA = pA - rA * hwA;
+                Vector3 rrA = pA + rA * hwA;
+                Vector3 lB = pB - rB * hwB;
+                Vector3 rrB = pB + rB * hwB;
                 float u0 = a.sDist * 0.08f;
                 float u1 = b.sDist * 0.08f;
-                tarmac.AddQuad(lA, rrA, lB, rrB, new Vector2(0f, u0), new Vector2(hw * 0.25f, u0), new Vector2(0f, u1), new Vector2(hw * 0.25f, u1));
+                tarmac.AddQuad(lA, rrA, lB, rrB, new Vector2(0f, u0), new Vector2(hwA * 0.25f, u0), new Vector2(0f, u1), new Vector2(hwB * 0.25f, u1));
 
                 // Karura Forest Off-Road Track: rustic KFS trail posts every 28 m, NO painted urban tarmac markings!
                 if (isOffRoad)
@@ -241,37 +298,43 @@ namespace KenyaStreetSim.NairobiHub
                     continue;
                 }
 
-                // Yellow outer shoulder edge lines (+0.024 m above asphalt)
+                // Yellow outer shoulder edge lines (+0.024 m above asphalt — cleanly opened at intersections & roundabouts!)
                 float edgeIn = hw - 0.34f;
-                AddRoadRibbon(yellowLines, pA, pB, rA, rB, -edgeIn - 0.14f, -edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
-                AddRoadRibbon(yellowLines, pA, pB, rA, rB, +edgeIn - 0.14f, +edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
-
-                // Phase 3: Crisp Emerald-Green CBD PSV / Bus Priority Lane markings on Moi, Kenyatta & Haile Selassie Aves!
-                if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard &&
-                    (sp.name.Contains("Moi Avenue") || sp.name.Contains("Kenyatta Avenue") || sp.name.Contains("Haile Selassie Avenue")))
+                if (!suppressStripes)
                 {
-                    AddRoadRibbon(arch.canopyAccent, pA, pB, rA, rB, -edgeIn + 0.25f, -edgeIn + 0.65f, 0.026f, a.sDist, b.sDist);
-                    AddRoadRibbon(arch.canopyAccent, pA, pB, rA, rB, +edgeIn - 0.65f, +edgeIn - 0.25f, 0.026f, a.sDist, b.sDist);
+                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, -edgeIn - 0.14f, -edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, +edgeIn - 0.14f, +edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+
+                    // Phase 3: Crisp Emerald-Green CBD PSV / Bus Priority Lane markings on Moi, Kenyatta & Haile Selassie Aves!
+                    if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard &&
+                        (sp.name.Contains("Moi Avenue") || sp.name.Contains("Kenyatta Avenue") || sp.name.Contains("Haile Selassie Avenue")))
+                    {
+                        AddRoadRibbon(arch.canopyAccent, pA, pB, rA, rB, -edgeIn + 0.25f, -edgeIn + 0.65f, 0.026f, a.sDist, b.sDist);
+                        AddRoadRibbon(arch.canopyAccent, pA, pB, rA, rB, +edgeIn - 0.65f, +edgeIn - 0.25f, 0.026f, a.sDist, b.sDist);
+                    }
                 }
 
-                // Centerline / dashed lane dividers
+                // Centerline / dashed lane dividers (cleanly suppressed inside intersections & roundabout flares!)
                 bool dashOn = ((int)(a.sDist / 6.5f) % 2) == 0;
                 if (sp.hasCenterMedian)
                 {
-                    // Solid double-yellow median edge stripes flanking the central jersey/kerb divider
-                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, -0.58f, -0.40f, 0.026f, a.sDist, b.sDist);
-                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, +0.40f, +0.58f, 0.026f, a.sDist, b.sDist);
-                    // Crisp low central precast Jersey divider on Expressway & major superhighways
-                    if (elevSeg || sp.kind == NairobiRoadKind.ExpresswayViaduct)
+                    if (!suppressMedian)
                     {
-                        AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, 0f, 0.36f, 0.72f);
-                    }
-                    else
-                    {
-                        AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, -0.38f, +0.38f, 0.20f);
+                        // Solid double-yellow median edge stripes flanking the central jersey/kerb divider
+                        AddRoadRibbon(yellowLines, pA, pB, rA, rB, -0.58f, -0.40f, 0.026f, a.sDist, b.sDist);
+                        AddRoadRibbon(yellowLines, pA, pB, rA, rB, +0.40f, +0.58f, 0.026f, a.sDist, b.sDist);
+                        // Crisp low central precast Jersey divider on Expressway & major superhighways
+                        if (elevSeg || sp.kind == NairobiRoadKind.ExpresswayViaduct)
+                        {
+                            AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, 0f, 0.36f, 0.72f);
+                        }
+                        else
+                        {
+                            AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, -0.38f, +0.38f, 0.20f);
+                        }
                     }
                     // Dashed lane dividers in each direction (2 or 3 lanes per side)
-                    if (dashOn)
+                    if (dashOn && !suppressStripes)
                     {
                         float midLane = hw * 0.50f;
                         AddRoadRibbon(whiteLines, pA, pB, rA, rB, -midLane - 0.09f, -midLane + 0.09f, 0.025f, a.sDist, b.sDist);
@@ -281,7 +344,7 @@ namespace KenyaStreetSim.NairobiHub
                 else if (sp.isDualCarriagewayHalf)
                 {
                     // 3-lane one-way carriageway (Mombasa Rd / Uhuru Hwy / Waiyaki Way): 2 dashed white lane lines!
-                    if (dashOn)
+                    if (dashOn && !suppressStripes)
                     {
                         float l1 = -hw * 0.33f;
                         float l2 = +hw * 0.33f;
@@ -289,7 +352,7 @@ namespace KenyaStreetSim.NairobiHub
                         AddRoadRibbon(whiteLines, pA, pB, rA, rB, l2 - 0.09f, l2 + 0.09f, 0.025f, a.sDist, b.sDist);
                     }
                 }
-                else if (dashOn)
+                else if (dashOn && !suppressStripes)
                 {
                     // Two-lane street or ramp centerline
                     if (sp.isOneWay)
@@ -298,8 +361,8 @@ namespace KenyaStreetSim.NairobiHub
                         AddRoadRibbon(yellowLines, pA, pB, rA, rB, -0.10f, +0.10f, 0.025f, a.sDist, b.sDist);
                 }
 
-                // GROUND ROAD: Cabro NMT pedestrian sidewalks + precast curbs (strictly outside ground roads!)
-                if (!elevSeg && sp.hasSidewalks)
+                // GROUND ROAD: Cabro NMT pedestrian sidewalks + precast curbs (cleanly opened at intersections & roundabout flares!)
+                if (!elevSeg && sp.hasSidewalks && !suppressSidewalks)
                 {
                     float walkW = (sp.kind == NairobiRoadKind.ArterialCarriageway || sp.kind == NairobiRoadKind.Superhighway) ? 3.5f : 2.6f;
                     // On dual carriageway halves, only place pedestrian cabro sidewalk on the OUTER side (not inside the central median!)
@@ -348,7 +411,6 @@ namespace KenyaStreetSim.NairobiHub
                     float clearH = mid.y - deckDepth - NairobiHubLayoutData.GroundRoadY;
                     if (clearH >= 3.4f)
                     {
-                        Vector2 midXZ = new Vector2(mid.x, mid.z);
                         bool skip = false;
                         if (sp.kind == NairobiRoadKind.ExpresswayViaduct && layout.ShouldSkipBackbonePier(midXZ))
                             skip = true;
@@ -446,6 +508,68 @@ namespace KenyaStreetSim.NairobiHub
             return false;
         }
 
+        /// <summary>
+        /// Computes clearance from a ground road segment to the carriageway edge of any crossing/non-parallel ground road.
+        /// Used to cleanly open medians, sidewalks, curbs & lane stripes at every Nairobi intersection!
+        /// </summary>
+        private static float GetDistanceToCrossingGroundRoadEdge(
+            NairobiHubLayoutData layout, NairobiRoadSpline self, Vector2 pt, Vector2 selfTan)
+        {
+            float minEdgeDist = 999f;
+            for (int r = 0; r < layout.roads.Count; r++)
+            {
+                var other = layout.roads[r];
+                if (other == self || other.kind == NairobiRoadKind.ExpresswayViaduct || other.kind == NairobiRoadKind.OffRoadTrack)
+                    continue;
+                // Two parallel halves of the same dual carriageway never cross each other
+                if (self.isDualCarriagewayHalf && other.isDualCarriagewayHalf) continue;
+
+                for (int s = 0; s < other.samples.Count - 1; s++)
+                {
+                    var sa = other.samples[s];
+                    var sb = other.samples[s + 1];
+                    if (sa.isElevated || sb.isElevated || sa.position.y > NairobiHubLayoutData.GroundRoadY + 0.55f) continue;
+
+                    Vector2 oa = new Vector2(sa.position.x, sa.position.z);
+                    Vector2 ob = new Vector2(sb.position.x, sb.position.z);
+                    float d = NairobiHubLayoutData.DistPointToSegmentXZ(pt, oa, ob);
+                    float edgeD = d - other.halfWidth;
+                    if (edgeD >= minEdgeDist || edgeD > 7.5f) continue;
+
+                    // Ignore parallel adjacent collectors running side-by-side unless actually merging into the tarmac!
+                    Vector2 oTan = ob - oa;
+                    if (oTan.sqrMagnitude > 0.0001f) oTan.Normalize();
+                    if (Mathf.Abs(Vector2.Dot(selfTan, oTan)) > 0.90f && edgeD > 0.4f) continue;
+
+                    minEdgeDist = edgeD;
+                }
+            }
+            return minEdgeDist;
+        }
+
+        /// <summary>
+        /// Checks if a point on a roundabout's outer perimeter rim sits inside an entering/exiting road mouth
+        /// so outer curbs & yellow shoulder rings cleanly OPEN at every approach lane!
+        /// </summary>
+        private static bool IsRoundaboutRimOpenForRoad(NairobiHubLayoutData layout, NairobiRoundaboutDef rb, Vector2 rimPt)
+        {
+            for (int r = 0; r < layout.roads.Count; r++)
+            {
+                var rd = layout.roads[r];
+                if (rd.kind == NairobiRoadKind.ExpresswayViaduct || rd.kind == NairobiRoadKind.OffRoadTrack) continue;
+                for (int s = 0; s < rd.samples.Count - 1; s++)
+                {
+                    var sa = rd.samples[s];
+                    var sb = rd.samples[s + 1];
+                    if (sa.isElevated || sb.isElevated || sa.position.y > NairobiHubLayoutData.GroundRoadY + 0.55f) continue;
+                    float d = NairobiHubLayoutData.DistPointToSegmentXZ(
+                        rimPt, new Vector2(sa.position.x, sa.position.z), new Vector2(sb.position.x, sb.position.z));
+                    if (d < rd.halfWidth + 3.8f) return true;
+                }
+            }
+            return false;
+        }
+
         // =====================================================================
         // 3. LOWER BACKBONE CENTRAL LANDSCAPED MEDIAN (4.2 m GREEN PIER ISLAND)
         // =====================================================================
@@ -482,25 +606,32 @@ namespace KenyaStreetSim.NairobiHub
         }
 
         // =====================================================================
-        // 4. VERIFIED +Y UPWARD 3D KENYAN ROUNDABOUTS
+        // 4. VERIFIED +Y UPWARD MULTI-LANE 3D KENYAN ROUNDABOUTS
+        //    (Wide 3-lane circulating tarmac + 2 dashed white circular lane rings +
+        //     outer perimeter curbs/walkways cleanly OPEN at every entering road mouth!)
         // =====================================================================
         private static void BuildRoundabout3D(
+            NairobiHubLayoutData layout,
             NairobiRoundaboutDef rb,
             KenyaArchitectureMeshBuilder.Bucket tarmac,
+            KenyaArchitectureMeshBuilder.Bucket cabroWalks,
             KenyaArchitectureMeshBuilder.Bucket curbs,
             KenyaArchitectureMeshBuilder.Bucket blackKerbs,
             KenyaArchitectureMeshBuilder.Bucket whiteLines,
+            KenyaArchitectureMeshBuilder.Bucket yellowLines,
             KenyaArchitectureMeshBuilder.Bucket grass,
             KenyaArchitectureMeshBuilder arch)
         {
-            const int segs = 40;
-            float y = rb.y + 0.036f; // Cleanly covers incoming road lane stripes inside roundabout!
+            const int segs = 48;
+            float baseY = rb.y > 0.01f ? rb.y : NairobiHubLayoutData.GroundRoadY;
+            float y = baseY + 0.022f; // Proudly flush above all approaching road decks — ZERO buried tarmac or z-fighting!
             Vector3 c = new Vector3(rb.center.x, y, rb.center.y);
             float rIn = rb.innerRadius;
             float rOut = rb.outerRadius;
-            float rMid = (rIn + rOut) * 0.5f;
+            float rLane1 = Mathf.Lerp(rIn, rOut, 0.34f);
+            float rLane2 = Mathf.Lerp(rIn, rOut, 0.67f);
 
-            Vector3 domeApex = c + Vector3.up * 1.15f;
+            Vector3 domeApex = c + Vector3.up * 1.18f;
 
             for (int i = 0; i < segs; i++)
             {
@@ -509,20 +640,70 @@ namespace KenyaStreetSim.NairobiHub
                 Vector3 d0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
                 Vector3 d1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
 
-                // Circulating dark tarmac apron — VERIFIED +Y UPWARD WINDING: AddQuad(i0, o0, i1, o1)!
+                // Wide 3-lane circulating dark tarmac ring — VERIFIED +Y UPWARD WINDING: AddQuad(i0, o0, i1, o1)!
                 tarmac.AddQuad(
-                    c + d0 * rIn, c + d0 * rOut,
-                    c + d1 * rIn, c + d1 * rOut,
-                    new Vector2(0f, i), new Vector2(2f, i), new Vector2(0f, i + 1), new Vector2(2f, i + 1));
+                    c + d0 * rIn, c + d0 * (rOut + 0.6f),
+                    c + d1 * rIn, c + d1 * (rOut + 0.6f),
+                    new Vector2(0f, i), new Vector2(3f, i), new Vector2(0f, i + 1), new Vector2(3f, i + 1));
 
-                // Dashed white circulating lane divider
+                // Inner yellow edge stripe around the central island
+                yellowLines.AddQuad(
+                    c + d0 * (rIn + 0.25f) + Vector3.up * 0.024f,
+                    c + d0 * (rIn + 0.48f) + Vector3.up * 0.024f,
+                    c + d1 * (rIn + 0.25f) + Vector3.up * 0.024f,
+                    c + d1 * (rIn + 0.48f) + Vector3.up * 0.024f,
+                    Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+                // TWO concentric dashed white circulating lane dividers (clearly marking 3 full circular lanes!)
                 if (i % 2 == 0)
                 {
                     whiteLines.AddQuad(
-                        c + d0 * (rMid - 0.11f) + Vector3.up * 0.025f,
-                        c + d0 * (rMid + 0.11f) + Vector3.up * 0.025f,
-                        c + d1 * (rMid - 0.11f) + Vector3.up * 0.025f,
-                        c + d1 * (rMid + 0.11f) + Vector3.up * 0.025f,
+                        c + d0 * (rLane1 - 0.11f) + Vector3.up * 0.025f,
+                        c + d0 * (rLane1 + 0.11f) + Vector3.up * 0.025f,
+                        c + d1 * (rLane1 - 0.11f) + Vector3.up * 0.025f,
+                        c + d1 * (rLane1 + 0.11f) + Vector3.up * 0.025f,
+                        Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                    whiteLines.AddQuad(
+                        c + d0 * (rLane2 - 0.11f) + Vector3.up * 0.025f,
+                        c + d0 * (rLane2 + 0.11f) + Vector3.up * 0.025f,
+                        c + d1 * (rLane2 - 0.11f) + Vector3.up * 0.025f,
+                        c + d1 * (rLane2 + 0.11f) + Vector3.up * 0.025f,
+                        Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                }
+
+                // Outer perimeter yellow shoulder stripe, raised concrete curb & cabro sidewalk —
+                // automatically OPEN wherever an incoming/outgoing road connects to the roundabout!
+                float aMid = (a0 + a1) * 0.5f;
+                Vector2 rimMidXZ = rb.center + new Vector2(Mathf.Cos(aMid), Mathf.Sin(aMid)) * (rOut + 1.5f);
+                bool roadMouthOpen = IsRoundaboutRimOpenForRoad(layout, rb, rimMidXZ);
+                if (!roadMouthOpen)
+                {
+                    yellowLines.AddQuad(
+                        c + d0 * (rOut - 0.48f) + Vector3.up * 0.024f,
+                        c + d0 * (rOut - 0.24f) + Vector3.up * 0.024f,
+                        c + d1 * (rOut - 0.48f) + Vector3.up * 0.024f,
+                        c + d1 * (rOut - 0.24f) + Vector3.up * 0.024f,
+                        Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+                    // Raised outer concrete kerb + 2.8 m cabro sidewalk framing the roundabout corners!
+                    Vector3 oc0 = c + d0 * rOut + Vector3.up * 0.14f;
+                    Vector3 oc1 = c + d1 * rOut + Vector3.up * 0.14f;
+                    Vector3 ow0 = c + d0 * (rOut + 0.35f) + Vector3.up * 0.14f;
+                    Vector3 ow1 = c + d1 * (rOut + 0.35f) + Vector3.up * 0.14f;
+                    Vector3 os0 = c + d0 * (rOut + 3.1f) + Vector3.up * 0.14f;
+                    Vector3 os1 = c + d1 * (rOut + 3.1f) + Vector3.up * 0.14f;
+                    curbs.AddQuad(oc0, ow0, oc1, ow1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                    curbs.AddQuad(c + d0 * rOut, c + d1 * rOut, oc0, oc1, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                    cabroWalks.AddQuad(ow0, os0, ow1, os1, new Vector2(0f, i), new Vector2(1f, i), new Vector2(0f, i + 1), new Vector2(1f, i + 1));
+                }
+                else if (i % 2 == 0)
+                {
+                    // Subtle white give-way yield bar across road entrance mouth!
+                    whiteLines.AddQuad(
+                        c + d0 * (rOut - 0.35f) + Vector3.up * 0.025f,
+                        c + d0 * (rOut + 0.05f) + Vector3.up * 0.025f,
+                        c + d1 * (rOut - 0.35f) + Vector3.up * 0.025f,
+                        c + d1 * (rOut + 0.05f) + Vector3.up * 0.025f,
                         Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
                 }
 
