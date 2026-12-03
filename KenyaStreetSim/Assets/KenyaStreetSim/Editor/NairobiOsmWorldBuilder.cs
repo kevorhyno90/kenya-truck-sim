@@ -332,15 +332,18 @@ namespace KenyaStreetSim.Editor
                             : rd.roadClass == 7 ? 0.18f
                             : 0.14f;
 
-                int n = rd.pts.Length;
+                // Subdivide any long straight OSM polyline segments (> 80 m) so PhysX MeshColliders
+                // never receive >500 m triangles and long highways/viaducts follow SRTM slopes smoothly.
+                Vector2[] pts2 = SubdividePolyline(rd.pts, 80f);
+                int n = pts2.Length;
                 var pts3 = new Vector3[n];
                 float totalLen = 0f;
                 var cumLen = new float[n];
                 for (int i = 0; i < n; i++)
                 {
-                    float x = rd.pts[i].x, z = rd.pts[i].y;
+                    float x = pts2[i].x, z = pts2[i].y;
                     float baseY = osm.SampleBaseElevation(x, z);
-                    if (i > 0) totalLen += Vector2.Distance(rd.pts[i - 1], rd.pts[i]);
+                    if (i > 0) totalLen += Vector2.Distance(pts2[i - 1], pts2[i]);
                     cumLen[i] = totalLen;
                     pts3[i] = new Vector3(x, baseY + yBias, z);
                 }
@@ -589,10 +592,11 @@ namespace KenyaStreetSim.Editor
             {
                 var ww = osm.waterways[wi];
                 if (ww.pts == null || ww.pts.Length < 2) continue;
+                Vector2[] wpts = SubdividePolyline(ww.pts, 80f);
                 float hw = ww.width * 0.55f;
-                for (int i = 0; i < ww.pts.Length - 1; i++)
+                for (int i = 0; i < wpts.Length - 1; i++)
                 {
-                    Vector2 p0 = ww.pts[i], p1 = ww.pts[i + 1];
+                    Vector2 p0 = wpts[i], p1 = wpts[i + 1];
                     Vector2 d = p1 - p0;
                     float len = d.magnitude;
                     if (len < 0.5f) continue;
@@ -756,10 +760,12 @@ namespace KenyaStreetSim.Editor
             foreach (var rw in osm.runways)
             {
                 if (rw.pts == null || rw.pts.Length < 2) continue;
+                Vector2[] rwPts = SubdividePolyline(rw.pts, 80f);
                 float hw = rw.width * 0.5f;
-                for (int i = 0; i < rw.pts.Length - 1; i++)
+                float vDist = 0f;
+                for (int i = 0; i < rwPts.Length - 1; i++)
                 {
-                    Vector2 p0 = rw.pts[i], p1 = rw.pts[i + 1];
+                    Vector2 p0 = rwPts[i], p1 = rwPts[i + 1];
                     Vector2 d = p1 - p0;
                     float len = d.magnitude;
                     if (len < 1f) continue;
@@ -769,15 +775,17 @@ namespace KenyaStreetSim.Editor
                     float y1 = osm.SampleBaseElevation(p1.x, p1.y) + 0.25f;
                     Vector3 a = new Vector3(p0.x, y0, p0.y), b = new Vector3(p1.x, y1, p1.y);
                     Vector3 rv = new Vector3(r.x, 0f, r.y);
-                    AddQuadWorldUV(bRunway, a - rv * hw, a + rv * hw, b + rv * hw, b - rv * hw, Vector3.up, 0f, len, rw.width, 16f);
+                    AddQuadWorldUV(bRunway, a - rv * hw, a + rv * hw, b + rv * hw, b - rv * hw, Vector3.up, vDist, vDist + len, rw.width, 16f);
                     if (rw.width >= 30f)
                         AddFlatStrip(bMark, a - rv * 0.45f, a + rv * 0.45f, b + rv * 0.45f, b - rv * 0.45f, 0.04f);
+                    vDist += len;
                 }
             }
 
-            foreach (var rpts in osm.railways)
+            foreach (var rptsRaw in osm.railways)
             {
-                if (rpts == null || rpts.Length < 2) continue;
+                if (rptsRaw == null || rptsRaw.Length < 2) continue;
+                Vector2[] rpts = SubdividePolyline(rptsRaw, 80f);
                 for (int i = 0; i < rpts.Length - 1; i++)
                 {
                     Vector2 p0 = rpts[i], p1 = rpts[i + 1];
@@ -967,6 +975,35 @@ namespace KenyaStreetSim.Editor
         // =====================================================================
         // GEOMETRY & EAR-CLIPPING TRIANGULATION HELPERS
         // =====================================================================
+        private static Vector2[] SubdividePolyline(Vector2[] src, float maxSegLen)
+        {
+            if (src == null || src.Length < 2 || maxSegLen <= 1f) return src;
+            bool needsSplit = false;
+            float maxSq = maxSegLen * maxSegLen;
+            for (int i = 0; i < src.Length - 1; i++)
+            {
+                if ((src[i + 1] - src[i]).sqrMagnitude > maxSq) { needsSplit = true; break; }
+            }
+            if (!needsSplit) return src;
+
+            var dst = new List<Vector2>(src.Length + 8);
+            dst.Add(src[0]);
+            for (int i = 0; i < src.Length - 1; i++)
+            {
+                Vector2 a = src[i];
+                Vector2 b = src[i + 1];
+                float len = Vector2.Distance(a, b);
+                if (len > maxSegLen)
+                {
+                    int steps = Mathf.CeilToInt(len / maxSegLen);
+                    for (int s = 1; s < steps; s++)
+                        dst.Add(Vector2.Lerp(a, b, s / (float)steps));
+                }
+                dst.Add(b);
+            }
+            return dst.ToArray();
+        }
+
         private static void AddQuadSimple(MeshBucket bkt, Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Vector3 n)
         {
             bkt.AddQuad(v0, v1, v2, v3, n, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f));
