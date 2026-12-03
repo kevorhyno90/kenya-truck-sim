@@ -34,6 +34,7 @@ Thumbs.db
 *.blend1
 **/__pycache__/
 
-# OSM raw download cache & preview renders (re-fetch with tools/kenya_osm/fetch.py)
+# OSM raw download cache & preview renders (re-fetch with tools/kenya_osm/fetch.py or tools/nairobi_osm/fetch_osm_tiles.py)
 tools/kenya_osm/cache/
 tools/kenya_osm/preview/
+tools/nairobi_osm/cache/

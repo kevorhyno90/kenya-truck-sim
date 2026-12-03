@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: NairobiOSM_Terrain
+  m_Shader: {fileID: 4800000, guid: 2defdffd3bc4cf34fac237f777dc9144, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _CabroTex:
+        m_Texture: {fileID: 2800000, guid: 855502a318776b640aa74a9d57f28613, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _ControlMap:
+        m_Texture: {fileID: 2800000, guid: c854b4e7f97e55849ba05119d485bdeb, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _ForestTex:
+        m_Texture: {fileID: 2800000, guid: c6325cc3da58e624091731d840bd866e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _GrassTex:
+        m_Texture: {fileID: 2800000, guid: ebaa44ed0854a50449370fc58c90acb1, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MurramTex:
+        m_Texture: {fileID: 2800000, guid: 1f8c68e8c8f1ddd48b939900d21c48e0, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _CabroScale: 8
+    - _ForestScale: 10
+    - _GrassScale: 11
+    - _MurramScale: 13
+    - _Smoothness: 0.14
+    m_Colors:
+    - _CabroTint: {r: 0.68, g: 0.67, b: 0.65, a: 1}
+    - _ForestTint: {r: 0.32, g: 0.48, b: 0.26, a: 1}
+    - _GrassTint: {r: 0.42, g: 0.62, b: 0.32, a: 1}
+    - _MurramTint: {r: 0.72, g: 0.55, b: 0.4, a: 1}
+    - _WorldMinXZ: {r: -4800, g: -6200, b: 0, a: 0}
+    - _WorldSizeXZ: {r: 18600, g: 10800, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

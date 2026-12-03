@@ -272,8 +272,9 @@ namespace KenyaStreetSim.NairobiHub
                     }
                     if (radarTargetRing != null && economy.TargetTerminal != null)
                     {
-                        float tx = Mathf.Clamp(economy.TargetTerminal.position.x / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
-                        float tz = Mathf.Clamp(economy.TargetTerminal.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                        float half = GetRadarHalfExtent(Layout);
+                        float tx = Mathf.Clamp(economy.TargetTerminal.position.x / half, -0.96f, 0.96f);
+                        float tz = Mathf.Clamp(economy.TargetTerminal.position.z / half, -0.96f, 0.96f);
                         radarTargetRing.anchoredPosition = new Vector2(tx * 102f, tz * 102f);
                         float s = 1.0f + 0.22f * Mathf.Sin(Time.time * 5.5f);
                         radarTargetRing.localScale = new Vector3(s, s, 1f);
@@ -568,8 +569,9 @@ namespace KenyaStreetSim.NairobiHub
 
             if (radarPlayerArrow != null)
             {
-                float nx = Mathf.Clamp(veh.transform.position.x / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
-                float nz = Mathf.Clamp(veh.transform.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                float half = GetRadarHalfExtent(Layout);
+                float nx = Mathf.Clamp(veh.transform.position.x / half, -0.96f, 0.96f);
+                float nz = Mathf.Clamp(veh.transform.position.z / half, -0.96f, 0.96f);
                 radarPlayerArrow.anchoredPosition = new Vector2(nx * 102f, nz * 102f);
                 radarPlayerArrow.localRotation = Quaternion.Euler(0f, 0f, -veh.transform.eulerAngles.y);
                 if (fullMapPlayerArrow != null)
@@ -753,12 +755,17 @@ namespace KenyaStreetSim.NairobiHub
         // =====================================================================
         // VECTOR HUB-AND-SPOKE MINI-RADAR TEXTURE BAKER
         // =====================================================================
+        private static float GetRadarHalfExtent(NairobiHubLayoutData layout)
+        {
+            return (layout != null && layout.osmData != null) ? 4800f : NairobiHubLayoutData.WorldHalfExtent;
+        }
+
         private static Texture2D BakeHubRadarTexture(NairobiHubLayoutData layout, int sz)
         {
             var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            float half = NairobiHubLayoutData.WorldHalfExtent;
+            float half = GetRadarHalfExtent(layout);
 
-            // Base dark navy-slate map background with natural border zones (Karura North / Park South)
+            // Base dark navy-slate map background
             for (int y = 0; y < sz; y++)
             {
                 float wz = Mathf.Lerp(-half, half, y / (float)(sz - 1));
@@ -766,38 +773,77 @@ namespace KenyaStreetSim.NairobiHub
                 {
                     float wx = Mathf.Lerp(-half, half, x / (float)(sz - 1));
                     Color c = new Color(0.08f, 0.11f, 0.16f, 1f);
-                    if (wz < -1600f) c = new Color(0.24f, 0.21f, 0.11f, 1f);      // Nairobi National Park savannah
-                    else if (wz > 1640f) c = new Color(0.07f, 0.22f, 0.12f, 1f);  // Karura Forest canopy
-                    else if (new Vector2(wx, wz).magnitude < 560f) c = new Color(0.11f, 0.15f, 0.22f, 1f); // CBD Hub
+                    if (layout.osmData == null)
+                    {
+                        if (wz < -1600f) c = new Color(0.24f, 0.21f, 0.11f, 1f);
+                        else if (wz > 1640f) c = new Color(0.07f, 0.22f, 0.12f, 1f);
+                        else if (new Vector2(wx, wz).magnitude < 560f) c = new Color(0.11f, 0.15f, 0.22f, 1f);
+                    }
                     tex.SetPixel(x, y, c);
                 }
             }
 
             int scale = Mathf.Max(1, sz / 256);
 
-            // Draw road splines in priority order (ground first, Expressway bright cyan-blue on top!)
-            for (int pass = 0; pass < 2; pass++)
+            if (layout.osmData != null)
             {
-                for (int r = 0; r < layout.roads.Count; r++)
+                var osm = layout.osmData;
+                // Draw real OSM waterways in steel-blue
+                Color riverCol = new Color(0.14f, 0.42f, 0.68f, 1f);
+                for (int wi = 0; wi < osm.waterways.Count; wi++)
                 {
-                    var sp = layout.roads[r];
-                    bool isExp = sp.kind == NairobiRoadKind.ExpresswayViaduct || sp.kind == NairobiRoadKind.ExpresswayRamp;
-                    if ((pass == 0 && isExp) || (pass == 1 && !isExp)) continue;
-
-                    Color col = isExp
-                        ? new Color(0.16f, 0.78f, 1f, 1f)
-                        : (sp.kind == NairobiRoadKind.OffRoadTrack ? new Color(0.84f, 0.48f, 0.24f, 1f)
-                           : (sp.kind == NairobiRoadKind.FlyoverDeck ? new Color(1f, 0.78f, 0.22f, 1f)
-                              : (sp.kind == NairobiRoadKind.Superhighway ? new Color(0.95f, 0.66f, 0.24f, 1f)
-                                 : new Color(0.56f, 0.62f, 0.72f, 1f))));
-                    int rad = (isExp ? 2 : 1) * scale;
-
-                    for (int s = 0; s < sp.samples.Count - 1; s++)
+                    var pts = osm.waterways[wi].pts;
+                    for (int k = 0; k < pts.Length - 1; k++)
+                        DrawLineOnTex(tex, WorldToPx(pts[k].x, sz, half), WorldToPx(pts[k].y, sz, half),
+                            WorldToPx(pts[k + 1].x, sz, half), WorldToPx(pts[k + 1].y, sz, half), riverCol, scale);
+                }
+                // Draw real OSM roads (minor -> arterial -> Expressway cyan on top!)
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    for (int r = 0; r < osm.roads.Count; r++)
                     {
-                        Vector3 a = sp.samples[s].position;
-                        Vector3 b = sp.samples[s + 1].position;
-                        DrawLineOnTex(tex, WorldToPx(a.x, sz, half), WorldToPx(a.z, sz, half),
-                            WorldToPx(b.x, sz, half), WorldToPx(b.z, sz, half), col, rad);
+                        var rd = osm.roads[r];
+                        bool isExp = (rd.flags & NairobiOsmData.RoadFlags.Expressway) != 0;
+                        bool isMajor = rd.roadClass <= 4;
+                        if (pass == 0 && (isExp || isMajor)) continue;
+                        if (pass == 1 && (!isMajor || isExp)) continue;
+                        if (pass == 2 && !isExp) continue;
+
+                        Color col = isExp ? new Color(0.16f, 0.82f, 1f, 1f)
+                                  : (isMajor ? new Color(0.95f, 0.68f, 0.24f, 1f) : new Color(0.42f, 0.48f, 0.58f, 1f));
+                        int rad = (isExp ? 2 : (isMajor ? 1 : 0)) * scale;
+                        for (int k = 0; k < rd.pts.Length - 1; k++)
+                            DrawLineOnTex(tex, WorldToPx(rd.pts[k].x, sz, half), WorldToPx(rd.pts[k].y, sz, half),
+                                WorldToPx(rd.pts[k + 1].x, sz, half), WorldToPx(rd.pts[k + 1].y, sz, half), col, Mathf.Max(0, rad));
+                    }
+                }
+            }
+            else
+            {
+                // Draw legacy splines in priority order
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    for (int r = 0; r < layout.roads.Count; r++)
+                    {
+                        var sp = layout.roads[r];
+                        bool isExp = sp.kind == NairobiRoadKind.ExpresswayViaduct || sp.kind == NairobiRoadKind.ExpresswayRamp;
+                        if ((pass == 0 && isExp) || (pass == 1 && !isExp)) continue;
+
+                        Color col = isExp
+                            ? new Color(0.16f, 0.78f, 1f, 1f)
+                            : (sp.kind == NairobiRoadKind.OffRoadTrack ? new Color(0.84f, 0.48f, 0.24f, 1f)
+                               : (sp.kind == NairobiRoadKind.FlyoverDeck ? new Color(1f, 0.78f, 0.22f, 1f)
+                                  : (sp.kind == NairobiRoadKind.Superhighway ? new Color(0.95f, 0.66f, 0.24f, 1f)
+                                     : new Color(0.56f, 0.62f, 0.72f, 1f))));
+                        int rad = (isExp ? 2 : 1) * scale;
+
+                        for (int s = 0; s < sp.samples.Count - 1; s++)
+                        {
+                            Vector3 a = sp.samples[s].position;
+                            Vector3 b = sp.samples[s + 1].position;
+                            DrawLineOnTex(tex, WorldToPx(a.x, sz, half), WorldToPx(a.z, sz, half),
+                                WorldToPx(b.x, sz, half), WorldToPx(b.z, sz, half), col, rad);
+                        }
                     }
                 }
             }

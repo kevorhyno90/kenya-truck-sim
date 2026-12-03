@@ -5,6 +5,8 @@ using KenyaStreetSim.RealWorld;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace KenyaStreetSim.Editor
 {
@@ -68,6 +70,7 @@ namespace KenyaStreetSim.Editor
 
             var trafficMgr = sysRoot.AddComponent<NairobiHubTrafficManager>();
             trafficMgr.assetBank = assetBank;
+            trafficMgr.enableAiTraffic = false; // Keep AI moving vehicles paused until user asks to re-enable!
 
             var livingPropsCtrl = sysRoot.AddComponent<NairobiLivingPropsController>();
 
@@ -85,49 +88,100 @@ namespace KenyaStreetSim.Editor
             KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
             sysRoot.AddComponent<KenyaBusMusicPlayer>();
 
-            // 3. Bake Crisp Nairobi Biome Terrain + Heavy-Gauge ClearVu 358 Security Mesh + Giant LED Screen Materials!
+            // 3. Configure Persisted Equatorial Nairobi URP Post-Processing (ACES, Bloom, ColorAdjustments, Vignette) & Crisp Sun/Haze!
+            ConfigureRealNairobiAtmosphereAndPostProcessing(mainCamObj, sunLight);
+
+            // 4. TRUE 1:1 OPENSTREETMAP + 30m SRTM REAL NAIROBI BUILD PATH!
+            var osmData = NairobiOsmData.LoadOrGet(forceReload: true);
+            if (osmData != null)
+            {
+                EnsureClearVu358MeshMaterial();
+                var mats = NairobiFacadeTextureBaker.EnsureAllMaterials();
+                var layout = NairobiHubLayoutData.GetOrBuild(forceRebuild: true);
+
+                var worldRoot = new GameObject("NairobiRealOSM_WorldRoot");
+                var res = NairobiOsmWorldBuilder.BuildTrueOsmNairobi(worldRoot.transform, osmData, mats, assetBank);
+
+                // Place player fleet cleanly ON REAL KENYATTA AVE / UHURU HWY TARMAC in Edit Mode too (never underground!)
+                if (layout.jumpPresets.Count > 0 && fleet != null)
+                {
+                    var sp = layout.jumpPresets[0];
+                    for (int fi = 0; fi < fleet.Length; fi++)
+                    {
+                        if (fleet[fi] == null) continue;
+                        fleet[fi].transform.SetPositionAndRotation(sp.position + Vector3.up * 0.25f, Quaternion.Euler(0f, sp.yawDeg, 0f));
+                    }
+                    if (mainCamObj != null)
+                    {
+                        Vector3 fwd = Quaternion.Euler(0f, sp.yawDeg, 0f) * Vector3.forward;
+                        mainCamObj.transform.position = sp.position - fwd * 14f + Vector3.up * 5.2f;
+                        mainCamObj.transform.LookAt(sp.position + fwd * 32f + Vector3.up * 3.0f);
+                    }
+                }
+
+                // Persist all OSM meshes cleanly in compact <40 MB disk containers!
+                PersistMeshesAsset(res.terrainAndRoadMeshes,   "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_TerrainRoadsMeshes.asset");
+                PersistMeshesAsset(res.detailAndLandmarkMeshes,"Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_DetailLandmarkMeshes.asset");
+                int bTotal = res.buildingMeshes.Count;
+                int chunk = Mathf.Max(1, Mathf.CeilToInt(bTotal / 4f));
+                for (int c = 0; c < 4; c++)
+                {
+                    int start = c * chunk;
+                    int count = Mathf.Min(chunk, bTotal - start);
+                    string p = $"Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_BuildingMeshes_{c}.asset";
+                    if (count > 0) PersistMeshesAsset(res.buildingMeshes.GetRange(start, count), p);
+                    else if (AssetDatabase.LoadAssetAtPath<Object>(p) != null) AssetDatabase.DeleteAsset(p);
+                }
+
+                // Clean up obsolete legacy fake-city mesh containers to keep repo slim!
+                string[] legacyMeshes =
+                {
+                    MeshContainerPath, Phase2AMeshContainerPath, Phase2BMeshContainerPath, Phase3MeshContainerPath,
+                    LivingMeshContainerPath, AaaMeshContainerPath, RealCityMeshContainerPath, AuthenticMeshContainerPath
+                };
+                foreach (var lp in legacyMeshes)
+                {
+                    if (AssetDatabase.LoadAssetAtPath<Object>(lp) != null) AssetDatabase.DeleteAsset(lp);
+                }
+
+                AssetDatabase.SaveAssets();
+                EditorSceneManager.SaveScene(scene, ScenePath);
+                EnsureSceneInBuildSettings(ScenePath);
+                KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
+
+                string osmSummary = $"[NairobiHubWorld] TRUE 1:1 OSM + SRTM REAL NAIROBI BUILT ({ScenePath}) | {res.summary}";
+                Debug.Log(osmSummary);
+                return osmSummary;
+            }
+
+            // Fallback legacy path if nairobi_osm_real.bin is absent:
             Material biomeTerrainMat = EnsureNairobiBiomeTerrainMaterial();
             Material clearVuMeshMat = EnsureClearVu358MeshMaterial();
             Material ledScreenMat = EnsureGiantLedScreenMaterial();
 
-            // 4. Build Phase 1 Compressed Hub-and-Spoke Road Network, Viaducts, Open Expressway Exits/Inlets, ClearVu Mesh Fence,
-            //    Single Central Monopiers, Climbing Lanes, Road Arrows, Toll Plazas & Roundabouts!
-            var layout = NairobiHubLayoutData.GetOrBuild(forceRebuild: true);
-            var worldRoot = new GameObject("NairobiHubWorldRoot");
+            var legacyLayout = NairobiHubLayoutData.GetOrBuild(forceRebuild: true);
+            var legacyRoot = new GameObject("NairobiHubWorldRoot");
             var ownedMeshes = new List<Mesh>();
-            NairobiHubMeshBuilder.BuildRoadNetworkWorld(worldRoot.transform, layout, assetBank, biomeTerrainMat, ownedMeshes, clearVuMeshMat);
+            NairobiHubMeshBuilder.BuildRoadNetworkWorld(legacyRoot.transform, legacyLayout, assetBank, biomeTerrainMat, ownedMeshes, clearVuMeshMat);
 
-            // 5. Build Phase 2: All 5 Connected Sectors Architecture, 7 Iconic Landmarks, Nairobi National Park & Karura Forest Canopy!
             var phase2Meshes = new List<Mesh>();
-            string p2Summary = NairobiHubDistrictBuilder.BuildAllFiveSectorsAndBorders(worldRoot.transform, layout, assetBank, phase2Meshes);
+            string p2Summary = NairobiHubDistrictBuilder.BuildAllFiveSectorsAndBorders(legacyRoot.transform, legacyLayout, assetBank, phase2Meshes);
 
-            // 6. Build Phase 3: All 6 Major District Terminals & Hubs + Waiting Commuters + NTSA 2.65 m Restricted Height Portals!
             var phase3Meshes = new List<Mesh>();
-            string p3Summary = NairobiTerminalBuilder.BuildTerminalsAndPortals(worldRoot.transform, layout, assetBank, phase3Meshes);
+            string p3Summary = NairobiTerminalBuilder.BuildTerminalsAndPortals(legacyRoot.transform, legacyLayout, assetBank, phase3Meshes);
 
-            // 7. Build Unified Kenyan Street Life ("Marination"): 5 Petrol Stations, 4 Kenyan Eateries, 5 Metallic Footbridges
-            //    with Overhead Walkers, 3 Markets, 3 Schools, 8 Bank/Mall Signs, 6 CBD Traffic Signals & 34 Sidewalk Walkers!
             var livingMeshes = new List<Mesh>();
-            string liveSummary = NairobiLivingStreetBuilder.BuildLivingNairobiStreetLife(worldRoot.transform, layout, assetBank, livingPropsCtrl, livingMeshes);
+            string liveSummary = NairobiLivingStreetBuilder.BuildLivingNairobiStreetLife(legacyRoot.transform, legacyLayout, assetBank, livingPropsCtrl, livingMeshes);
 
-            // 7B. Build ETS2 x GTA VI AAA Urban Fabric: Paved Downtown Cabro/Parking Blocks, Estate Walls, Zebra Crossings,
-            //     Matuta Speed Bumps, Glowing Highway/CBD Streetlights, Bus Stages, Boda Clusters & JKIA Aircraft!
             var aaaMeshes = new List<Mesh>();
-            string aaaSummary = NairobiAaaUrbanDetailBuilder.BuildAaaUrbanFabric(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, aaaMeshes);
+            string aaaSummary = NairobiAaaUrbanDetailBuilder.BuildAaaUrbanFabric(legacyRoot.transform, legacyLayout, assetBank, livingPropsCtrl, aaaAtmo, aaaMeshes);
 
-            // 7C. Build Authentic Real-Nairobi Metropolis: 3 Road Tunnels (Pangani, Museum Hill, Westlands), 6 More Landmarks,
-            //     2 Golf Clubs (Royal & Muthaiga), 3 Kids Playgrounds, JKIA & Wilson Runways, 7 Supermarkets (Naivas/Quickmart/Carrefour),
-            //     Dense Street-Frontage Infill + Kentank Rooftops & Diverse Multi-Species Nairobi Trees!
             var realCityMeshes = new List<Mesh>();
-            string realSummary = NairobiRealCityBuilder.BuildAuthenticNairobiCity(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, realCityMeshes);
+            string realSummary = NairobiRealCityBuilder.BuildAuthenticNairobiCity(legacyRoot.transform, legacyLayout, assetBank, livingPropsCtrl, aaaAtmo, realCityMeshes);
 
-            // 7D. Build Ground-Truth Real Nairobi: Nairobi/Mathare/Ngong Rivers + Nairobi Dam, Paved CBD Small Business Streets,
-            //     8 More Iconic Nairobi Buildings (Archives/Afya/Nation/Hilton/I&M/Teleposta/Prism/UAP), Real Bus Stations
-            //     (Railways/OTC/ENA Coach/Kencom/Machakos), Real Markets (Gikomba/City/Wakulima/Toi), Giant LED TVs & Climb Signs!
             var authenticMeshes = new List<Mesh>();
-            string authSummary = NairobiAuthenticCityBuilder.BuildGroundTruthNairobi(worldRoot.transform, layout, assetBank, livingPropsCtrl, ledScreenMat, authenticMeshes);
+            string authSummary = NairobiAuthenticCityBuilder.BuildGroundTruthNairobi(legacyRoot.transform, legacyLayout, assetBank, livingPropsCtrl, ledScreenMat, authenticMeshes);
 
-            // 8. Persist EVERY procedural mesh cleanly to disk (each container well under GitHub's 100 MB limit!)
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
             int p2Half = Mathf.Max(1, phase2Meshes.Count / 2);
             PersistMeshesAsset(phase2Meshes.GetRange(0, p2Half), Phase2AMeshContainerPath);
@@ -140,15 +194,111 @@ namespace KenyaStreetSim.Editor
             PersistMeshesAsset(realCityMeshes, RealCityMeshContainerPath);
             PersistMeshesAsset(authenticMeshes, AuthenticMeshContainerPath);
 
-            // 9. Save Scene & Configure ONE Unified Build Target (NairobiHubWorld.unity only — no two-games-in-one clutter!)
             AssetDatabase.SaveAssets();
             EditorSceneManager.SaveScene(scene, ScenePath);
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Ground-Truth Real Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary} | {realSummary} | {authSummary}";
+            string summary = $"[NairobiHubWorld] Legacy Nairobi Built ({ScenePath}) | Roads={legacyLayout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary} | {realSummary} | {authSummary}";
             Debug.Log(summary);
             return summary;
+        }
+
+        private static void ConfigureRealNairobiAtmosphereAndPostProcessing(GameObject mainCamObj, Light sunLight)
+        {
+            // 1. Ensure URP Asset has HDR & strong crisp city shadow distance!
+            var urpAsset = UniversalRenderPipeline.asset;
+            if (urpAsset != null)
+            {
+                urpAsset.supportsHDR = true;
+                urpAsset.shadowDistance = 240f;
+                EditorUtility.SetDirty(urpAsset);
+            }
+
+            // 2. Enable Post-Processing on Main Camera & extend farClipPlane for real 1:1 skyline visibility!
+            if (mainCamObj != null)
+            {
+                var cam = mainCamObj.GetComponent<Camera>();
+                if (cam != null)
+                {
+                    cam.farClipPlane = 5500f;
+                    var camData = cam.GetComponent<UniversalAdditionalCameraData>() ?? mainCamObj.AddComponent<UniversalAdditionalCameraData>();
+                    camData.renderPostProcessing = true;
+                    camData.volumeLayerMask |= (1 << 0);
+                }
+            }
+
+            // 3. Warm Equatorial Highland Nairobi Sunlight + Crisp Architectural Ambient Shading
+            if (sunLight != null)
+            {
+                sunLight.transform.rotation = Quaternion.Euler(46f, 148f, 0f); // Golden mid-morning equatorial Nairobi sun!
+                sunLight.color = new Color(1.00f, 0.96f, 0.88f);
+                sunLight.intensity = 2.15f;
+                sunLight.shadows = LightShadows.Soft;
+                sunLight.shadowStrength = 0.72f;
+            }
+
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.56f, 0.72f, 0.90f);
+            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.62f, 0.56f);
+            RenderSettings.ambientGroundColor = new Color(0.28f, 0.25f, 0.21f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.66f, 0.80f, 0.94f); // Crisp equatorial Nairobi azure highland sky haze!
+            RenderSettings.fogDensity = 0.00010f;
+
+            // Remove any duplicate legacy Global Volume so NairobiReal_GlobalPostProcessVolume is the single clean volume!
+            foreach (var existingVol in Object.FindObjectsByType<Volume>(FindObjectsInactive.Include))
+            {
+                if (existingVol != null && existingVol.isGlobal)
+                    Object.DestroyImmediate(existingVol.gameObject);
+            }
+
+            // 4. Persisted Global URP Volume Profile (ACES Tonemapping + Subtle Bloom + ColorAdjustments + Vignette)
+            const string profDir = "Assets/KenyaStreetSim/Settings";
+            const string profPath = profDir + "/NairobiReal_PostProcessProfile.asset";
+            if (!Directory.Exists(profDir)) Directory.CreateDirectory(profDir);
+
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profPath);
+            if (profile != null) AssetDatabase.DeleteAsset(profPath);
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, profPath);
+
+            T AddSub<T>() where T : VolumeComponent
+            {
+                var c = profile.Add<T>(true);
+                c.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+                AssetDatabase.AddObjectToAsset(c, profile);
+                return c;
+            }
+
+            var tone = AddSub<Tonemapping>();
+            tone.mode.overrideState = true;
+            tone.mode.value = TonemappingMode.ACES;
+
+            var colorAdj = AddSub<ColorAdjustments>();
+            colorAdj.postExposure.overrideState = true; colorAdj.postExposure.value = 0.14f;
+            colorAdj.contrast.overrideState = true;     colorAdj.contrast.value = 14f;
+            colorAdj.saturation.overrideState = true;   colorAdj.saturation.value = 12f;
+
+            var bloom = AddSub<Bloom>();
+            bloom.threshold.overrideState = true; bloom.threshold.value = 1.08f;
+            bloom.intensity.overrideState = true; bloom.intensity.value = 0.24f;
+            bloom.scatter.overrideState = true;   bloom.scatter.value = 0.62f;
+
+            var vig = AddSub<Vignette>();
+            vig.intensity.overrideState = true;  vig.intensity.value = 0.12f;
+            vig.smoothness.overrideState = true; vig.smoothness.value = 0.45f;
+
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+
+            var volGo = new GameObject("NairobiReal_GlobalPostProcessVolume");
+            volGo.layer = 0;
+            var vol = volGo.AddComponent<Volume>();
+            vol.isGlobal = true;
+            vol.priority = 10f;
+            vol.sharedProfile = profile;
         }
 
         private static void PersistMeshesAsset(List<Mesh> meshes, string assetPath)

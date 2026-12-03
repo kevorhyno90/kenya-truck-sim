@@ -220,6 +220,9 @@ namespace KenyaStreetSim.NairobiHub
         /// </summary>
         public static float SampleNairobiBaseElevation(float x, float z)
         {
+            if (NairobiOsmData.Cached != null)
+                return NairobiOsmData.Cached.SampleBaseElevation(x, z);
+
             // Broad SE (JKIA low plain) -> NW/SW (Westlands/Karen highlands) continental tilt
             float tiltNW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1600f, 1800f, (-x + z) * 0.5f)) * 9.5f;
             float tiltWest = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1200f, -1800f, x)) * 6.5f;
@@ -397,15 +400,77 @@ namespace KenyaStreetSim.NairobiHub
         private const float CellSize = (WorldHalfExtent * 2f) / GridRes;
         private readonly List<(int roadIdx, int segIdx)>[] spatialCells = new List<(int, int)>[GridRes * GridRes];
 
+        public NairobiOsmData osmData;
+
         private static NairobiHubLayoutData cachedInstance;
         public static NairobiHubLayoutData GetOrBuild(bool forceRebuild = false)
         {
             if (cachedInstance == null || forceRebuild)
             {
-                cachedInstance = new NairobiHubLayoutData();
+                var osm = NairobiOsmData.LoadOrGet(forceRebuild);
+                cachedInstance = new NairobiHubLayoutData { osmData = osm };
                 cachedInstance.BuildLayout();
+                if (osm != null)
+                {
+                    cachedInstance.ApplyRealOsmNavigationData(osm);
+                }
             }
             return cachedInstance;
+        }
+
+        private void ApplyRealOsmNavigationData(NairobiOsmData osm)
+        {
+            // Populate real 1:1 GPS jump presets snapped cleanly onto real OSM Nairobi tarmac!
+            jumpPresets.Clear();
+            void AddOsmJump(string label, string sub, float lat, float lon, float fallbackYaw, NairobiSectorId sec, bool wantElev = false)
+            {
+                Vector2 xz = osm.LatLonToXZ(lat, lon);
+                float baseY = osm.SampleBaseElevation(xz.x, xz.y);
+                Vector3 probe = new Vector3(xz.x, baseY + (wantElev ? 7.6f : 0.4f), xz.y);
+                Vector3 pos = probe + Vector3.up * 0.45f;
+                float yaw = fallbackYaw;
+                if (osm.QueryNearestRoad(probe, out var rd, out var snapped, out var tan, out _, out float dist) && dist < 85f)
+                {
+                    pos = snapped + Vector3.up * 0.55f;
+                    if (tan.sqrMagnitude > 0.01f)
+                    {
+                        // Align tangent with the intended travel direction (fallbackYaw) so Spawn faces downtown CBD!
+                        Vector3 desiredFwd = Quaternion.Euler(0f, fallbackYaw, 0f) * Vector3.forward;
+                        if (Vector3.Dot(tan, desiredFwd) < 0f) tan = -tan;
+                        yaw = Mathf.Atan2(tan.x, tan.z) * Mathf.Rad2Deg;
+                    }
+                }
+                jumpPresets.Add(new NairobiJumpPreset { label = label, subtitle = sub, position = pos, yawDeg = yaw, sector = sec });
+            }
+
+            AddOsmJump("CBD • KENYATTA AVE",      "Kenyatta Ave / KICC / Uhuru Hwy",       -1.28520f, 36.81780f,  72f, NairobiSectorId.CbdHub);
+            AddOsmJump("EXPRESSWAY (ELEVATED)",   "Nairobi Expressway • Museum Hill",      -1.27750f, 36.81350f, 145f, NairobiSectorId.NorthwestWestlands, wantElev: true);
+            AddOsmJump("RAILWAYS / MOI / OTC",    "Railways Stage • Moi Ave • Afya Centre",-1.28880f, 36.82660f,  25f, NairobiSectorId.CbdHub);
+            AddOsmJump("WESTLANDS • GTC",         "Waiyaki Way • GTC • Sarit Centre",      -1.26720f, 36.80450f, -45f, NairobiSectorId.NorthwestWestlands);
+            AddOsmJump("UPPER HILL SKYLINE",      "Britam Tower • UAP Old Mutual • Prism", -1.29850f, 36.81450f,  15f, NairobiSectorId.CbdHub);
+            AddOsmJump("JKIA / MOMBASA RD",       "Mombasa Rd Expressway • JKIA Terminal", -1.32020f, 36.91850f, 110f, NairobiSectorId.SoutheastJkia);
+            AddOsmJump("PANGANI / THIKA RD",      "Pangani Tunnel • Muthaiga Ridge",       -1.26450f, 36.83920f,  42f, NairobiSectorId.NortheastThika);
+            AddOsmJump("WILSON / LANG'ATA RD",    "Wilson Airport • Nyayo • Ngong Rd",     -1.31850f, 36.81420f, -15f, NairobiSectorId.SouthwestKaren);
+
+            // Update District Terminals to exact real 1:1 Nairobi GPS stations so Career/Boarding works on real streets!
+            terminals.Clear();
+            void AddOsmTerm(string id, string disp, string shortLbl, float lat, float lon, float yaw, NairobiSectorId sec, int fare, bool isCbd)
+            {
+                Vector2 xz = osm.LatLonToXZ(lat, lon);
+                float y = osm.SampleBaseElevation(xz.x, xz.y);
+                terminals.Add(new NairobiTerminalDef
+                {
+                    id = id, displayName = disp, shortLabel = shortLbl,
+                    position = new Vector3(xz.x, y, xz.y), yawDeg = yaw, roadConnectXZ = xz,
+                    sector = sec, baseFareKsh = fare, isCbdHub = isCbd
+                });
+            }
+            AddOsmTerm("CBD_RAILWAYS", "RAILWAYS / GREENPARK CBD TERMINUS", "RAILWAYS CBD",  -1.29035f, 36.82665f,  15f, NairobiSectorId.CbdHub,             100, true);
+            AddOsmTerm("CBD_OTC",      "OTC / LANDHIES BUS TERMINUS",       "OTC TERMINUS",  -1.28530f, 36.83120f, -12f, NairobiSectorId.CbdHub,             100, true);
+            AddOsmTerm("CBD_ENA",      "ENA COACH • TOM MBOYA TERMINUS",    "ENA COACH",     -1.28690f, 36.82950f,  20f, NairobiSectorId.CbdHub,             120, true);
+            AddOsmTerm("WESTLANDS",    "WESTLANDS / GTC HUB TERMINUS",      "WESTLANDS",     -1.26460f, 36.80320f, -35f, NairobiSectorId.NorthwestWestlands, 150, false);
+            AddOsmTerm("UPPER_HILL",   "UPPER HILL / BRITAM STAGE",         "UPPER HILL",    -1.29850f, 36.81450f,  15f, NairobiSectorId.CbdHub,             120, false);
+            AddOsmTerm("JKIA",         "JKIA TERMINAL 1A EXPRESS SHUTTLE",  "JKIA AIRPORT",  -1.32080f, 36.92480f,  24f, NairobiSectorId.SoutheastJkia,      450, false);
         }
 
         public static Vector2 FromBackboneUV(float u, float v)
@@ -1872,6 +1937,9 @@ namespace KenyaStreetSim.NairobiHub
 
         public bool IsOnPavedRoad(Vector3 worldPos)
         {
+            if (osmData != null)
+                return osmData.IsNearRoad(worldPos.x, worldPos.z, 5.5f, out _);
+
             Vector2 pt = new Vector2(worldPos.x, worldPos.z);
             for (int i = 0; i < roundabouts.Count; i++)
             {
@@ -1907,6 +1975,9 @@ namespace KenyaStreetSim.NairobiHub
         /// </summary>
         public float SampleTerrainHeight(float x, float z)
         {
+            if (osmData != null)
+                return osmData.SampleTerrainHeight(x, z);
+
             Vector2 pt = new Vector2(x, z);
             float baseH = SampleRoadElevationAt(x, z) - GroundRoadY;
 
@@ -1969,6 +2040,33 @@ namespace KenyaStreetSim.NairobiHub
         public (string areaName, string roadName, string laneName, bool onElevatedTier, float gradePct, int altitudeASL, NairobiSectorId sector)
             QueryDetailedNavigationContext(Vector3 worldPos, Vector3 vehicleForward)
         {
+            if (osmData != null)
+            {
+                int asl = Mathf.RoundToInt(osmData.elevRef + worldPos.y);
+                string area = ResolveRealOsmNairobiArea(osmData, new Vector2(worldPos.x, worldPos.z));
+                NairobiSectorId sec = GetSectorAt(new Vector2(worldPos.x, worldPos.z));
+                if (osmData.QueryNearestRoad(worldPos, out var rd, out var snap, out var tan, out float lat, out float dist) && dist < 120f)
+                {
+                    bool onElev = (rd.flags & NairobiOsmData.RoadFlags.Bridge) != 0 && ((rd.flags & NairobiOsmData.RoadFlags.Expressway) != 0 || rd.layer >= 1);
+                    string rName = !string.IsNullOrEmpty(rd.name) ? rd.name.ToUpperInvariant()
+                                 : (rd.roadClass == 0 ? "NAIROBI EXPRESSWAY" : (rd.roadClass == 1 ? "EXPRESSWAY RAMP" : "NAIROBI STREET"));
+                    string lName;
+                    if ((rd.flags & NairobiOsmData.RoadFlags.Roundabout) != 0) lName = "ROUNDABOUT RING LANE";
+                    else if (rd.roadClass == 1) lName = "EXPRESSWAY SLIP RAMP";
+                    else if ((rd.flags & NairobiOsmData.RoadFlags.Tunnel) != 0) lName = "TUNNEL UNDERPASS LANE";
+                    else if (rd.lanes >= 3) lName = Mathf.Abs(lat) < rd.HalfWidth * 0.36f ? "FAST LANE (INNER)" : (lat < 0f ? "LEFT SLOW / EXIT LANE" : "MIDDLE CRUISING LANE");
+                    else lName = lat <= 0f ? "LEFT DRIVING LANE" : "RIGHT / OVERTAKING LANE";
+
+                    Vector2 fwd2 = new Vector2(vehicleForward.x, vehicleForward.z);
+                    if (fwd2.sqrMagnitude > 0.01f) fwd2.Normalize(); else fwd2 = new Vector2(tan.x, tan.z).normalized;
+                    float yAhead = osmData.SampleBaseElevation(worldPos.x + fwd2.x * 20f, worldPos.z + fwd2.y * 20f);
+                    float yHere = osmData.SampleBaseElevation(worldPos.x, worldPos.z);
+                    float grade = ((yAhead - yHere) / 20f) * 100f;
+                    return (area, rName, lName, onElev, grade, asl, sec);
+                }
+                return (area, "NAIROBI METRO", "URBAN ACCESS", false, 0f, asl, sec);
+            }
+
             Vector2 pt = new Vector2(worldPos.x, worldPos.z);
             NairobiSectorId sector = GetSectorAt(pt);
             string areaName = ResolveNairobiAreaName(pt);
@@ -2075,8 +2173,34 @@ namespace KenyaStreetSim.NairobiHub
             return (areaName, bestRoad, bestLane, bestElev, bestGrade, altitudeASL, sector);
         }
 
+        private static string ResolveRealOsmNairobiArea(NairobiOsmData osm, Vector2 xz)
+        {
+            string bestName = null;
+            float bestD = 1600f;
+            for (int i = 0; i < osm.pois.Count; i++)
+            {
+                if (osm.pois[i].kind != 5) continue; // OSM suburb/neighbourhood/quarter
+                float d = Vector2.Distance(xz, osm.pois[i].pos);
+                if (d < bestD) { bestD = d; bestName = osm.pois[i].name; }
+            }
+            if (!string.IsNullOrEmpty(bestName)) return bestName.ToUpperInvariant();
+            if (xz.x > 8500f) return "JKIA • EMBAKASI";
+            if (xz.magnitude < 950f) return "NAIROBI CBD";
+            if (xz.x < -1400f && xz.y > 1400f) return "WESTLANDS";
+            if (xz.x < -300f && xz.y < -400f && xz.y > -2000f) return "UPPER HILL";
+            if (xz.x > 800f && xz.y < -600f) return "INDUSTRIAL AREA";
+            return "NAIROBI COUNTY";
+        }
+
         public bool FindNearestRoadPose(Vector3 worldPos, out Vector3 outPos, out Quaternion outRot)
         {
+            if (osmData != null && osmData.QueryNearestRoad(worldPos, out _, out var snap, out var tan, out _, out _))
+            {
+                outPos = snap + Vector3.up * 0.55f;
+                outRot = tan.sqrMagnitude > 0.01f ? Quaternion.LookRotation(tan, Vector3.up) : Quaternion.identity;
+                return true;
+            }
+
             Vector2 pt = new Vector2(worldPos.x, worldPos.z);
             float bestScore = float.MaxValue;
             outPos = new Vector3(0f, GroundRoadY + 0.5f, 0f);
