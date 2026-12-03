@@ -39,9 +39,9 @@ namespace KenyaStreetSim
         public string PhaseLabel => CurrentPhase switch
         {
             WeatherPhase.GatheringClouds => "CLOUDS",
-            WeatherPhase.LightShower     => "RAIN",
-            WeatherPhase.DryingOut       => "DRYING",
-            _                            => "CLEAR"
+            WeatherPhase.LightShower => "RAIN",
+            WeatherPhase.DryingOut => "DRYING",
+            _ => "CLEAR"
         };
 
         private float nextLightningTimer = 18f;
@@ -129,10 +129,10 @@ namespace KenyaStreetSim
         {
             WeatherPhase next = CurrentPhase switch
             {
-                WeatherPhase.ClearSunny      => WeatherPhase.GatheringClouds,
+                WeatherPhase.ClearSunny => WeatherPhase.GatheringClouds,
                 WeatherPhase.GatheringClouds => WeatherPhase.LightShower,
-                WeatherPhase.LightShower     => WeatherPhase.DryingOut,
-                _                            => WeatherPhase.ClearSunny
+                WeatherPhase.LightShower => WeatherPhase.DryingOut,
+                _ => WeatherPhase.ClearSunny
             };
             SetWeatherPhase(next, showToast);
         }
@@ -143,11 +143,11 @@ namespace KenyaStreetSim
             phaseTimer = 0f;
             phaseDurationSec = phase switch
             {
-                WeatherPhase.ClearSunny      => Random.Range(450f, 660f), // 7.5 - 11 real minutes of clear Nairobi sunshine!
+                WeatherPhase.ClearSunny => Random.Range(450f, 660f), // 7.5 - 11 real minutes of clear Nairobi sunshine!
                 WeatherPhase.GatheringClouds => Random.Range(75f, 105f),  // ~1.5 min visible dark rain-cloud buildup!
-                WeatherPhase.LightShower     => Random.Range(65f, 95f),   // ~1.3 min gentle realistic Nairobi highland shower!
-                WeatherPhase.DryingOut       => Random.Range(95f, 130f),  // ~2.0 min post-rain sun & gradual tarmac drying!
-                _                            => 520f
+                WeatherPhase.LightShower => Random.Range(65f, 95f),   // ~1.3 min gentle realistic Nairobi highland shower!
+                WeatherPhase.DryingOut => Random.Range(95f, 130f),  // ~2.0 min post-rain sun & gradual tarmac drying!
+                _ => 520f
             };
 
             if (showToast)
@@ -155,9 +155,9 @@ namespace KenyaStreetSim
                 string msg = phase switch
                 {
                     WeatherPhase.GatheringClouds => "WEATHER: NAIROBI RAIN CLOUDS GATHERING OVERHEAD [F8]",
-                    WeatherPhase.LightShower     => "WEATHER: LIGHT NAIROBI HIGHLAND SHOWER [F8]  •  TAP WIPER [K]",
-                    WeatherPhase.DryingOut       => "WEATHER: RAIN STOPPED  •  ROADS GRADUALLY DRYING IN SUNSHINE [F8]",
-                    _                            => "WEATHER: CLEAR SUNNY NAIROBI HIGHLAND SKIES [F8]"
+                    WeatherPhase.LightShower => "WEATHER: LIGHT NAIROBI HIGHLAND SHOWER [F8]  •  TAP WIPER [K]",
+                    WeatherPhase.DryingOut => "WEATHER: RAIN STOPPED  •  ROADS GRADUALLY DRYING IN SUNSHINE [F8]",
+                    _ => "WEATHER: CLEAR SUNNY NAIROBI HIGHLAND SKIES [F8]"
                 };
                 if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
                     StreetGameLoop.Instance.hud.ShowToast(msg);
@@ -321,11 +321,11 @@ namespace KenyaStreetSim
             float phaseT = Mathf.Clamp01(phaseTimer / Mathf.Max(1f, phaseDurationSec));
             float targetCloud = CurrentPhase switch
             {
-                WeatherPhase.ClearSunny      => 0.08f,
+                WeatherPhase.ClearSunny => 0.08f,
                 WeatherPhase.GatheringClouds => Mathf.Lerp(0.15f, 0.94f, Mathf.SmoothStep(0f, 1f, phaseT)),
-                WeatherPhase.LightShower     => 0.92f,
-                WeatherPhase.DryingOut       => Mathf.Lerp(0.78f, 0.10f, Mathf.SmoothStep(0f, 1f, phaseT)),
-                _                            => 0.08f
+                WeatherPhase.LightShower => 0.92f,
+                WeatherPhase.DryingOut => Mathf.Lerp(0.78f, 0.10f, Mathf.SmoothStep(0f, 1f, phaseT)),
+                _ => 0.08f
             };
             // Gentle bell-shaped shower: light drizzle onset -> mild shower -> gentle taper off!
             float targetRain = CurrentPhase == WeatherPhase.LightShower
@@ -458,8 +458,8 @@ namespace KenyaStreetSim
                 ? KenyaWorldPerformanceManager.Instance.cameraFarClip * 0.98f
                 : 1150f;
             RenderSettings.fogStartDistance = Mathf.Lerp(clearStart, 95f, RainIntensity);
-            RenderSettings.fogEndDistance   = Mathf.Lerp(clearEnd,  380f, RainIntensity);
-            RenderSettings.fogDensity       = Mathf.Lerp(0.00024f, 0.0022f, RainIntensity);
+            RenderSettings.fogEndDistance = Mathf.Lerp(clearEnd, 380f, RainIntensity);
+            RenderSettings.fogDensity = Mathf.Lerp(0.00024f, 0.0022f, RainIntensity);
 
             UpdateWindshieldDrops(loop, speedKmh);
             KenyaStreetAudio.Instance?.SetRainIntensity(RainIntensity);
