@@ -24,12 +24,13 @@ namespace KenyaStreetSim.NairobiHub
             NairobiHubLayoutData layout,
             KenyaRealWorldAssetBank bank,
             Material terrainBiomeMat,
-            List<Mesh> outOwnedMeshes = null)
+            List<Mesh> outOwnedMeshes = null,
+            Material clearVuMeshMat = null)
         {
             var ownedMeshes = outOwnedMeshes ?? new List<Mesh>();
             var fallback = bank?.matStationConcrete ?? new Material(Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
 
-            // 1. Sculpted 4.8 km x 4.8 km Nairobi Metro Terrain
+            // 1. Sculpted 4.8 km x 4.8 km Nairobi Highland Metro Terrain (real ridges, hills & carved river valleys!)
             BuildTerrainMesh(worldRoot, layout, terrainBiomeMat ?? bank?.matTerrain ?? fallback, ownedMeshes);
 
             // 2. Shared high-craft batched road & viaduct buckets
@@ -39,14 +40,15 @@ namespace KenyaStreetSim.NairobiHub
             var cabroWalks = new KenyaArchitectureMeshBuilder.Bucket();
             var concreteCurbs = new KenyaArchitectureMeshBuilder.Bucket();
             var viaductBox = new KenyaArchitectureMeshBuilder.Bucket();
-            var viaductWalls = new KenyaArchitectureMeshBuilder.Bucket(); // Collidable concrete Jersey barriers!
+            var viaductWalls = new KenyaArchitectureMeshBuilder.Bucket(); // Collidable concrete Jersey barriers (OPEN at all ramp gores!)
             var whiteLines = new KenyaArchitectureMeshBuilder.Bucket();
             var yellowLines = new KenyaArchitectureMeshBuilder.Bucket();
             var blackKerbs = new KenyaArchitectureMeshBuilder.Bucket();
             var grassDomes = new KenyaArchitectureMeshBuilder.Bucket();
-            var arch = new KenyaArchitectureMeshBuilder(); // Piers, streetlights, hedges, flowers, guardrails, steel rails
+            var clearVuFencePanels = new KenyaArchitectureMeshBuilder.Bucket(); // Authentic Heavy-Gauge ClearVu 358 Security Mesh!
+            var arch = new KenyaArchitectureMeshBuilder(); // Single central monopiers, streetlights, hedges, guardrails, steel rails
 
-            // 3. Build every road spline (ground arterials, lower backbone, Expressway viaduct, side-peel ramps, flyovers, Karura murram trails)
+            // 3. Build every road spline (ground arterials, lower backbone, Expressway viaduct, open side-peel ramps, flyovers, climbing lanes, Karura trails)
             for (int r = 0; r < layout.roads.Count; r++)
             {
                 BuildSplineGeometry(
@@ -55,8 +57,11 @@ namespace KenyaStreetSim.NairobiHub
                     viaductBox, viaductWalls, whiteLines, yellowLines, arch);
             }
 
-            // 4. Build Landscaped Central Median along the Lower Backbone (with green floral hedges between piers!)
-            BuildBackboneCentralMedian(layout, concreteCurbs, grassDomes, arch);
+            // 4. Build Landscaped Central Median + Heavy-Gauge ClearVu 358 Metallic Security Mesh Fence along Mombasa/Uhuru/Waiyaki!
+            BuildBackboneCentralMedian(layout, concreteCurbs, grassDomes, clearVuFencePanels, arch);
+
+            // 4B. Paint crisp white thermoplastic directional road arrows (EXIT, STRAIGHT, LEFT, CLIMBING LANE!)
+            BuildRoadDirectionalArrows(layout, whiteLines);
 
             // 5. Build Verified Right-Side-Up Multi-Lane 3D Kenyan Roundabouts (with open road mouths & outer perimeter curbs!)
             for (int i = 0; i < layout.roundabouts.Count; i++)
@@ -81,6 +86,7 @@ namespace KenyaStreetSim.NairobiHub
             EmitMesh(roadsRoot, "Markings_YellowLines", yellowLines, bank?.matYellowLine ?? fallback, ownedMeshes, withCollider: false);
             EmitMesh(roadsRoot, "Roundabout_BlackKerbs", blackKerbs, bank?.matBlackKerb ?? fallback, ownedMeshes, withCollider: false);
             EmitMesh(roadsRoot, "Landscaping_TurfIslands", grassDomes, bank?.matRoundaboutGrass ?? fallback, ownedMeshes, withCollider: false);
+            EmitMesh(roadsRoot, "Expressway_ClearVu358MeshFence", clearVuFencePanels, clearVuMeshMat ?? bank?.matDarkMetalTrim ?? fallback, ownedMeshes, withCollider: false);
 
             var structRoot = new GameObject("NairobiViaductStructures").transform;
             structRoot.SetParent(worldRoot, false);
@@ -94,12 +100,12 @@ namespace KenyaStreetSim.NairobiHub
                 BuildTollPlaza3D(tollRoot, layout.tollPlazas[i], bank, fallback);
             }
 
-            // 8. Authentic KeNHA Green Overhead Highway Gantries (ZERO colliders on overhead beams!)
+            // 8. Authentic KeNHA Green Overhead Highway Gantries (elevation-aware, ZERO colliders on overhead beams!)
             var gantryRoot = new GameObject("KeNhaOverheadGantries").transform;
             gantryRoot.SetParent(worldRoot, false);
-            BuildKeyNairobiGantries(gantryRoot, bank, fallback);
+            BuildKeyNairobiGantries(gantryRoot, layout, bank, fallback);
 
-            // 9. Uhuru Park Boating Lake Water Plane (instant iconic CBD visual landmark!)
+            // 9. Uhuru Park Boating Lake Water Plane (seated cleanly in its carved basin!)
             BuildUhuruParkLake(worldRoot, bank, fallback);
         }
 
@@ -196,16 +202,51 @@ namespace KenyaStreetSim.NairobiHub
                 float segLen = Vector3.Distance(a.position, b.position);
                 if (segLen < 0.05f) continue;
 
-                bool elevSeg = a.isElevated || b.isElevated || a.position.y > NairobiHubLayoutData.GroundRoadY + 0.35f;
+                float localGroundA = layout.SampleRoadElevationAt(a.position.x, a.position.z);
+                float localGroundB = layout.SampleRoadElevationAt(b.position.x, b.position.z);
+                float clearA = a.position.y - localGroundA;
+                float clearB = b.position.y - localGroundB;
+                bool elevSeg = a.isElevated || b.isElevated || Mathf.Max(clearA, clearB) > 0.42f;
                 var tarmac = isOffRoad ? murramOffRoad : (elevSeg ? tarmacElevated : tarmacGround);
 
                 Vector3 rA = new Vector3(a.rightXZ.x, 0f, a.rightXZ.y);
                 Vector3 rB = new Vector3(b.rightXZ.x, 0f, b.rightXZ.y);
                 Vector2 midXZ = new Vector2((a.position.x + b.position.x) * 0.5f, (a.position.z + b.position.z) * 0.5f);
+                Vector2 midUV = NairobiHubLayoutData.ToBackboneUV(midXZ);
                 Vector2 aXZ = new Vector2(a.position.x, a.position.z);
                 Vector2 bXZ = new Vector2(b.position.x, b.position.z);
                 Vector2 selfTan = new Vector2(b.position.x - a.position.x, b.position.z - a.position.z);
                 if (selfTan.sqrMagnitude > 0.0001f) selfTan.Normalize();
+
+                // Check open Expressway gore throats (so parapets, crash rails & yellow lines OPEN cleanly at every exit/inlet!)
+                // Note: Expressway runs SE -> NW (DirNW), so +right = DirNE (+v, sideSign=+1) and -right = -DirNE (-v, sideSign=-1)!
+                bool openLeftWall = false;
+                bool openRightWall = false;
+                if (sp.kind == NairobiRoadKind.ExpresswayViaduct)
+                {
+                    openLeftWall = layout.IsInExpresswayGore(midUV.x, -1);
+                    openRightWall = layout.IsInExpresswayGore(midUV.x, +1);
+                }
+                else if (sp.kind == NairobiRoadKind.ExpresswayRamp && Mathf.Abs(midUV.y) < 17.8f)
+                {
+                    // Suppress the ramp's INNER parapet wall facing the Expressway along the entire flush merge/exit gore!
+                    // Ramp tangent heading determines whether the Expressway (v=0) is on the ramp's left (-r) or right (+r)!
+                    Vector3 toCenter = new Vector3(-midXZ.x, 0f, -midXZ.y);
+                    // Project (-sideSign * DirNE) onto ramp right vector rA!
+                    Vector2 inwardDir = -sp.carriagewaySide * NairobiHubLayoutData.DirNE;
+                    float dotR = Vector2.Dot(inwardDir, a.rightXZ);
+                    if (dotR < 0f) openLeftWall = true;
+                    else openRightWall = true;
+                }
+                else if (sp.isDualCarriagewayHalf)
+                {
+                    // Open lower carriageway's OUTER sidewalk & guardrail where an Expressway ground collector merges in!
+                    if (layout.IsInGroundCollectorMerge(midUV.x, sp.carriagewaySide))
+                    {
+                        if (sp.carriagewaySide < 0) openLeftWall = true;
+                        else openRightWall = true;
+                    }
+                }
 
                 // =============================================================
                 // ROUNDABOUT CUTOUT & BELL-MOUTH FLARE (Ground roads only!)
@@ -253,10 +294,10 @@ namespace KenyaStreetSim.NairobiHub
                 bool suppressSidewalks = inRoundaboutFlare || distToCrossEdge < 4.2f;
                 bool suppressMedian    = inRoundaboutFlare || distToCrossEdge < 6.2f;
 
-                // Deterministic micro-Y layering by road hierarchy (+ small per-road tie-breaker) so crossing asphalt NEVER z-fights!
+                // Deterministic micro-Y layering by road hierarchy (+ flush 0.00 m Expressway ramp gore, ZERO bumps!)
                 float yBias = 0f;
                 if (isOffRoad) yBias = -0.014f;
-                else if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = +0.008f;
+                else if (sp.kind == NairobiRoadKind.ExpresswayRamp) yBias = (Mathf.Abs(midUV.y) < 16.5f) ? -0.004f : +0.004f;
                 else if (!elevSeg)
                 {
                     float tier = sp.kind == NairobiRoadKind.ArterialCarriageway ? +0.009f
@@ -298,12 +339,19 @@ namespace KenyaStreetSim.NairobiHub
                     continue;
                 }
 
-                // Yellow outer shoulder edge lines (+0.024 m above asphalt — cleanly opened at intersections & roundabouts!)
+                // Yellow outer shoulder edge lines (+0.024 m above asphalt — cleanly opened at intersections, roundabouts & Expressway ramp gores!)
                 float edgeIn = hw - 0.34f;
                 if (!suppressStripes)
                 {
-                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, -edgeIn - 0.14f, -edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
-                    AddRoadRibbon(yellowLines, pA, pB, rA, rB, +edgeIn - 0.14f, +edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+                    if (!openLeftWall)
+                        AddRoadRibbon(yellowLines, pA, pB, rA, rB, -edgeIn - 0.14f, -edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+                    else if (((int)(a.sDist / 4.5f) % 2) == 0)
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, -edgeIn - 0.12f, -edgeIn + 0.12f, 0.025f, a.sDist, b.sDist); // Crisp dashed exit/merge lane guide!
+
+                    if (!openRightWall)
+                        AddRoadRibbon(yellowLines, pA, pB, rA, rB, +edgeIn - 0.14f, +edgeIn + 0.14f, 0.024f, a.sDist, b.sDist);
+                    else if (((int)(a.sDist / 4.5f) % 2) == 0)
+                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, +edgeIn - 0.12f, +edgeIn + 0.12f, 0.025f, a.sDist, b.sDist); // Crisp dashed exit/merge lane guide!
 
                     // Phase 3: Crisp Emerald-Green CBD PSV / Bus Priority Lane markings on Moi, Kenyatta & Haile Selassie Aves!
                     if (!elevSeg && sp.kind == NairobiRoadKind.CityBoulevard &&
@@ -327,7 +375,7 @@ namespace KenyaStreetSim.NairobiHub
                         // up to full elevated Jersey barrier (0.72 m) with ZERO vertical notch/step on flyover ramps!
                         if (elevSeg || sp.kind == NairobiRoadKind.ExpresswayViaduct)
                         {
-                            float medClear = Mathf.Max(a.position.y, b.position.y) - NairobiHubLayoutData.GroundRoadY;
+                            float medClear = Mathf.Max(clearA, clearB);
                             float medH = Mathf.Lerp(0.20f, 0.72f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 1.85f, medClear)));
                             AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, 0f, 0.36f, medH);
                         }
@@ -336,12 +384,24 @@ namespace KenyaStreetSim.NairobiHub
                             AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, -0.38f, +0.38f, 0.20f);
                         }
                     }
-                    // Dashed lane dividers in each direction (2 or 3 lanes per side)
+                    // Dashed lane dividers in each direction (3 full lanes per side on Climbing-Lane Superhighways, 2 per side elsewhere!)
                     if (dashOn && !suppressStripes)
                     {
-                        float midLane = hw * 0.50f;
-                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, -midLane - 0.09f, -midLane + 0.09f, 0.025f, a.sDist, b.sDist);
-                        AddRoadRibbon(whiteLines, pA, pB, rA, rB, +midLane - 0.09f, +midLane + 0.09f, 0.025f, a.sDist, b.sDist);
+                        if (sp.hasClimbingLane && hw >= 10.5f)
+                        {
+                            float l1 = hw * 0.34f;
+                            float l2 = hw * 0.67f;
+                            AddRoadRibbon(whiteLines, pA, pB, rA, rB, -l1 - 0.09f, -l1 + 0.09f, 0.025f, a.sDist, b.sDist);
+                            AddRoadRibbon(whiteLines, pA, pB, rA, rB, -l2 - 0.09f, -l2 + 0.09f, 0.025f, a.sDist, b.sDist);
+                            AddRoadRibbon(whiteLines, pA, pB, rA, rB, +l1 - 0.09f, +l1 + 0.09f, 0.025f, a.sDist, b.sDist);
+                            AddRoadRibbon(whiteLines, pA, pB, rA, rB, +l2 - 0.09f, +l2 + 0.09f, 0.025f, a.sDist, b.sDist);
+                        }
+                        else
+                        {
+                            float midLane = hw * 0.50f;
+                            AddRoadRibbon(whiteLines, pA, pB, rA, rB, -midLane - 0.09f, -midLane + 0.09f, 0.025f, a.sDist, b.sDist);
+                            AddRoadRibbon(whiteLines, pA, pB, rA, rB, +midLane - 0.09f, +midLane + 0.09f, 0.025f, a.sDist, b.sDist);
+                        }
                     }
                 }
                 else if (sp.isDualCarriagewayHalf)
@@ -364,13 +424,22 @@ namespace KenyaStreetSim.NairobiHub
                         AddRoadRibbon(yellowLines, pA, pB, rA, rB, -0.10f, +0.10f, 0.025f, a.sDist, b.sDist);
                 }
 
-                // GROUND ROAD: Cabro NMT pedestrian sidewalks + precast curbs (cleanly opened at intersections & roundabout flares!)
-                if (!elevSeg && sp.hasSidewalks && !suppressSidewalks)
+                // GROUND ROAD: Cabro NMT pedestrian sidewalks + River Bridge parapets (open at intersections, roundabouts & collector merges!)
+                bool overRiverBridge = !elevSeg && !isOffRoad && NairobiHubLayoutData.SampleWaterCarveDepth(midXZ.x, midXZ.y) > 0.35f;
+                if (overRiverBridge)
                 {
-                    float walkW = (sp.kind == NairobiRoadKind.ArterialCarriageway || sp.kind == NairobiRoadKind.Superhighway) ? 3.5f : 2.6f;
-                    // On dual carriageway halves, only place pedestrian cabro sidewalk on the OUTER side (not inside the central median!)
-                    bool buildLeftWalk = !sp.isDualCarriagewayHalf || sp.carriagewaySide < 0;
-                    bool buildRightWalk = !sp.isDualCarriagewayHalf || sp.carriagewaySide > 0;
+                    // Authentic concrete Nairobi River / Mathare River / Ngong River bridge deck side beams & steel bridge rails!
+                    AddTrapezoidalBoxGirderSegment(viaductBox, pA, pB, rA, rB, hw + 0.45f, 0.85f);
+                    AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, -(hw + 0.24f), 0.20f, 0.85f);
+                    AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, +(hw + 0.24f), 0.20f, 0.85f);
+                    AddRailBar(arch.steelPole, pA, pB, rA, rB, -(hw + 0.26f), 1.08f, 0.07f);
+                    AddRailBar(arch.steelPole, pA, pB, rA, rB, +(hw + 0.26f), 1.08f, 0.07f);
+                }
+                else if (!elevSeg && sp.hasSidewalks && !suppressSidewalks)
+                {
+                    float walkW = (sp.kind == NairobiRoadKind.ArterialCarriageway || sp.kind == NairobiRoadKind.Superhighway) ? 3.5f : 2.4f;
+                    bool buildLeftWalk = (!sp.isDualCarriagewayHalf || sp.carriagewaySide < 0) && !openLeftWall;
+                    bool buildRightWalk = (!sp.isDualCarriagewayHalf || sp.carriagewaySide > 0) && !openRightWall;
                     if (buildLeftWalk)
                     {
                         AddExtrudedCurb(concreteCurbs, pA, pB, rA, rB, -hw - 0.30f, -hw, 0.14f);
@@ -383,17 +452,14 @@ namespace KenyaStreetSim.NairobiHub
                     }
                 }
 
-                // GALVANIZED STEEL W-BEAM HIGHWAY GUARDRAILS ("Road Rails Where They Are"!)
-                // Runs cleanly along outer shoulders of Mombasa Rd / Uhuru Hwy / Waiyaki Way, Thika Superhighway,
-                // Southern Bypass, Outering Rd, Northern Limuru Bypass & Ngong Rd (automatically opening at intersections,
-                // roundabouts, toll plazas, terminals & petrol station driveways!)
-                if (!elevSeg && !isOffRoad && !suppressSidewalks &&
+                // GALVANIZED STEEL W-BEAM HIGHWAY GUARDRAILS ("Road Rails Where They Are" — open cleanly at collector merges!)
+                if (!elevSeg && !overRiverBridge && !isOffRoad && !suppressSidewalks &&
                     (sp.kind == NairobiRoadKind.Superhighway || sp.kind == NairobiRoadKind.ArterialCarriageway))
                 {
                     if (!IsNearAnyTollPlaza(layout, midXZ, 36f) && !IsNearAnyTerminalOrPoi(layout, midXZ, 38f))
                     {
-                        bool railLeft = !sp.isDualCarriagewayHalf || sp.carriagewaySide < 0;
-                        bool railRight = !sp.isDualCarriagewayHalf || sp.carriagewaySide > 0;
+                        bool railLeft = (!sp.isDualCarriagewayHalf || sp.carriagewaySide < 0) && !openLeftWall;
+                        bool railRight = (!sp.isDualCarriagewayHalf || sp.carriagewaySide > 0) && !openRightWall;
                         float railOff = hw + 0.55f;
                         if (railLeft)
                             AddHighwayGuardrailSegment(arch, pA, pB, rA, rB, -railOff, (i % 2) == 0);
@@ -402,50 +468,51 @@ namespace KenyaStreetSim.NairobiHub
                     }
                 }
 
-                // ELEVATED VIADUCT / FLYOVER / RAMP: Trapezoidal Precast Box-Girder + Smoothly Tapered Jersey Parapets +
-                // Solid MSE Concrete Abutment Ramps WITH Closed Concrete Headwalls (ZERO hollow boxes or abrupt wall steps!)
+                // ELEVATED VIADUCT / FLYOVER / RAMP: Trapezoidal Box-Girder + OPEN GORE PARAPETS + Elevation-Aware Abutments!
                 if (elevSeg)
                 {
-                    float clearA = a.position.y - NairobiHubLayoutData.GroundRoadY;
-                    float clearB = b.position.y - NairobiHubLayoutData.GroundRoadY;
                     float clearH = Mathf.Min(clearA, clearB);
                     float maxClear = Mathf.Max(clearA, clearB);
                     float localDepth = Mathf.Min(deckDepth, Mathf.Max(0.42f, clearH + 0.14f));
                     AddTrapezoidalBoxGirderSegment(viaductBox, pA, pB, rA, rB, hw + 0.42f, localDepth);
 
-                    // Smoothly tapered collidable concrete Jersey parapet height (0.16 m at ground -> 1.02 m on viaduct!)
+                    // Smoothly tapered collidable concrete Jersey parapet — 100% OPEN across all 6 Expressway exit/entry gores!
                     float wallH = Mathf.Lerp(0.16f, 1.02f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 1.85f, maxClear)));
-                    AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, -(hw + 0.22f), 0.22f, wallH);
-                    AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, +(hw + 0.22f), 0.22f, wallH);
+                    if (!openLeftWall)
+                        AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, -(hw + 0.22f), 0.22f, wallH);
+                    if (!openRightWall)
+                        AddExtrudedConcreteBarrier(viaductWalls, pA, pB, rA, rB, +(hw + 0.22f), 0.22f, wallH);
 
-                    // Twin galvanized steel crash handrail above parapet once above 1.2 m!
                     if (maxClear >= 1.2f)
                     {
-                        AddRailBar(arch.steelPole, pA, pB, rA, rB, -(hw + 0.24f), wallH + 0.22f, 0.08f);
-                        AddRailBar(arch.steelPole, pA, pB, rA, rB, +(hw + 0.24f), wallH + 0.22f, 0.08f);
+                        if (!openLeftWall)
+                            AddRailBar(arch.steelPole, pA, pB, rA, rB, -(hw + 0.24f), wallH + 0.22f, 0.08f);
+                        if (!openRightWall)
+                            AddRailBar(arch.steelPole, pA, pB, rA, rB, +(hw + 0.24f), wallH + 0.22f, 0.08f);
                     }
 
-                    // Solid MSE reinforced-concrete retaining embankment wall all the way up to clearH = 5.0 m
-                    // + CLOSED concrete abutment headwall right where the bridge span lifts off (ZERO hollow open boxes!)
+                    // Solid MSE reinforced-concrete retaining embankment wall up to clearH = 5.0 m + closed concrete headwall!
+                    float localGroundMid = (localGroundA + localGroundB) * 0.5f;
                     if (clearH < 5.0f)
                     {
-                        AddAbutmentRetainingSkirt(viaductBox, pA, pB, rA, rB, hw + 0.30f, NairobiHubLayoutData.GroundRoadY - 0.18f);
-                        // Close abutment headwall face whenever this segment crosses the 5.0 m transition threshold!
+                        AddAbutmentRetainingSkirt(viaductBox, pA, pB, rA, rB, hw + 0.30f, localGroundMid - 0.35f);
                         if ((clearA < 5.0f && clearB >= 5.0f) || (clearB < 5.0f && clearA >= 5.0f))
                         {
                             Vector3 endP = clearB >= 5.0f ? pB : pA;
                             Vector3 endR = clearB >= 5.0f ? rB : rA;
-                            AddAbutmentHeadwallCap(viaductBox, endP, endR, hw + 0.34f, NairobiHubLayoutData.GroundRoadY - 0.18f);
+                            float endG = clearB >= 5.0f ? localGroundB : localGroundA;
+                            AddAbutmentHeadwallCap(viaductBox, endP, endR, hw + 0.34f, endG - 0.35f);
                         }
                     }
                 }
 
-                // ELEVATED PIERS (Green Vertical-Garden Hammerhead Piers strictly inside medians, skipping intersections!)
+                // ELEVATED PIERS (Single Huge Central Monopiers strictly underneath box-girder, elevation-aware!)
                 if (sp.hasPiers && elevSeg && b.sDist >= nextPierS)
                 {
                     nextPierS = b.sDist + Mathf.Min(sp.pierSpacing, 28f);
                     Vector3 mid = (a.position + b.position) * 0.5f;
-                    float clearH = mid.y - deckDepth - NairobiHubLayoutData.GroundRoadY;
+                    float localGroundMid = layout.SampleRoadElevationAt(mid.x, mid.z);
+                    float clearH = mid.y - deckDepth - localGroundMid;
                     if (clearH >= 3.4f)
                     {
                         bool skip = false;
@@ -453,9 +520,6 @@ namespace KenyaStreetSim.NairobiHub
                             skip = true;
                         if (layout.IsNearAnyRoundaboutOrCrossroad(midXZ, radiusPad: 12f))
                             skip = true;
-
-                        // For flyovers crossing perpendicular ground streets (All Saints, Muthaiga, Kasarani, Ngong 2026, Donholm),
-                        // skip placing a pier directly on top of a perpendicular ground road!
                         if (!skip && sp.kind != NairobiRoadKind.ExpresswayViaduct)
                         {
                             if (IsPointOnPerpendicularGroundRoad(layout, sp, midXZ))
@@ -466,25 +530,24 @@ namespace KenyaStreetSim.NairobiHub
                         {
                             Vector3 fwd = (b.position - a.position);
                             float yawRad = Mathf.Atan2(fwd.x, fwd.z);
-                            Vector3 pierOrigin = new Vector3(mid.x, NairobiHubLayoutData.GroundRoadY, mid.z);
+                            Vector3 pierOrigin = new Vector3(mid.x, localGroundMid - 0.14f, mid.z);
                             if (sp.kind == NairobiRoadKind.ExpresswayRamp)
                             {
-                                // Only place ramp column once ramp has flared cleanly outside ground carriageways!
                                 Vector2 uv = NairobiHubLayoutData.ToBackboneUV(midXZ);
-                                if (Mathf.Abs(uv.y) >= 21.5f)
+                                if (Mathf.Abs(uv.y) >= 22.5f)
                                 {
-                                    arch.AddExpresswaySingleRampColumn(pierOrigin, yawRad, clearH + 0.20f, hw);
+                                    arch.AddExpresswaySingleRampColumn(pierOrigin, yawRad, clearH + 0.34f, hw);
                                 }
                             }
                             else
                             {
-                                arch.AddExpresswayHammerheadPier(pierOrigin, yawRad, clearH + 0.20f, hw);
+                                arch.AddExpresswayHammerheadPier(pierOrigin, yawRad, clearH + 0.34f, hw);
                             }
                         }
                     }
                 }
 
-                // STREETLIGHTS (Mounted strictly OUTSIDE parapets on viaducts & OUTSIDE sidewalks on ground!)
+                // STREETLIGHTS (Mounted strictly OUTSIDE parapets on viaducts — skipping open ramp gores!)
                 if (b.sDist >= nextLampS)
                 {
                     float lampStep = elevSeg ? 38f : 42f;
@@ -496,11 +559,16 @@ namespace KenyaStreetSim.NairobiHub
 
                     if (elevSeg && sp.kind != NairobiRoadKind.ExpresswayRamp)
                     {
-                        // Outer parapet twin cobra-head LED lamps mounted strictly outside concrete wall (zero lane intrusion!)
-                        Vector3 leftLampPos = mid - rMid * (hw + 0.52f) + Vector3.up * 0.95f;
-                        Vector3 rightLampPos = mid + rMid * (hw + 0.52f) + Vector3.up * 0.95f;
-                        AddElevatedParapetLamp(arch, leftLampPos, yawRad + Mathf.PI * 0.5f);
-                        AddElevatedParapetLamp(arch, rightLampPos, yawRad - Mathf.PI * 0.5f);
+                        if (!openLeftWall)
+                        {
+                            Vector3 leftLampPos = mid - rMid * (hw + 0.52f) + Vector3.up * 0.95f;
+                            AddElevatedParapetLamp(arch, leftLampPos, yawRad + Mathf.PI * 0.5f);
+                        }
+                        if (!openRightWall)
+                        {
+                            Vector3 rightLampPos = mid + rMid * (hw + 0.52f) + Vector3.up * 0.95f;
+                            AddElevatedParapetLamp(arch, rightLampPos, yawRad - Mathf.PI * 0.5f);
+                        }
                     }
                     else if (!elevSeg && !sp.isDualCarriagewayHalf && sp.kind != NairobiRoadKind.CityBoulevard)
                     {
@@ -580,7 +648,7 @@ namespace KenyaStreetSim.NairobiHub
                 {
                     var sa = other.samples[s];
                     var sb = other.samples[s + 1];
-                    if (sa.isElevated || sb.isElevated || sa.position.y > NairobiHubLayoutData.GroundRoadY + 0.55f) continue;
+                    if (sa.isElevated || sb.isElevated) continue;
 
                     Vector2 oa = new Vector2(sa.position.x, sa.position.z);
                     Vector2 ob = new Vector2(sb.position.x, sb.position.z);
@@ -613,7 +681,7 @@ namespace KenyaStreetSim.NairobiHub
                 {
                     var sa = rd.samples[s];
                     var sb = rd.samples[s + 1];
-                    if (sa.isElevated || sb.isElevated || sa.position.y > NairobiHubLayoutData.GroundRoadY + 0.55f) continue;
+                    if (sa.isElevated || sb.isElevated) continue;
                     float d = NairobiHubLayoutData.DistPointToSegmentXZ(
                         rimPt, new Vector2(sa.position.x, sa.position.z), new Vector2(sb.position.x, sb.position.z));
                     if (d < rd.halfWidth + 3.8f) return true;
@@ -623,12 +691,14 @@ namespace KenyaStreetSim.NairobiHub
         }
 
         // =====================================================================
-        // 3. LOWER BACKBONE CENTRAL LANDSCAPED MEDIAN (4.2 m GREEN PIER ISLAND)
+        // 3. LOWER BACKBONE CENTRAL LANDSCAPED MEDIAN + AUTHENTIC HEAVY-GAUGE
+        //    CLEARVU / 358 ANTI-CLIMB METALLIC SECURITY MESH FENCE (MOMBASA RD / UHURU HWY / WAIYAKI WAY!)
         // =====================================================================
         private static void BuildBackboneCentralMedian(
             NairobiHubLayoutData layout,
             KenyaArchitectureMeshBuilder.Bucket concreteCurbs,
             KenyaArchitectureMeshBuilder.Bucket grassDomes,
+            KenyaArchitectureMeshBuilder.Bucket clearVuMesh,
             KenyaArchitectureMeshBuilder arch)
         {
             // Runs between the two lower carriageways along u in [-1560, +1560], skipping every cross-street!
@@ -643,17 +713,140 @@ namespace KenyaStreetSim.NairobiHub
 
                 Vector2 aXZ = NairobiHubLayoutData.FromBackboneUV(u, 0f);
                 Vector2 bXZ = NairobiHubLayoutData.FromBackboneUV(u + 12f, 0f);
-                Vector3 pA = new Vector3(aXZ.x, NairobiHubLayoutData.GroundRoadY, aXZ.y);
-                Vector3 pB = new Vector3(bXZ.x, NairobiHubLayoutData.GroundRoadY, bXZ.y);
+                float yA = layout.SampleRoadElevationAt(aXZ.x, aXZ.y);
+                float yB = layout.SampleRoadElevationAt(bXZ.x, bXZ.y);
+                float yMid = (yA + yB) * 0.5f;
+                Vector3 pA = new Vector3(aXZ.x, yA, aXZ.y);
+                Vector3 pB = new Vector3(bXZ.x, yB, bXZ.y);
 
-                // Raised curb walls + lush Kikuyu grass island (width 4.0 m)
+                // Raised curb walls + lush green Kikuyu grass island (width 4.0 m)
                 AddExtrudedCurb(concreteCurbs, pA, pB, rightNE, rightNE, -2.05f, -1.75f, 0.22f);
                 AddExtrudedCurb(concreteCurbs, pA, pB, rightNE, rightNE, +1.75f, +2.05f, 0.22f);
                 AddRoadRibbon(grassDomes, pA, pB, rightNE, rightNE, -1.78f, +1.78f, 0.21f, u, u + 12f);
 
-                // Trimmed evergreen hedge + magenta Bougainvillea & golden Marigold beds between piers!
-                Vector3 center = new Vector3(midXZ.x, NairobiHubLayoutData.GroundRoadY + 0.20f, midXZ.y);
-                arch.AddMedianFlowerBedAndHedge(center, yawNW, 9.6f, 1.70f, Mathf.Abs((int)uMid));
+                // Authentic Nairobi creeping green hedge runner between single monopiers
+                Vector3 center = new Vector3(midXZ.x, yMid + 0.20f, midXZ.y);
+                arch.AddMedianFlowerBedAndHedge(center, yawNW, 9.6f, 1.50f, Mathf.Abs((int)uMid));
+
+                // REAL NAIROBI EXPRESSWAY HEAVY-GAUGE CLEARVU / 358 METALLIC ANTI-CLIMB MESH FENCE!
+                // Separates the Nairobi Expressway central pier reserve from both normal ground carriageways
+                // (2.15 m tall powder-coated steel mesh panels + rigid posts every 4 m + top/bottom steel rails!)
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float fOff = side * 1.88f;
+                    Vector3 fA0 = pA + rightNE * fOff + Vector3.up * 0.22f;
+                    Vector3 fB0 = pB + rightNE * fOff + Vector3.up * 0.22f;
+                    Vector3 fA1 = fA0 + Vector3.up * 2.10f;
+                    Vector3 fB1 = fB0 + Vector3.up * 2.10f;
+                    // Double-sided see-through ClearVu 358 wire weldmesh sheet (tiled 12m x 2.1m crisp fine grid!)
+                    clearVuMesh.AddQuad(fA1, fB1, fA0, fB0, new Vector2(0f, 3f), new Vector2(18f, 3f), new Vector2(0f, 0f), new Vector2(18f, 0f));
+                    clearVuMesh.AddQuad(fB1, fA1, fB0, fA0, new Vector2(0f, 3f), new Vector2(18f, 3f), new Vector2(0f, 0f), new Vector2(18f, 0f));
+
+                    // Heavy-gauge powder-coated steel top & mid frame rails + 3 rigid vertical steel fence posts per 12 m bay!
+                    AddRailBar(arch.darkMetal, pA, pB, rightNE, rightNE, fOff, 2.32f, 0.045f);
+                    AddRailBar(arch.darkMetal, pA, pB, rightNE, rightNE, fOff, 0.28f, 0.045f);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float t = k / 3f;
+                        Vector3 postP = Vector3.Lerp(pA, pB, t) + rightNE * fOff;
+                        KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, postP, yawNW, new Vector3(0f, 1.26f, 0f), new Vector3(0.09f, 2.18f, 0.09f));
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // 3B. PAINTED WHITE THERMOPLASTIC ROAD DIRECTION ARROWS (EXITS, LANES & CLIMBING LANES!)
+        // =====================================================================
+        private static void BuildRoadDirectionalArrows(NairobiHubLayoutData layout, KenyaArchitectureMeshBuilder.Bucket whiteLines)
+        {
+            for (int r = 0; r < layout.roads.Count; r++)
+            {
+                var sp = layout.roads[r];
+                if (sp.kind == NairobiRoadKind.OffRoadTrack || sp.samples.Count < 8) continue;
+
+                // Paint crisp thermoplastic lane arrows every ~115 m along arterials, Expressway, climbing lanes & before exits!
+                float step = sp.kind == NairobiRoadKind.ExpresswayViaduct ? 95f
+                           : (sp.hasClimbingLane ? 85f : 135f);
+                float nextS = 42f;
+                for (int s = 2; s < sp.samples.Count - 2; s++)
+                {
+                    var smp = sp.samples[s];
+                    if (smp.sDist < nextS) continue;
+                    nextS = smp.sDist + step;
+
+                    Vector2 xz = new Vector2(smp.position.x, smp.position.z);
+                    if (!smp.isElevated && layout.IsNearAnyRoundaboutOrCrossroad(xz, 18f)) continue;
+
+                    Vector3 fwd = smp.tangent;
+                    Vector3 right = new Vector3(smp.rightXZ.x, 0f, smp.rightXZ.y);
+                    float yUp = 0.032f;
+
+                    if (sp.kind == NairobiRoadKind.ExpresswayViaduct)
+                    {
+                        Vector2 uv = NairobiHubLayoutData.ToBackboneUV(xz);
+                        // Paint exit branch arrows ahead of off-ramp gores, straight arrows on mainline lanes!
+                        bool nearRightExit = layout.IsInExpresswayGore(uv.x + 45f, +1) || layout.IsInExpresswayGore(uv.x, +1);
+                        bool nearLeftExit = layout.IsInExpresswayGore(uv.x - 45f, -1) || layout.IsInExpresswayGore(uv.x, -1);
+
+                        // Forward (+NW) lanes on left half (-right in LHD!), Reverse (-SE) lanes on right half (+right!)
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp - right * (sp.halfWidth * 0.28f), fwd, right, turnDir: 0);
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp - right * (sp.halfWidth * 0.72f), fwd, right, turnDir: nearLeftExit ? -1 : 0);
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp + right * (sp.halfWidth * 0.28f), -fwd, -right, turnDir: 0);
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp + right * (sp.halfWidth * 0.72f), -fwd, -right, turnDir: nearRightExit ? -1 : 0);
+                    }
+                    else if (sp.hasCenterMedian)
+                    {
+                        // Dual carriageway: straight arrows on both halves + climbing/left-lane arrows!
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp - right * (sp.halfWidth * 0.50f), fwd, right, turnDir: 0);
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp + right * (sp.halfWidth * 0.50f), -fwd, -right, turnDir: 0);
+                        if (sp.hasClimbingLane && sp.halfWidth >= 10.5f)
+                        {
+                            PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp - right * (sp.halfWidth * 0.82f), fwd, right, turnDir: 0);
+                            PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp + right * (sp.halfWidth * 0.82f), -fwd, -right, turnDir: 0);
+                        }
+                    }
+                    else if (sp.isDualCarriagewayHalf)
+                    {
+                        Vector3 laneDir = sp.carriagewaySide < 0 ? fwd : -fwd;
+                        Vector3 laneRight = sp.carriagewaySide < 0 ? right : -right;
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp, laneDir, laneRight, turnDir: 0);
+                        PaintTarmacArrow(whiteLines, smp.position + Vector3.up * yUp - laneRight * (sp.halfWidth * 0.56f), laneDir, laneRight, turnDir: 0);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Paints a crisp white 5.2 m Kenyan road thermoplastic arrow directly onto the tarmac (turnDir: -1=left/exit, 0=straight, +1=right).</summary>
+        private static void PaintTarmacArrow(
+            KenyaArchitectureMeshBuilder.Bucket bkt, Vector3 center, Vector3 fwd, Vector3 right, int turnDir)
+        {
+            Vector3 f = fwd.normalized;
+            Vector3 r = right.normalized;
+            // Shaft (0.36 m wide x 3.6 m long)
+            Vector3 sBL = center - f * 2.2f - r * 0.18f;
+            Vector3 sBR = center - f * 2.2f + r * 0.18f;
+            Vector3 sTL = center + f * 1.3f - r * 0.18f;
+            Vector3 sTR = center + f * 1.3f + r * 0.18f;
+            bkt.AddQuad(sBL, sBR, sTL, sTR, Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+
+            // Crisp arrowhead triangle pointing along +f (+Y upward winding!)
+            Vector3 tip = center + f * 3.0f;
+            Vector3 hL = center + f * 1.15f - r * 0.78f;
+            Vector3 hR = center + f * 1.15f + r * 0.78f;
+            bkt.AddTri(hL, tip, hR, Vector2.zero, new Vector2(0.5f, 1f), Vector2.right);
+
+            // Optional angled exit / turn branch bar!
+            if (turnDir != 0)
+            {
+                Vector3 sideDir = (r * turnDir + f * 0.75f).normalized;
+                Vector3 sidePerp = Vector3.Cross(Vector3.up, sideDir).normalized;
+                Vector3 b0 = center - f * 0.4f;
+                Vector3 b1 = b0 + sideDir * 2.0f;
+                bkt.AddQuad(b0 - sidePerp * 0.16f, b0 + sidePerp * 0.16f, b1 - sidePerp * 0.16f, b1 + sidePerp * 0.16f,
+                    Vector2.zero, Vector2.right, Vector2.up, Vector2.one);
+                Vector3 bTip = b1 + sideDir * 0.95f;
+                bkt.AddTri(b1 - sidePerp * 0.58f, bTip, b1 + sidePerp * 0.58f, Vector2.zero, new Vector2(0.5f, 1f), Vector2.right);
             }
         }
 
@@ -915,27 +1108,36 @@ namespace KenyaStreetSim.NairobiHub
         }
 
         // =====================================================================
-        // 6. AUTHENTIC KeNHA GREEN OVERHEAD HIGHWAY GANTRIES (ZERO OVERHEAD COLLIDERS!)
+        // 6. AUTHENTIC KeNHA GREEN OVERHEAD HIGHWAY GANTRIES (ELEVATION-AWARE, ZERO COLLIDERS!)
         // =====================================================================
-        private static void BuildKeyNairobiGantries(Transform parent, KenyaRealWorldAssetBank bank, Material fallback)
+        private static void BuildKeyNairobiGantries(Transform parent, NairobiHubLayoutData layout, KenyaRealWorldAssetBank bank, Material fallback)
         {
-            // Expressway Upper Tier Gantries (span = 22.4 m, mounted cleanly above +8.60 m deck!)
-            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(-1400f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
-                "NAIROBI EXPRESSWAY  ▲  CBD • HAILE SELASSIE • WESTLANDS", bank, fallback);
-            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(-520f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
-                "EXIT RIGHT >> HAILE SELASSIE CBD  |  STRAIGHT ^ MUSEUM HILL • WESTLANDS", bank, fallback);
-            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(+320f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 315f, 22.8f,
-                "MUSEUM HILL • THIKA RD >>  |  STRAIGHT ^ WESTLANDS • JAMES GICHURU", bank, fallback);
-            AddGantry(parent, NairobiHubLayoutData.FromBackboneUV(+1320f, 0f), NairobiHubLayoutData.ExpresswayDeckY, 135f, 22.8f,
-                "NAIROBI EXPRESSWAY  ▲  CBD • NYAYO • JKIA AIRPORT", bank, fallback);
+            void AddExpGantry(float u, float yawDeg, string txt)
+            {
+                Vector2 xz = NairobiHubLayoutData.FromBackboneUV(u, 0f);
+                float y = NairobiHubLayoutData.SampleNairobiBaseElevation(xz.x, xz.y) + NairobiHubLayoutData.ExpresswayDeckY;
+                AddGantry(parent, xz, y, yawDeg, 22.8f, txt, bank, fallback);
+            }
+            void AddGndGantry(Vector2 xz, float yawDeg, float spanW, string txt)
+            {
+                float y = layout.SampleRoadElevationAt(xz.x, xz.y);
+                AddGantry(parent, xz, y, yawDeg, spanW, txt, bank, fallback);
+            }
 
-            // Lower Tier Uhuru Hwy / Mombasa Rd / Thika Rd / Ngong Rd Gantries
-            AddGantry(parent, new Vector2(560f, 720f), NairobiHubLayoutData.GroundRoadY, 48f, 25.5f,
-                "THIKA SUPERHIGHWAY (A2)  ▲  MUTHAIGA FLYOVER • KASARANI • KARURA", bank, fallback);
-            AddGantry(parent, new Vector2(-680f, -675f), NairobiHubLayoutData.GroundRoadY, 228f, 22.5f,
-                "NGONG ROAD  ▲  2026 NAIVASHA FLYOVER • KAREN • BOMAS", bank, fallback);
-            AddGantry(parent, new Vector2(-340f, -1560f), NairobiHubLayoutData.GroundRoadY, 270f, 22.5f,
-                "SOUTHERN BYPASS  •  NAIROBI NATIONAL PARK BOUNDARY  •  WILDLIFE CROSSING", bank, fallback);
+            // Expressway Upper Tier Direction & Exit Gantries
+            AddExpGantry(-1400f, 315f, "NAIROBI EXPRESSWAY  ▲  CBD • HAILE SELASSIE • WESTLANDS");
+            AddExpGantry(-520f,  315f, "EXIT RIGHT >> HAILE SELASSIE CBD  |  STRAIGHT ^ MUSEUM HILL • WESTLANDS");
+            AddExpGantry(+320f,  315f, "MUSEUM HILL • THIKA RD >>  |  STRAIGHT ^ WESTLANDS • JAMES GICHURU");
+            AddExpGantry(+1320f, 135f, "NAIROBI EXPRESSWAY  ▲  CBD • NYAYO • JKIA AIRPORT");
+            AddExpGantry(-820f,  135f, "EXIT LEFT << SOUTHERN BYPASS • CAPITAL CENTRE  |  STRAIGHT ^ JKIA");
+
+            // Major Ground Arterial & Climbing Lane Overhead Direction Gantries
+            AddGndGantry(new Vector2(560f, 720f),   48f,  26.5f, "THIKA SUPERHIGHWAY (A2)  ▲  CLIMBING LANE LEFT • MUTHAIGA • KASARANI");
+            AddGndGantry(new Vector2(1180f, 1265f), 48f,  26.5f, "KASARANI • ROASTERS • THIKA ^  |  KIAMBU / RUNDA <<");
+            AddGndGantry(new Vector2(-680f, -675f), 228f, 25.5f, "NGONG ROAD CLIMBING LANE  ▲  2026 NAIVASHA FLYOVER • KAREN • BOMAS");
+            AddGndGantry(new Vector2(-340f, -1560f),270f, 22.5f, "SOUTHERN BYPASS  •  NAIROBI NATIONAL PARK  •  WILSON AIRPORT / KAREN");
+            AddGndGantry(NairobiHubLayoutData.FromBackboneUV(+780f, +14f), 315f, 15.5f, "WAIYAKI WAY CLIMB  ▲  WESTLANDS • SARIT • GTC • KANGEMI");
+            AddGndGantry(new Vector2(1660f, 480f),  0f,   22.5f, "OUTERING ROAD  ▲  DONHOLM • JOGOO RD • JKIA  |  EASTLEIGH <<");
         }
 
         private static void AddGantry(
@@ -969,13 +1171,14 @@ namespace KenyaStreetSim.NairobiHub
 
         private static void BuildUhuruParkLake(Transform worldRoot, KenyaRealWorldAssetBank bank, Material fallback)
         {
-            Vector2 lakeCenter = NairobiHubLayoutData.FromBackboneUV(+75f, -128f);
+            Vector2 lakeCenter = NairobiHubLayoutData.FromBackboneUV(+78f, -125f);
+            float waterY = NairobiHubLayoutData.SampleNairobiBaseElevation(lakeCenter.x, lakeCenter.y) - 1.25f;
             var lake = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             lake.name = "UhuruPark_BoatingLake";
             lake.transform.SetParent(worldRoot, false);
-            lake.transform.position = new Vector3(lakeCenter.x, 0.04f, lakeCenter.y);
+            lake.transform.position = new Vector3(lakeCenter.x, waterY, lakeCenter.y);
             lake.transform.rotation = Quaternion.Euler(0f, 315f, 0f);
-            lake.transform.localScale = new Vector3(115f, 0.04f, 72f);
+            lake.transform.localScale = new Vector3(102f, 0.14f, 68f);
             Object.DestroyImmediate(lake.GetComponent<Collider>());
             lake.GetComponent<Renderer>().sharedMaterial = bank?.matWater ?? fallback;
         }

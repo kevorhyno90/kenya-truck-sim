@@ -230,6 +230,7 @@ namespace KenyaStreetSim.NairobiHub
         private void SetLens(Renderer r, bool on, Color col)
         {
             if (r == null) return;
+            if (mpb == null) mpb = new MaterialPropertyBlock();
             r.GetPropertyBlock(mpb);
             mpb.SetColor(BaseColorId, on ? col : new Color(0.10f, 0.10f, 0.11f));
             mpb.SetColor(EmissionColorId, on ? col * 3.0f : Color.black);

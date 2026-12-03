@@ -100,7 +100,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 kiccXZ = NairobiHubLayoutData.FromBackboneUV(-42f, +112f);
             if (ReserveLot(layout, placedLots, kiccXZ, 32f, 32f, cbdYaw, 10f))
             {
-                Vector3 o = new Vector3(kiccXZ.x, 0f, kiccXZ.y);
+                Vector3 o = new Vector3(kiccXZ.x, layout.SampleTerrainHeight(kiccXZ.x, kiccXZ.y), kiccXZ.y);
                 // Harambee Plaza concrete courtyard + stepped podium
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 0.25f, 0f), new Vector3(54f, 0.50f, 54f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm, o, cbdYaw, new Vector3(0f, 4.5f, 0f), new Vector3(44f, 8.5f, 34f));
@@ -128,7 +128,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 timesXZ = NairobiHubLayoutData.FromBackboneUV(-112f, +125f);
             if (ReserveLot(layout, placedLots, timesXZ, 24f, 22f, cbdYaw, 10f))
             {
-                Vector3 o = new Vector3(timesXZ.x, 0f, timesXZ.y);
+                Vector3 o = new Vector3(timesXZ.x, layout.SampleTerrainHeight(timesXZ.x, timesXZ.y), timesXZ.y);
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 0.22f, 0f), new Vector3(40f, 0.44f, 36f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 6.5f, 0f), new Vector3(34f, 13f, 28f));
                 // Main stepped concrete-framed glass skyscraper shaft
@@ -151,7 +151,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 parlXZ = NairobiHubLayoutData.FromBackboneUV(-42f, +58f);
             if (ReserveLot(layout, placedLots, parlXZ, 24f, 16f, cbdYaw, 9f))
             {
-                Vector3 o = new Vector3(parlXZ.x, 0f, parlXZ.y);
+                Vector3 o = new Vector3(parlXZ.x, layout.SampleTerrainHeight(parlXZ.x, parlXZ.y), parlXZ.y);
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 0.22f, 0f), new Vector3(44f, 0.44f, 26f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm, o, cbdYaw, new Vector3(0f, 6.5f, 0f), new Vector3(38f, 12.5f, 18f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.roofTileRed, o, cbdYaw, new Vector3(0f, 13.4f, 0f), new Vector3(39.2f, 1.2f, 19.2f));
@@ -176,7 +176,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 britamXZ = NairobiHubLayoutData.FromBackboneUV(-160f, -325f);
             if (ReserveLot(layout, placedLots, britamXZ, 26f, 26f, cbdYaw, 12f))
             {
-                Vector3 o = new Vector3(britamXZ.x, 0f, britamXZ.y);
+                Vector3 o = new Vector3(britamXZ.x, layout.SampleTerrainHeight(britamXZ.x, britamXZ.y), britamXZ.y);
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 0.25f, 0f), new Vector3(44f, 0.50f, 44f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 7.5f, 0f), new Vector3(36f, 14.5f, 36f));
                 // Stepped tapering glass obelisk tiers (true Britam Tower silhouette!)
@@ -200,7 +200,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 gtcXZ = NairobiHubLayoutData.FromBackboneUV(+1095f, +108f);
             if (ReserveLot(layout, placedLots, gtcXZ, 38f, 26f, cbdYaw, 12f))
             {
-                Vector3 o = new Vector3(gtcXZ.x, 0f, gtcXZ.y);
+                Vector3 o = new Vector3(gtcXZ.x, layout.SampleTerrainHeight(gtcXZ.x, gtcXZ.y), gtcXZ.y);
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 0.25f, 0f), new Vector3(72f, 0.50f, 46f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, cbdYaw, new Vector3(0f, 7.5f, 0f), new Vector3(64f, 14.5f, 38f));
                 // GTC Office Tower (136 m gleaming blue curtain-wall glass!)
@@ -220,7 +220,8 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 jkiaTermXZ = NairobiHubLayoutData.FromBackboneUV(-2045f, -115f);
             if (ReserveLot(layout, placedLots, jkiaTermXZ, 55f, 32f, cbdYaw, 12f))
             {
-                Vector3 o = new Vector3(jkiaTermXZ.x, 0f, jkiaTermXZ.y);
+                float jkiaY = layout.SampleTerrainHeight(jkiaTermXZ.x, jkiaTermXZ.y);
+                Vector3 o = new Vector3(jkiaTermXZ.x, jkiaY, jkiaTermXZ.y);
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, cbdYaw, new Vector3(0f, 0.25f, 0f), new Vector3(106f, 0.50f, 58f));
                 // Sweeping Terminal 1A Glass & Concrete Concave Hall
                 KenyaArchitectureMeshBuilder.AddBox(arch.glassBlue, o, cbdYaw, new Vector3(0f, 7.5f, 0f), new Vector3(92f, 14.5f, 34f));
@@ -231,26 +232,26 @@ namespace KenyaStreetSim.NairobiHub
                 KenyaArchitectureMeshBuilder.AddCylinder(arch.glassDark, o, cbdYaw, new Vector3(44f, 42.5f, 16f), 7.8f, 5.8f, 12, true);
                 KenyaArchitectureMeshBuilder.AddCylinder(arch.concrete, o, cbdYaw, new Vector3(44f, 48.3f, 16f), 8.6f, 1.8f, 12, true);
                 KenyaArchitectureMeshBuilder.AddCylinder(arch.steelPole, o, cbdYaw, new Vector3(44f, 50.1f, 16f), 0.28f, 10f, 6, true);
-                CreateLandmarkSign(parent, "JOMO KENYATTA INTERNATIONAL AIRPORT (JKIA)", new Vector3(jkiaTermXZ.x, 19.5f, jkiaTermXZ.y), Quaternion.Euler(0f, 315f, 0f), 14f);
+                CreateLandmarkSign(parent, "JOMO KENYATTA INTERNATIONAL AIRPORT (JKIA)", new Vector3(jkiaTermXZ.x, jkiaY + 19.5f, jkiaTermXZ.y), Quaternion.Euler(0f, 315f, 0f), 14f);
                 count++;
             }
 
             // 7) NAIROBI NATIONAL PARK ICONIC KWS MAIN GATE & SGR SAVANNAH VIADUCT (South Natural Border!)
-            BuildNairobiParkGateAndSgrViaduct(parent, arch, bank, fallback);
+            BuildNairobiParkGateAndSgrViaduct(parent, layout, arch, bank, fallback);
             count += 2;
 
             // 8) KARURA FOREST RESERVE KFS TIMBER GATE ARCH & WATERFALL TIMBER BRIDGE (North Natural Border!)
-            BuildKaruraGateAndTimberBridge(parent, arch, bank, fallback);
+            BuildKaruraGateAndTimberBridge(parent, layout, arch, bank, fallback);
             count += 2;
 
             return count;
         }
 
         private static void BuildNairobiParkGateAndSgrViaduct(
-            Transform parent, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback)
+            Transform parent, NairobiHubLayoutData layout, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback)
         {
             // A) Iconic Timber-and-Stone KWS Main Gate Portal cleanly on the South edge of Southern Bypass (Z = -1596)!
-            Vector3 gateOrigin = new Vector3(-340f, 0f, -1596f);
+            Vector3 gateOrigin = new Vector3(-340f, layout.SampleTerrainHeight(-340f, -1596f), -1596f);
             float yaw = 0f;
             // Stone gatehouses flanking entrance
             KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm, gateOrigin, yaw, new Vector3(-13f, 2.8f, 0f), new Vector3(7.5f, 5.6f, 6.2f));
@@ -267,46 +268,43 @@ namespace KenyaStreetSim.NairobiHub
             for (float x = -1320f; x <= 680f; x += 18f)
             {
                 if (Mathf.Abs(x - (-340f)) < 26f) continue; // Keep Main Gate opening wide
-                // Leave natural wildlife crossing gaps at x = -800, -140, +180
                 if (Mathf.Abs(x - (-800f)) < 38f || Mathf.Abs(x - (-140f)) < 38f || Mathf.Abs(x - 180f) < 38f) continue;
-                Vector3 p = new Vector3(x, 0f, -1588f);
+                Vector3 p = new Vector3(x, layout.SampleTerrainHeight(x, -1588f), -1588f);
                 KenyaArchitectureMeshBuilder.AddCylinder(arch.plasterTerra, p, 0f, Vector3.zero, 0.14f, 1.85f, 5, true);
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterTerra, p, 0f, new Vector3(9f, 1.45f, 0f), new Vector3(18f, 0.12f, 0.10f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterTerra, p, 0f, new Vector3(9f, 0.85f, 0f), new Vector3(18f, 0.12f, 0.10f));
             }
 
             // B) Iconic Elevated Standard Gauge Railway (SGR) Concrete Viaduct spanning across Nairobi National Park (Z = -1960)!
-            float sgrY = 12.5f;
             float sgrZ = -1960f;
             for (float x = -1480f; x < 1480f; x += 48f)
             {
+                float localBase = layout.SampleTerrainHeight(x + 24f, sgrZ);
+                float sgrY = localBase + 13.5f;
                 Vector3 segMid = new Vector3(x + 24f, 0f, sgrZ);
-                // SGR Precast Box Deck + Sound-Barrier Parapets + Twin Steel Rails!
                 KenyaArchitectureMeshBuilder.AddBox(arch.viaductConc, segMid, 0f, new Vector3(0f, sgrY, 0f), new Vector3(48.2f, 2.2f, 9.6f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, segMid, 0f, new Vector3(0f, sgrY + 1.65f, -4.5f), new Vector3(48.2f, 1.2f, 0.45f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, segMid, 0f, new Vector3(0f, sgrY + 1.65f, +4.5f), new Vector3(48.2f, 1.2f, 0.45f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, segMid, 0f, new Vector3(0f, sgrY + 1.22f, -1.6f), new Vector3(48.2f, 0.26f, 0.35f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal, segMid, 0f, new Vector3(0f, sgrY + 1.22f, +1.6f), new Vector3(48.2f, 0.26f, 0.35f));
-                // Flared SGR Concrete Pier standing solidly in the golden savannah!
-                Vector3 pierPos = new Vector3(x, -1.5f, sgrZ);
-                KenyaArchitectureMeshBuilder.AddBox(arch.viaductConc, pierPos, 0f, new Vector3(0f, (sgrY + 1.5f) * 0.5f, 0f), new Vector3(3.2f, sgrY + 1.5f, 5.4f));
-                KenyaArchitectureMeshBuilder.AddBox(arch.viaductConc, pierPos, 0f, new Vector3(0f, sgrY - 0.6f, 0f), new Vector3(5.6f, 1.4f, 7.6f));
+                Vector3 pierPos = new Vector3(x, localBase - 2.0f, sgrZ);
+                KenyaArchitectureMeshBuilder.AddBox(arch.viaductConc, pierPos, 0f, new Vector3(0f, 15.5f * 0.5f, 0f), new Vector3(3.2f, 15.5f, 5.4f));
+                KenyaArchitectureMeshBuilder.AddBox(arch.viaductConc, pierPos, 0f, new Vector3(0f, 14.9f, 0f), new Vector3(5.6f, 1.4f, 7.6f));
             }
         }
 
         private static void BuildKaruraGateAndTimberBridge(
-            Transform parent, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback)
+            Transform parent, NairobiHubLayoutData layout, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback)
         {
-            // A) Authentic KFS Karura Forest Entry Timber Arch spanning West Gate (-260, 1732) with generous 5.8 m clearance!
-            Vector3 kfsOrigin = new Vector3(-262f, 0f, 1735f);
+            Vector3 kfsOrigin = new Vector3(-262f, layout.SampleRoadElevationAt(-262f, 1735f), 1735f);
             float yaw = 0.34f;
             KenyaArchitectureMeshBuilder.AddCylinder(arch.plasterTerra, kfsOrigin, yaw, new Vector3(-5.2f, 0f, 0f), 0.38f, 6.4f, 8, true);
             KenyaArchitectureMeshBuilder.AddCylinder(arch.plasterTerra, kfsOrigin, yaw, new Vector3(+5.2f, 0f, 0f), 0.38f, 6.4f, 8, true);
             KenyaArchitectureMeshBuilder.AddBox(arch.canopyAccent, kfsOrigin, yaw, new Vector3(0f, 6.55f, 0f), new Vector3(12.2f, 1.35f, 0.75f));
             CreateLandmarkSign(parent, "KARURA FOREST RESERVE • KFS CANOPY TRAIL", kfsOrigin + new Vector3(0f, 6.55f, -0.52f), Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f), 4.6f);
 
-            // B) Scenic Karura Forest Timber Bridge Side Rails & Forest Stream Pool at (360, 2110)
-            Vector3 brOrigin = new Vector3(360f, 0.08f, 2110f);
+            float brY = layout.SampleRoadElevationAt(360f, 2110f);
+            Vector3 brOrigin = new Vector3(360f, brY, 2110f);
             float brYaw = 2.0f;
             for (int side = -1; side <= 1; side += 2)
             {
@@ -316,7 +314,7 @@ namespace KenyaStreetSim.NairobiHub
             var stream = GameObject.CreatePrimitive(PrimitiveType.Cube);
             stream.name = "KaruraForest_Stream";
             stream.transform.SetParent(parent, false);
-            stream.transform.position = new Vector3(360f, 0.02f, 2110f);
+            stream.transform.position = new Vector3(360f, brY - 0.14f, 2110f);
             stream.transform.rotation = Quaternion.Euler(0f, 25f, 0f);
             stream.transform.localScale = new Vector3(85f, 0.04f, 14f);
             Object.DestroyImmediate(stream.GetComponent<Collider>());
@@ -337,7 +335,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 nyayoXZ = NairobiHubLayoutData.FromBackboneUV(-490f, -155f);
             if (ReserveLot(layout, placedLots, nyayoXZ, 46f, 36f, 0.78f, 10f))
             {
-                BuildKenyanStadium(parent, arch, bank, fallback, nyayoXZ, 0.78f, 44f, 32f, "NYAYO NATIONAL STADIUM");
+                BuildKenyanStadium(parent, layout, arch, bank, fallback, nyayoXZ, 0.78f, 44f, 32f, "NYAYO NATIONAL STADIUM");
                 count++;
             }
 
@@ -345,7 +343,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 kasXZ = new Vector2(1285f, 1690f);
             if (ReserveLot(layout, placedLots, kasXZ, 52f, 40f, 0f, 10f))
             {
-                BuildKenyanStadium(parent, arch, bank, fallback, kasXZ, 0f, 50f, 38f, "MOI SPORTS CENTRE • KASARANI");
+                BuildKenyanStadium(parent, layout, arch, bank, fallback, kasXZ, 0f, 50f, 38f, "MOI SPORTS CENTRE • KASARANI");
                 count++;
             }
 
@@ -353,7 +351,7 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 unXZ = new Vector2(-215f, 1210f);
             if (ReserveLot(layout, placedLots, unXZ, 40f, 32f, 0.25f, 10f))
             {
-                Vector3 o = new Vector3(unXZ.x, 0f, unXZ.y);
+                Vector3 o = new Vector3(unXZ.x, layout.SampleTerrainHeight(unXZ.x, unXZ.y), unXZ.y);
                 float yw = 0.25f;
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, yw, new Vector3(0f, 0.28f, 0f), new Vector3(74f, 0.56f, 56f));
                 // Crisp modern white UN diplomatic wings + turquoise glass conference atrium
@@ -375,23 +373,21 @@ namespace KenyaStreetSim.NairobiHub
             Vector2 wilXZ = new Vector2(-345f, -1195f);
             if (ReserveLot(layout, placedLots, wilXZ, 55f, 45f, 0.3f, 10f))
             {
-                Vector3 o = new Vector3(wilXZ.x, 0f, wilXZ.y);
+                Vector3 o = new Vector3(wilXZ.x, layout.SampleRoadElevationAt(wilXZ.x, wilXZ.y), wilXZ.y);
                 float yw = 0.20f;
-                // Paved tarmac runway & apron strip
                 KenyaArchitectureMeshBuilder.AddBox(arch.darkMetal,    o, yw, new Vector3(0f, 0.08f, -14f), new Vector3(155f, 0.16f, 20f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.concrete,     o, yw, new Vector3(0f, 0.12f, +14f), new Vector3(68f, 0.24f, 26f));
-                // Regional Safari Terminal & White ATC Tower
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(-6f, 4.2f, +22f), new Vector3(44f, 8.2f, 12f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.canopyAccent, o, yw, new Vector3(-6f, 8.6f, +16f), new Vector3(46f, 0.8f, 4.5f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.plasterWarm,  o, yw, new Vector3(+22f, 12f, +22f), new Vector3(6.5f, 24f, 6.5f));
                 KenyaArchitectureMeshBuilder.AddBox(arch.glassDark,    o, yw, new Vector3(+22f, 25f, +22f), new Vector3(9.2f, 3.8f, 9.2f));
-                // 2 Parked Safari Twin-Prop Aircraft on the Wilson Apron!
+                // 2 Horizontal Parked Safari Twin-Prop Aircraft on the Wilson Apron (FIXED horizontal fuselages!)
                 for (int a = 0; a < 2; a++)
                 {
                     float ax = -18f + a * 26f;
-                    KenyaArchitectureMeshBuilder.AddCylinder(arch.plasterCream, o, yw, new Vector3(ax, 2.1f, +6f), 1.1f, 12f, 8, true);
-                    KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(ax, 2.5f, +6f), new Vector3(16f, 0.35f, 2.4f));
-                    KenyaArchitectureMeshBuilder.AddBox(arch.roofTileRed,  o, yw, new Vector3(ax, 4.2f, +10f), new Vector3(0.35f, 3.2f, 2.2f));
+                    KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(ax, 2.2f, +6f), new Vector3(2.0f, 2.0f, 12.2f));
+                    KenyaArchitectureMeshBuilder.AddBox(arch.plasterCream, o, yw, new Vector3(ax, 3.1f, +6f), new Vector3(16f, 0.35f, 2.4f));
+                    KenyaArchitectureMeshBuilder.AddBox(arch.roofTileRed,  o, yw, new Vector3(ax, 4.2f, +11.4f), new Vector3(0.35f, 3.2f, 2.2f));
                 }
                 CreateLandmarkSign(parent, "WILSON AIRPORT • SAFARI HUB", o + new Vector3(-6f, 10.6f, +14f), Quaternion.Euler(0f, 180f, 0f), 7.2f);
                 count++;
@@ -401,10 +397,10 @@ namespace KenyaStreetSim.NairobiHub
         }
 
         private static void BuildKenyanStadium(
-            Transform parent, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback,
+            Transform parent, NairobiHubLayoutData layout, KenyaArchitectureMeshBuilder arch, KenyaRealWorldAssetBank bank, Material fallback,
             Vector2 xz, float yawRad, float halfW, float halfD, string title)
         {
-            Vector3 o = new Vector3(xz.x, 0f, xz.y);
+            Vector3 o = new Vector3(xz.x, layout.SampleTerrainHeight(xz.x, xz.y), xz.y);
             // Outer concrete stadium plaza + tiered bowl walls
             KenyaArchitectureMeshBuilder.AddBox(arch.concrete, o, yawRad, new Vector3(0f, 0.25f, 0f), new Vector3(halfW * 2.1f, 0.5f, halfD * 2.1f));
             // Four tiered grandstands encircling the pitch
@@ -937,7 +933,7 @@ namespace KenyaStreetSim.NairobiHub
                 float sideZ = (i % 2 == 0) ? -1546.5f : -1573.5f;
                 var post = new GameObject($"KWS_WildlifeSign_{i}");
                 post.transform.SetParent(root, false);
-                post.transform.position = new Vector3(signX[i], 0.08f, sideZ);
+                post.transform.position = new Vector3(signX[i], NairobiHubLayoutData.SampleGroundRoadY(signX[i], sideZ), sideZ);
                 post.transform.rotation = Quaternion.Euler(0f, i % 2 == 0 ? 90f : 270f, 0f);
 
                 var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -984,6 +980,14 @@ namespace KenyaStreetSim.NairobiHub
             NairobiHubLayoutData layout, List<PlacedLot> placed,
             Vector2 center, float halfW, float halfD, float yawRad, float minClear)
         {
+            if (NairobiHubLayoutData.SampleWaterCarveDepth(center.x, center.y) > 0.20f)
+                return false;
+            if (NairobiHubLayoutData.IsInsideRealBusStationYard(center))
+                return false;
+            if (Vector2.Distance(center, new Vector2(-595f, -1245f)) < 145f) // Keep Nairobi Dam clear!
+                return false;
+            if (Vector2.Distance(center, new Vector2(465f, 275f)) < 88f)     // Keep Gikomba Market clear!
+                return false;
             if (!layout.CanPlaceStructure(center, halfW, halfD, yawRad, minClear, avoidParks: true))
                 return false;
             float rad = Mathf.Sqrt(halfW * halfW + halfD * halfD) + 3.5f;

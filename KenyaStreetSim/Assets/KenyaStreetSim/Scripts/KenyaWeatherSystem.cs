@@ -21,11 +21,30 @@ namespace KenyaStreetSim
         public Material highwayTarmacMaterial;
         public Light sunLight;
 
-        public bool IsRaining { get; private set; }
-        public float RainIntensity { get; private set; } // 0 = clear sunny, 1 = full Kenyan rain shower
+        public enum WeatherPhase
+        {
+            ClearSunny = 0,
+            GatheringClouds = 1,
+            LightShower = 2,
+            DryingOut = 3
+        }
+
+        public WeatherPhase CurrentPhase { get; private set; } = WeatherPhase.ClearSunny;
+        public bool IsRaining => CurrentPhase == WeatherPhase.LightShower;
+        public float RainIntensity { get; private set; } // 0 = dry, 0.3..0.85 = realistic Nairobi shower
+        public float CloudCover01 { get; private set; }  // 0 = clear sunny sky, 1 = heavy dark rain clouds
+        public float TarmacWetness { get; private set; } // 0 = dry, 0.85 = wet sheen that gradually evaporates after rain
         public float LightningFlash01 { get; private set; } // Volumetric storm flash consumed smoothly by KenyaTimeOfDay!
 
-        private float nextLightningTimer = 9f;
+        public string PhaseLabel => CurrentPhase switch
+        {
+            WeatherPhase.GatheringClouds => "CLOUDS",
+            WeatherPhase.LightShower     => "RAIN",
+            WeatherPhase.DryingOut       => "DRYING",
+            _                            => "CLEAR"
+        };
+
+        private float nextLightningTimer = 18f;
         private float pendingThunderDelay = -1f;
 
         private ParticleSystem rainParticles;
@@ -40,8 +59,8 @@ namespace KenyaStreetSim
         private Texture2D rainStreakTex;
         private Texture2D splashRingTex;
         private readonly List<Transform> cloudLayers = new List<Transform>();
-        private float autoCycleTimer;
-        private float nextWeatherChangeSec = 110f;
+        private float phaseTimer;
+        private float phaseDurationSec = 520f; // Real Nairobi sunshine lasts 7-11 minutes before clouds gather!
         private Color dryTarmacColor = new Color(0.533f, 0.549f, 0.580f, 1f);
         private float dryTarmacSmooth = 0.24f;
         private Color clearFogColor = new Color(0.76f, 0.84f, 0.92f, 1f);
@@ -103,15 +122,43 @@ namespace KenyaStreetSim
 
         public void SetRaining(bool raining, bool showToast = true)
         {
-            IsRaining = raining;
-            autoCycleTimer = 0f;
-            nextWeatherChangeSec = raining ? 55f : 120f;
+            SetWeatherPhase(raining ? WeatherPhase.LightShower : WeatherPhase.DryingOut, showToast);
+        }
+
+        public void CycleWeatherPhase(bool showToast = true)
+        {
+            WeatherPhase next = CurrentPhase switch
+            {
+                WeatherPhase.ClearSunny      => WeatherPhase.GatheringClouds,
+                WeatherPhase.GatheringClouds => WeatherPhase.LightShower,
+                WeatherPhase.LightShower     => WeatherPhase.DryingOut,
+                _                            => WeatherPhase.ClearSunny
+            };
+            SetWeatherPhase(next, showToast);
+        }
+
+        public void SetWeatherPhase(WeatherPhase phase, bool showToast = true)
+        {
+            CurrentPhase = phase;
+            phaseTimer = 0f;
+            phaseDurationSec = phase switch
+            {
+                WeatherPhase.ClearSunny      => Random.Range(450f, 660f), // 7.5 - 11 real minutes of clear Nairobi sunshine!
+                WeatherPhase.GatheringClouds => Random.Range(75f, 105f),  // ~1.5 min visible dark rain-cloud buildup!
+                WeatherPhase.LightShower     => Random.Range(65f, 95f),   // ~1.3 min gentle realistic Nairobi highland shower!
+                WeatherPhase.DryingOut       => Random.Range(95f, 130f),  // ~2.0 min post-rain sun & gradual tarmac drying!
+                _                            => 520f
+            };
 
             if (showToast)
             {
-                string msg = raining
-                    ? "WEATHER: KENYAN HIGHLAND STORM [F8]  •  TAP WIPER [K] TO CLEAR WINDSHIELD"
-                    : "WEATHER: CLEAR KENYAN SKIES [F8]";
+                string msg = phase switch
+                {
+                    WeatherPhase.GatheringClouds => "WEATHER: NAIROBI RAIN CLOUDS GATHERING OVERHEAD [F8]",
+                    WeatherPhase.LightShower     => "WEATHER: LIGHT NAIROBI HIGHLAND SHOWER [F8]  •  TAP WIPER [K]",
+                    WeatherPhase.DryingOut       => "WEATHER: RAIN STOPPED  •  ROADS GRADUALLY DRYING IN SUNSHINE [F8]",
+                    _                            => "WEATHER: CLEAR SUNNY NAIROBI HIGHLAND SKIES [F8]"
+                };
                 if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
                     StreetGameLoop.Instance.hud.ShowToast(msg);
                 else
@@ -260,19 +307,39 @@ namespace KenyaStreetSim
             {
                 if (WasRainTogglePressed())
                 {
-                    SetRaining(!IsRaining, showToast: true);
+                    CycleWeatherPhase(showToast: true);
                 }
 
-                // Periodic natural Kenyan highland rain showers every ~2 minutes
-                autoCycleTimer += Time.deltaTime;
-                if (autoCycleTimer >= nextWeatherChangeSec)
+                // Realistic gradual Nairobi highland weather cycle (7-11 min sun -> gathering clouds -> light shower -> drying!)
+                phaseTimer += Time.deltaTime;
+                if (phaseTimer >= phaseDurationSec)
                 {
-                    SetRaining(!IsRaining, showToast: true);
+                    CycleWeatherPhase(showToast: false);
                 }
             }
 
-            float targetRain = IsRaining ? 1f : 0f;
-            RainIntensity = Mathf.MoveTowards(RainIntensity, targetRain, Time.deltaTime * 0.45f);
+            float phaseT = Mathf.Clamp01(phaseTimer / Mathf.Max(1f, phaseDurationSec));
+            float targetCloud = CurrentPhase switch
+            {
+                WeatherPhase.ClearSunny      => 0.08f,
+                WeatherPhase.GatheringClouds => Mathf.Lerp(0.15f, 0.94f, Mathf.SmoothStep(0f, 1f, phaseT)),
+                WeatherPhase.LightShower     => 0.92f,
+                WeatherPhase.DryingOut       => Mathf.Lerp(0.78f, 0.10f, Mathf.SmoothStep(0f, 1f, phaseT)),
+                _                            => 0.08f
+            };
+            // Gentle bell-shaped shower: light drizzle onset -> mild shower -> gentle taper off!
+            float targetRain = CurrentPhase == WeatherPhase.LightShower
+                ? Mathf.Sin(phaseT * Mathf.PI) * 0.72f + 0.14f
+                : 0f;
+
+            CloudCover01 = Mathf.MoveTowards(CloudCover01, targetCloud, Time.deltaTime * 0.06f);
+            RainIntensity = Mathf.MoveTowards(RainIntensity, targetRain, Time.deltaTime * 0.12f);
+
+            // Wet tarmac builds during rain and evaporates slowly in the sun after rain stops!
+            if (RainIntensity > 0.05f)
+                TarmacWetness = Mathf.MoveTowards(TarmacWetness, Mathf.Clamp01(RainIntensity * 1.15f), Time.deltaTime * 0.045f);
+            else
+                TarmacWetness = Mathf.MoveTowards(TarmacWetness, 0f, Time.deltaTime * 0.0085f); // ~95-115 s realistic drying!
 
             Vector3 anchorCenter = Vector3.zero;
             float speedKmh = 0f;
@@ -301,10 +368,10 @@ namespace KenyaStreetSim
                 }
                 if (cloudMat != null)
                 {
-                    // Nearly wispy subtle white in sunshine -> lush moody storm grey overcast in rain!
+                    // Soft sunlit white cumulus -> visibly dark slate-grey Nairobi rain clouds BEFORE rain starts!
                     Color clearCloud = new Color(0.98f, 0.99f, 1.0f, 0.14f);
-                    Color stormCloud = new Color(0.36f, 0.41f, 0.48f, 0.62f);
-                    cloudMat.SetColor("_BaseColor", Color.Lerp(clearCloud, stormCloud, RainIntensity));
+                    Color stormCloud = new Color(0.28f, 0.33f, 0.41f, 0.76f);
+                    cloudMat.SetColor("_BaseColor", Color.Lerp(clearCloud, stormCloud, CloudCover01));
                 }
             }
 
@@ -337,36 +404,36 @@ namespace KenyaStreetSim
                 em.rateOverTime = RainIntensity * 480f;
             }
 
-            // Dynamic glossy wet highway tarmac sheen & reflective puddle look during rain
+            // Dynamic glossy wet highway tarmac sheen during rain & gradual post-rain drying!
             if (highwayTarmacMaterial != null)
             {
                 if (highwayTarmacMaterial.HasProperty("_Smoothness"))
                 {
-                    highwayTarmacMaterial.SetFloat("_Smoothness", Mathf.Lerp(dryTarmacSmooth, 0.86f, RainIntensity));
+                    highwayTarmacMaterial.SetFloat("_Smoothness", Mathf.Lerp(dryTarmacSmooth, 0.84f, TarmacWetness));
                 }
                 if (highwayTarmacMaterial.HasProperty("_BaseColor"))
                 {
-                    Color wetCol = dryTarmacColor * 0.44f;
+                    Color wetCol = dryTarmacColor * 0.48f;
                     wetCol.a = 1f;
-                    highwayTarmacMaterial.SetColor("_BaseColor", Color.Lerp(dryTarmacColor, wetCol, RainIntensity));
+                    highwayTarmacMaterial.SetColor("_BaseColor", Color.Lerp(dryTarmacColor, wetCol, TarmacWetness));
                 }
             }
-            bool nowWet = RainIntensity > 0.45f;
+            bool nowWet = TarmacWetness > 0.35f;
             if (nowWet != probeRefreshedForRain)
             {
                 probeRefreshedForRain = nowWet;
                 KenyaUltraGraphicsController.Instance?.RefreshSkyReflectionProbe();
             }
 
-            // Real Kenyan Highland Thunderstorm: volumetric distant lightning flashes + cabin-muffled low rumble thunder!
-            if (RainIntensity > 0.55f)
+            // Subtle distant Nairobi highland rumble only at peak shower (no constant lightning flashes!)
+            if (RainIntensity > 0.65f)
             {
                 nextLightningTimer -= Time.deltaTime;
                 if (nextLightningTimer <= 0f)
                 {
-                    LightningFlash01 = 1f;
-                    nextLightningTimer = Random.Range(9.5f, 22.0f);
-                    pendingThunderDelay = Random.Range(0.9f, 2.4f);
+                    LightningFlash01 = 0.65f;
+                    nextLightningTimer = Random.Range(22.0f, 45.0f);
+                    pendingThunderDelay = Random.Range(1.4f, 3.0f);
                 }
             }
             if (LightningFlash01 > 0f)

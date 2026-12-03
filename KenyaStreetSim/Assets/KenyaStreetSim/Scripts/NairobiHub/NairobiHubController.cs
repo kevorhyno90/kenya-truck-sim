@@ -181,9 +181,10 @@ namespace KenyaStreetSim.NairobiHub
             var veh = ActiveVehicle;
             if (veh != null)
             {
-                // Safety net: if vehicle ever drops below world floor, recover cleanly to nearest road
+                // Safety net: if vehicle ever drops far below local Nairobi terrain, recover cleanly to nearest road
                 if (fallRecoveryCooldown > 0f) fallRecoveryCooldown -= Time.deltaTime;
-                if (veh.transform.position.y < -4.5f && fallRecoveryCooldown <= 0f)
+                float localBaseH = NairobiHubLayoutData.SampleNairobiBaseElevation(veh.transform.position.x, veh.transform.position.z);
+                if (veh.transform.position.y < localBaseH - 7.5f && fallRecoveryCooldown <= 0f)
                 {
                     fallRecoveryCooldown = 2.0f;
                     if (Layout.FindNearestRoadPose(veh.transform.position, out Vector3 rPos, out Quaternion rRot))
@@ -194,21 +195,25 @@ namespace KenyaStreetSim.NairobiHub
                     }
                 }
 
-                // Update location / sector / tier telemetry at 4 Hz
+                // Update live Nairobi Area / Neighbourhood, Street/Roundabout Name, Active Lane & Highland Grade at 4 Hz!
                 if (Time.time >= nextContextPoll)
                 {
                     nextContextPoll = Time.time + 0.25f;
-                    var ctx = Layout.QueryLocationContext(veh.transform.position);
-                    string secName = NairobiHubLayoutData.GetSectorName(ctx.sector);
+                    var ctx = Layout.QueryDetailedNavigationContext(veh.transform.position, veh.transform.forward);
                     var corr = Layout.GetCorridorTypeAt(veh.transform.position, ctx.roadName, ctx.onElevatedTier);
                     var (badgeTxt, badgeCol) = NairobiHubEconomyManager.GetCorridorBadge(corr);
-                    if (sectorBannerText != null) sectorBannerText.text = secName;
+
+                    string gradeTag = ctx.gradePct > 1.3f
+                        ? $"  •  <color=#FFD447>▲ +{ctx.gradePct:0.0}% CLIMB</color>"
+                        : (ctx.gradePct < -1.3f ? $"  •  <color=#6CE0FF>▼ {ctx.gradePct:0.0}% DESCENT</color>" : "  •  LEVEL");
+                    if (sectorBannerText != null)
+                        sectorBannerText.text = $"{ctx.areaName}   |   {ctx.altitudeASL:N0}m ASL{gradeTag}";
                     if (corridorTierText != null)
-                        corridorTierText.text = $"<color={badgeCol}><b>[{badgeTxt}]</b></color>  •  {ctx.roadName.ToUpperInvariant()}";
+                        corridorTierText.text = $"<color={badgeCol}><b>[{badgeTxt}]</b></color>  •  {ctx.roadName.ToUpperInvariant()}  •  <color=#78F5B2><b>{ctx.laneName}</b></color>";
 
                     var econ = NairobiHubEconomyManager.Instance;
                     KenyaRealWorldDriveController.SetPlaceLabels(
-                        NairobiHubLayoutData.GetSectorShortName(ctx.sector),
+                        ctx.areaName,
                         econ?.TargetTerminal != null ? econ.TargetTerminal.shortLabel : (ctx.onElevatedTier ? "EXPRESSWAY" : "CBD HUB"));
 
                     // Smooth distance visibility for far natural border tree clusters (zero GPU waste when 1.5+ km away!)
@@ -325,7 +330,8 @@ namespace KenyaStreetSim.NairobiHub
         {
             var veh = ActiveVehicle;
             if (veh == null) return;
-            bool onUpper = veh.transform.position.y > 4.2f;
+            float baseGroundY = NairobiHubLayoutData.SampleGroundRoadY(veh.transform.position.x, veh.transform.position.z);
+            bool onUpper = (veh.transform.position.y - baseGroundY) > 4.2f;
             JumpToPreset(onUpper ? 0 : 1);
         }
 
@@ -373,17 +379,17 @@ namespace KenyaStreetSim.NairobiHub
 #endif
             }
 
-            // 1) TOP-CENTER SECTOR & CORRIDOR TIER BANNER (top-pivoted cleanly below top screen margin!)
+            // 1) TOP-CENTER LIVE NAIROBI AREA, ALTITUDE/GRADE & STREET + LANE BANNER!
             var topCard = CreatePanel(canvasGo.transform, "SectorBanner",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(760f, 62f),
-                new Color(0.05f, 0.08f, 0.13f, 0.86f));
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(900f, 64f),
+                new Color(0.05f, 0.08f, 0.13f, 0.88f));
             topCard.GetComponent<RectTransform>().pivot = new Vector2(0.5f, 1f);
             sectorBannerText = CreateText(topCard.transform, "SectorTitle",
-                "SECTOR 1 • CENTRAL CBD & UPPER HILL", 17f, FontStyles.Bold, new Color(0.95f, 0.97f, 1f),
-                new Vector2(0f, 13f), new Vector2(730f, 26f), TextAlignmentOptions.Center);
+                "NAIROBI CBD • KICC / KENYATTA AVE   |   1,655m ASL  •  LEVEL", 16.5f, FontStyles.Bold, new Color(0.95f, 0.97f, 1f),
+                new Vector2(0f, 14f), new Vector2(870f, 26f), TextAlignmentOptions.Center);
             corridorTierText = CreateText(topCard.transform, "CorridorTier",
-                "<color=#4CE8FF><b>LOWER GROUND TIER</b></color>  •  UHURU HIGHWAY", 13.5f, FontStyles.Normal, new Color(0.84f, 0.90f, 0.96f),
-                new Vector2(0f, -13f), new Vector2(730f, 24f), TextAlignmentOptions.Center);
+                "<color=#4CE8FF><b>LOWER GROUND TIER</b></color>  •  UHURU HIGHWAY  •  <color=#78F5B2><b>MIDDLE LANE</b></color>", 13f, FontStyles.Normal, new Color(0.84f, 0.90f, 0.96f),
+                new Vector2(0f, -14f), new Vector2(870f, 24f), TextAlignmentOptions.Center);
 
             // 2) TOAST & WILDLIFE HAZARD BANNERS
             toastBg = CreatePanel(canvasGo.transform, "ToastBanner",
@@ -543,10 +549,9 @@ namespace KenyaStreetSim.NairobiHub
             (btnHazImg, _)               = CreateToggleBtn(sideCard.transform, "HAZARDS", new Vector2(128f, 76f), () => ActiveVehicle?.ToggleHazards());
             (btnParkImg, btnParkTxt)     = CreateToggleBtn(sideCard.transform, "PARK [P]", new Vector2(8f, 42f), () => ActiveVehicle?.ToggleParkingBrake());
             (btnTransImg, btnTransTxt)   = CreateToggleBtn(sideCard.transform, "AUTO [T]", new Vector2(128f, 42f), () => ActiveVehicle?.ToggleTransmissionMode());
-            (btnRainImg, btnRainTxt)     = CreateToggleBtn(sideCard.transform, "STORM [F8]", new Vector2(8f, 8f), () =>
+            (btnRainImg, btnRainTxt)     = CreateToggleBtn(sideCard.transform, "SKY [F8]", new Vector2(8f, 8f), () =>
             {
-                var ws = KenyaWeatherSystem.Instance;
-                if (ws != null) ws.SetRaining(!ws.IsRaining);
+                KenyaWeatherSystem.Instance?.CycleWeatherPhase(showToast: true);
             });
             CreateToggleBtn(sideCard.transform, "CAM [C]", new Vector2(128f, 8f), () => streetCamera?.CycleMode());
         }
@@ -608,8 +613,10 @@ namespace KenyaStreetSim.NairobiHub
             SetToggleVisual(btnHazImg, null, veh.HazardsOn, "HAZARDS");
             SetToggleVisual(btnParkImg, btnParkTxt, veh.ParkingBrakeOn, veh.ParkingBrakeOn ? "P-BRAKE ON" : "PARK [P]");
             SetToggleVisual(btnTransImg, btnTransTxt, veh.IsManualTransmission, veh.TransmissionLabel);
-            bool raining = KenyaWeatherSystem.Instance != null && KenyaWeatherSystem.Instance.IsRaining;
-            SetToggleVisual(btnRainImg, btnRainTxt, raining, raining ? "RAIN: ON" : "STORM [F8]");
+            var ws = KenyaWeatherSystem.Instance;
+            bool wxActive = ws != null && ws.CurrentPhase != KenyaWeatherSystem.WeatherPhase.ClearSunny;
+            string wxLbl = ws != null ? $"SKY: {ws.PhaseLabel}" : "SKY [F8]";
+            SetToggleVisual(btnRainImg, btnRainTxt, wxActive, wxLbl);
         }
 
         public void ToggleFullMap(bool? forceState = null)

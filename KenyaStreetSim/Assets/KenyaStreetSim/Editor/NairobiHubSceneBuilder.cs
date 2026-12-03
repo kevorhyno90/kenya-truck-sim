@@ -25,6 +25,7 @@ namespace KenyaStreetSim.Editor
         private const string LivingMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_LivingMeshes.asset";
         private const string AaaMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_AaaMeshes.asset";
         private const string RealCityMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_RealCityMeshes.asset";
+        private const string AuthenticMeshContainerPath = "Assets/KenyaStreetSim/Materials/NairobiHub/NairobiHub_AuthenticMeshes.asset";
 
         [MenuItem("Kenya Street Sim/Nairobi Hub World/Build & Open Nairobi 5-Sector Hub Scene (Complete)")]
         public static string BuildNairobiHubScene()
@@ -84,14 +85,17 @@ namespace KenyaStreetSim.Editor
             KenyaStreetTownBuilder.AttachSharedRealWorldAudioAndWeather(sysRoot, sunLight, skyMat, skyProbe);
             sysRoot.AddComponent<KenyaBusMusicPlayer>();
 
-            // 3. Bake Crisp Nairobi 5-Sector Biome Terrain Albedo Material (Savannah South, Karura North, Uhuru Park, Urban Sectors)
+            // 3. Bake Crisp Nairobi Biome Terrain + Heavy-Gauge ClearVu 358 Security Mesh + Giant LED Screen Materials!
             Material biomeTerrainMat = EnsureNairobiBiomeTerrainMaterial();
+            Material clearVuMeshMat = EnsureClearVu358MeshMaterial();
+            Material ledScreenMat = EnsureGiantLedScreenMaterial();
 
-            // 4. Build Phase 1 Compressed Hub-and-Spoke Road Network, Viaducts, Toll Plazas, Roundabouts & Karura Off-Road Trails!
+            // 4. Build Phase 1 Compressed Hub-and-Spoke Road Network, Viaducts, Open Expressway Exits/Inlets, ClearVu Mesh Fence,
+            //    Single Central Monopiers, Climbing Lanes, Road Arrows, Toll Plazas & Roundabouts!
             var layout = NairobiHubLayoutData.GetOrBuild(forceRebuild: true);
             var worldRoot = new GameObject("NairobiHubWorldRoot");
             var ownedMeshes = new List<Mesh>();
-            NairobiHubMeshBuilder.BuildRoadNetworkWorld(worldRoot.transform, layout, assetBank, biomeTerrainMat, ownedMeshes);
+            NairobiHubMeshBuilder.BuildRoadNetworkWorld(worldRoot.transform, layout, assetBank, biomeTerrainMat, ownedMeshes, clearVuMeshMat);
 
             // 5. Build Phase 2: All 5 Connected Sectors Architecture, 7 Iconic Landmarks, Nairobi National Park & Karura Forest Canopy!
             var phase2Meshes = new List<Mesh>();
@@ -117,7 +121,13 @@ namespace KenyaStreetSim.Editor
             var realCityMeshes = new List<Mesh>();
             string realSummary = NairobiRealCityBuilder.BuildAuthenticNairobiCity(worldRoot.transform, layout, assetBank, livingPropsCtrl, aaaAtmo, realCityMeshes);
 
-            // 8. Persist EVERY procedural mesh cleanly to disk (split Phase 2 across 2 compact containers < 90 MB each!)
+            // 7D. Build Ground-Truth Real Nairobi: Nairobi/Mathare/Ngong Rivers + Nairobi Dam, Paved CBD Small Business Streets,
+            //     8 More Iconic Nairobi Buildings (Archives/Afya/Nation/Hilton/I&M/Teleposta/Prism/UAP), Real Bus Stations
+            //     (Railways/OTC/ENA Coach/Kencom/Machakos), Real Markets (Gikomba/City/Wakulima/Toi), Giant LED TVs & Climb Signs!
+            var authenticMeshes = new List<Mesh>();
+            string authSummary = NairobiAuthenticCityBuilder.BuildGroundTruthNairobi(worldRoot.transform, layout, assetBank, livingPropsCtrl, ledScreenMat, authenticMeshes);
+
+            // 8. Persist EVERY procedural mesh cleanly to disk (each container well under GitHub's 100 MB limit!)
             PersistMeshesAsset(ownedMeshes, MeshContainerPath);
             int p2Half = Mathf.Max(1, phase2Meshes.Count / 2);
             PersistMeshesAsset(phase2Meshes.GetRange(0, p2Half), Phase2AMeshContainerPath);
@@ -128,6 +138,7 @@ namespace KenyaStreetSim.Editor
             PersistMeshesAsset(livingMeshes, LivingMeshContainerPath);
             PersistMeshesAsset(aaaMeshes, AaaMeshContainerPath);
             PersistMeshesAsset(realCityMeshes, RealCityMeshContainerPath);
+            PersistMeshesAsset(authenticMeshes, AuthenticMeshContainerPath);
 
             // 9. Save Scene & Configure ONE Unified Build Target (NairobiHubWorld.unity only — no two-games-in-one clutter!)
             AssetDatabase.SaveAssets();
@@ -135,7 +146,7 @@ namespace KenyaStreetSim.Editor
             EnsureSceneInBuildSettings(ScenePath);
             KenyaHdGameViewConfigurator.ApplyFullHdCrispGameView(maximizeOnPlay: false, silent: true);
 
-            string summary = $"[NairobiHubWorld] Authentic Real Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary} | {realSummary}";
+            string summary = $"[NairobiHubWorld] Ground-Truth Real Nairobi Built ({ScenePath}) | Roads={layout.roads.Count} | {p2Summary} | {p3Summary} | {liveSummary} | {aaaSummary} | {realSummary} | {authSummary}";
             Debug.Log(summary);
             return summary;
         }
@@ -255,6 +266,14 @@ namespace KenyaStreetSim.Editor
                         col = Color.Lerp(col, uhuruLawn, 0.94f);
                     }
 
+                    // Natural riparian riverbank green along Nairobi River, Mathare River, Ngong River & Nairobi Dam!
+                    float riverCarve = NairobiHubLayoutData.SampleWaterCarveDepth(wx, wz);
+                    if (riverCarve > 0.08f)
+                    {
+                        Color bankCol = new Color(0.16f + n1 * 0.05f, 0.30f + n1 * 0.06f, 0.14f);
+                        col = Color.Lerp(col, bankCol, Mathf.Clamp01(riverCarve * 0.6f));
+                    }
+
                     col.r = Mathf.Clamp01(col.r + grain);
                     col.g = Mathf.Clamp01(col.g + grain);
                     col.b = Mathf.Clamp01(col.b + grain * 0.6f);
@@ -302,6 +321,88 @@ namespace KenyaStreetSim.Editor
                 mat.SetTextureScale("_BumpMap", new Vector2(360f, 360f));
                 mat.SetFloat("_BumpScale", 0.14f);
             }
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material EnsureClearVu358MeshMaterial()
+        {
+            // Authentic Nairobi Expressway ClearVu / 358 Heavy-Gauge Powder-Coated Anti-Climb Metallic Security Weldmesh!
+            string texPath = $"{AssetFolder}/Nairobi_ClearVu358Mesh.png";
+            string matPath = $"{AssetFolder}/Nairobi_ClearVu358Mesh.mat";
+
+            const int sz = 128;
+            var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, true);
+            Color wireCol = new Color(0.16f, 0.22f, 0.19f, 1f); // Powder-coated dark charcoal-green galvanized steel wire!
+            Color clearCol = new Color(0.12f, 0.16f, 0.14f, 0f);
+            for (int y = 0; y < sz; y++)
+            {
+                bool horizWire = (y % 8) < 2; // Tight anti-climb 358 horizontal heavy-gauge wire spacing!
+                for (int x = 0; x < sz; x++)
+                {
+                    bool vertWire = (x % 24) < 3; // Vertical structural heavy-gauge welded mesh ribs!
+                    tex.SetPixel(x, y, (horizWire || vertWire) ? wireCol : clearCol);
+                }
+            }
+            tex.Apply();
+            File.WriteAllBytes(texPath, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+
+            AssetDatabase.ImportAsset(texPath, ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(texPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.alphaIsTransparency = true;
+                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.anisoLevel = 8;
+                importer.SaveAndReimport();
+            }
+
+            var savedTex = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(urpLit) { name = "Nairobi_ClearVu358Mesh" };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.shader = urpLit;
+            }
+            mat.SetTexture("_BaseMap", savedTex);
+            mat.SetColor("_BaseColor", new Color(0.24f, 0.30f, 0.27f, 1f));
+            mat.SetFloat("_AlphaClip", 1f);
+            mat.SetFloat("_Cutoff", 0.35f);
+            mat.EnableKeyword("_ALPHATEST_ON");
+            mat.SetFloat("_Cull", 0f); // Double-sided metallic mesh visible cleanly from both carriageways!
+            mat.SetFloat("_Metallic", 0.65f);
+            mat.SetFloat("_Smoothness", 0.42f);
+            mat.SetOverrideTag("RenderType", "TransparentCutout");
+            mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material EnsureGiantLedScreenMaterial()
+        {
+            string matPath = $"{AssetFolder}/Nairobi_GiantLedScreen.mat";
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(urpLit) { name = "Nairobi_GiantLedScreen" };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else
+            {
+                mat.shader = urpLit;
+            }
+            mat.SetColor("_BaseColor", new Color(0.05f, 0.54f, 0.18f));
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", new Color(0.18f, 0.95f, 0.36f) * 1.45f);
+            mat.SetFloat("_Smoothness", 0.72f);
             EditorUtility.SetDirty(mat);
             return mat;
         }

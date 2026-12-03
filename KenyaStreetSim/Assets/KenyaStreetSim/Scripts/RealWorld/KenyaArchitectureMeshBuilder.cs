@@ -752,49 +752,50 @@ namespace KenyaStreetSim.RealWorld
         public void AddExpresswayHammerheadPier(Vector3 origin, float yawRad, float clearH, float deckHalfW)
         {
             if (clearH < 2.2f) return;
-            float capW = Mathf.Clamp(deckHalfW * 0.92f, 5.2f, 9.8f);
+            // TRUE NAIROBI EXPRESSWAY SINGLE MONOPIER DESIGN:
+            // One massive central reinforced-concrete column strictly underneath the box-girder spine
+            // (NEVER extending side-by-side across the adjacent ground road lanes!).
+            float capW = Mathf.Clamp(deckHalfW * 0.56f, 4.0f, 5.8f);
 
-            // 1) Heavy chamfered crash-plinth foundation + yellow-and-black NTSA hazard collar
-            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.32f, 0f), new Vector3(2.45f, 0.95f, 3.15f));
-            AddBox(darkMetal, origin, yawRad, new Vector3(0f, 0.86f, 0f), new Vector3(2.26f, 0.20f, 2.94f));
-            AddBox(accentYellow, origin, yawRad, new Vector3(0f, 1.06f, 0f), new Vector3(2.22f, 0.20f, 2.90f));
+            // 1) Heavy chamfered central crash-plinth foundation + yellow-and-black NTSA hazard collar
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.32f, 0f), new Vector3(2.55f, 0.95f, 3.30f));
+            AddBox(darkMetal, origin, yawRad, new Vector3(0f, 0.86f, 0f), new Vector3(2.38f, 0.20f, 3.08f));
+            AddBox(accentYellow, origin, yawRad, new Vector3(0f, 1.06f, 0f), new Vector3(2.34f, 0.20f, 3.02f));
 
-            // 2) Fluted architectural pier column + ICONIC 2025/2026 NAIROBI EXPRESSWAY LIVING GREEN VERTICAL GARDEN WRAP!
-            float colTop = Mathf.Max(1.6f, clearH - 1.55f);
+            // 2) Single huge central fluted monopier shaft + signature Nairobi Expressway creeping green ivy wrap!
+            float colTop = Mathf.Max(1.6f, clearH - 1.35f);
             float colH = colTop - 0.75f;
-            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.62f, colH, 2.38f));
-            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.94f, colH, 1.45f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(1.95f, colH, 2.75f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, 0.75f + colH * 0.5f, 0f), new Vector3(2.28f, colH, 1.85f));
             if (colH >= 2.2f)
             {
-                // Lush vertical planter pockets cladding all 4 sides of the concrete pier (signature Nairobi Expressway look!)
+                // Lush vertical planter pockets cladding all 4 sides of the single central column (authentic Nairobi creeping vines!)
                 float gardenH = colH * 0.74f;
                 float gardenMidY = 1.22f + gardenH * 0.5f;
-                AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(2.08f, gardenH, 1.62f));
-                AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(1.76f, gardenH, 2.52f));
-                // Horizontal planter irrigation troughs + authentic Nairobi trailing green creeping ivy/vines (NO bright cartoon flowers!)
+                AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(2.40f, gardenH, 1.98f));
+                AddBox(hedgeGreen, origin, yawRad, new Vector3(0f, gardenMidY, 0f), new Vector3(2.08f, gardenH, 2.88f));
                 int tiers = Mathf.Clamp(Mathf.RoundToInt(gardenH / 1.25f), 2, 4);
                 for (int t = 0; t < tiers; t++)
                 {
                     float ty = 1.35f + (t + 0.5f) * (gardenH / tiers);
-                    AddBox(darkMetal, origin, yawRad, new Vector3(0f, ty - 0.18f, 0f), new Vector3(2.14f, 0.11f, 2.58f));
-                    // Multi-tone trailing green ivy vines draping over planter lips on all 4 pier faces!
+                    AddBox(darkMetal, origin, yawRad, new Vector3(0f, ty - 0.18f, 0f), new Vector3(2.46f, 0.11f, 2.94f));
                     Bucket vineBkt = (t % 2 == 0) ? canopyAccent : hedgeGreen;
-                    AddBox(vineBkt, origin, yawRad, new Vector3(0f, ty - 0.12f, -1.30f), new Vector3(1.58f, 0.44f, 0.16f));
-                    AddBox(vineBkt, origin, yawRad, new Vector3(0f, ty - 0.12f, +1.30f), new Vector3(1.58f, 0.44f, 0.16f));
-                    AddBox(vineBkt, origin, yawRad, new Vector3(-1.08f, ty - 0.12f, 0f), new Vector3(0.16f, 0.44f, 1.52f));
-                    AddBox(vineBkt, origin, yawRad, new Vector3(+1.08f, ty - 0.12f, 0f), new Vector3(0.16f, 0.44f, 1.52f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(0f, ty - 0.12f, -1.48f), new Vector3(1.88f, 0.44f, 0.16f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(0f, ty - 0.12f, +1.48f), new Vector3(1.88f, 0.44f, 0.16f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(-1.24f, ty - 0.12f, 0f), new Vector3(0.16f, 0.44f, 1.82f));
+                    AddBox(vineBkt, origin, yawRad, new Vector3(+1.24f, ty - 0.12f, 0f), new Vector3(0.16f, 0.44f, 1.82f));
                 }
             }
 
-            // 3) Sculpted multi-stepped flared Hammerhead Y-pier cap (supports box-girder soffit cleanly!)
-            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 1.38f, 0f), new Vector3(capW * 0.46f, 0.52f, 2.55f));
-            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.90f, 0f), new Vector3(capW * 0.78f, 0.54f, 2.65f));
-            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.42f, 0f), new Vector3(capW, 0.58f, 2.75f));
+            // 3) Compact central hammerhead capital tucked strictly UNDERNEATH the box-girder soffit!
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 1.15f, 0f), new Vector3(capW * 0.58f, 0.50f, 2.75f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.68f, 0f), new Vector3(capW * 0.82f, 0.48f, 2.85f));
+            AddBox(viaductConc, origin, yawRad, new Vector3(0f, clearH - 0.28f, 0f), new Vector3(capW, 0.44f, 2.92f));
 
-            // 4) Twin dark neoprene/steel elastomeric bridge bearings directly under the precast box-girder!
-            float bearOff = Mathf.Min(capW * 0.34f, deckHalfW * 0.52f);
-            AddBox(darkMetal, origin, yawRad, new Vector3(-bearOff, clearH - 0.04f, 0f), new Vector3(1.15f, 0.24f, 1.65f));
-            AddBox(darkMetal, origin, yawRad, new Vector3(+bearOff, clearH - 0.04f, 0f), new Vector3(1.15f, 0.24f, 1.65f));
+            // 4) Twin dark elastomeric bridge bearings strictly under the box-girder spine
+            float bearOff = Mathf.Min(capW * 0.34f, 1.95f);
+            AddBox(darkMetal, origin, yawRad, new Vector3(-bearOff, clearH - 0.04f, 0f), new Vector3(1.10f, 0.22f, 1.65f));
+            AddBox(darkMetal, origin, yawRad, new Vector3(+bearOff, clearH - 0.04f, 0f), new Vector3(1.10f, 0.22f, 1.65f));
         }
 
         public void AddExpresswayPortalBent(Vector3 origin, float yawRad, float clearH, float spanHalf, bool buildL, bool buildR)

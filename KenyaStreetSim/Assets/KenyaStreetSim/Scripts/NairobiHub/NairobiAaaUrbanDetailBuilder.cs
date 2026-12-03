@@ -253,7 +253,7 @@ namespace KenyaStreetSim.NairobiHub
 
                     // Skip inside roundabouts & inside the 3 Nairobi highway tunnels so lamp masts never poke through roofs!
                     Vector2 curXZ = new Vector2(cur.position.x, cur.position.z);
-                    if (cur.position.y < 1.5f)
+                    if (!cur.isElevated)
                     {
                         if (layout.IsNearAnyRoundaboutOrCrossroad(curXZ, 4f)) continue;
                         if (Vector2.Distance(curXZ, new Vector2(650f, 805f)) < 64f ||
@@ -474,7 +474,7 @@ namespace KenyaStreetSim.NairobiHub
                 for (int s = 0; s < rd.samples.Count; s++)
                 {
                     var smp = rd.samples[s];
-                    if (smp.position.y > 0.8f) continue;
+                    if (smp.isElevated) continue;
                     float d = Vector2.Distance(xz, new Vector2(smp.position.x, smp.position.z));
                     if (d < bestD)
                     {

@@ -150,7 +150,10 @@ namespace KenyaStreetSim.NairobiHub
         private void Update()
         {
             float h = KenyaTimeOfDay.Instance != null ? KenyaTimeOfDay.Instance.CurrentHour : 10.5f;
-            float rain = KenyaWeatherSystem.Instance != null ? KenyaWeatherSystem.Instance.RainIntensity : 0f;
+            var wx = KenyaWeatherSystem.Instance;
+            float rain = wx != null ? wx.RainIntensity : 0f;
+            float clouds = wx != null ? wx.CloudCover01 : 0f;
+            float wetness = wx != null ? wx.TarmacWetness : rain;
 
             // Compute smooth 0..1 night & golden sunset factors
             float dusk = Mathf.Clamp01(
@@ -160,7 +163,7 @@ namespace KenyaStreetSim.NairobiHub
                         : (h > 17.0f ? Mathf.InverseLerp(17.0f, 19.0f, h)
                         : (h < 7.0f ? Mathf.InverseLerp(7.0f, 5.5f, h) : 0f));
 
-            // 1) Cinematic URP Bloom & Color Grade modulation (subtle day -> luminous neon/streetlight night!)
+            // 1) Cinematic URP Bloom & Color Grade modulation (subtle day -> gathering overcast clouds -> luminous night!)
             if (bloom != null)
             {
                 bloom.threshold.value = Mathf.Lerp(0.95f, 0.72f, Mathf.Max(night, dusk * 0.7f));
@@ -168,9 +171,9 @@ namespace KenyaStreetSim.NairobiHub
             }
             if (colorAdj != null)
             {
-                colorAdj.postExposure.value = Mathf.Lerp(0.10f, 0.24f, night) - rain * 0.14f;
+                colorAdj.postExposure.value = Mathf.Lerp(0.10f, 0.24f, night) - clouds * 0.14f - rain * 0.08f;
                 colorAdj.contrast.value = Mathf.Lerp(11f, 16f, dusk);
-                colorAdj.saturation.value = Mathf.Lerp(8f, -4f, rain) + dusk * 10f;
+                colorAdj.saturation.value = Mathf.Lerp(8f, -6f, Mathf.Max(rain, clouds * 0.65f)) + dusk * 10f;
             }
             if (splitToning != null)
             {
@@ -179,13 +182,13 @@ namespace KenyaStreetSim.NairobiHub
             }
 
             // 2) Atmospheric Highland Distance Fog (gives real depth & scale to KICC, GTC & Ngong Hills!)
-            RenderSettings.fogStartDistance = Mathf.Lerp(260f, 90f, rain);
-            RenderSettings.fogEndDistance = Mathf.Lerp(2250f, 720f, Mathf.Max(rain * 0.85f, night * 0.35f));
+            RenderSettings.fogStartDistance = Mathf.Lerp(260f, 120f, Mathf.Max(rain, clouds * 0.45f));
+            RenderSettings.fogEndDistance = Mathf.Lerp(2250f, 880f, Mathf.Max(rain * 0.85f, Mathf.Max(clouds * 0.40f, night * 0.35f)));
 
-            // 3) Wet-Tarmac Specular Reflections during Nairobi Storms!
+            // 3) Wet-Tarmac Specular Reflections during Nairobi Showers & Post-Rain Drying!
             if (assetBank != null && assetBank.matTarmac != null && assetBank.matTarmac.HasProperty(SmoothnessId))
             {
-                float targetSmooth = Mathf.Lerp(baseTarmacSmoothness, 0.76f, rain);
+                float targetSmooth = Mathf.Lerp(baseTarmacSmoothness, 0.78f, wetness);
                 assetBank.matTarmac.SetFloat(SmoothnessId, targetSmooth);
             }
 

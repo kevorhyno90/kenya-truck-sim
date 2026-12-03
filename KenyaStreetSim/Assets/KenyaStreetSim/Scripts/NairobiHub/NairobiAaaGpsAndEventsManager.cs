@@ -256,7 +256,7 @@ namespace KenyaStreetSim.NairobiHub
                 for (int s = 4; s < rd.samples.Count - 4; s++)
                 {
                     var smp = rd.samples[s];
-                    if (smp.position.y > 0.8f) continue;
+                    if (smp.isElevated) continue;
                     float d = Vector2.Distance(approxXZ, new Vector2(smp.position.x, smp.position.z));
                     if (d < bestD)
                     {

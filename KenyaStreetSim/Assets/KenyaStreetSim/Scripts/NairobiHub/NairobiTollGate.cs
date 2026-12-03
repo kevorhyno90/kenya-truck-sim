@@ -69,6 +69,7 @@ namespace KenyaStreetSim.NairobiHub
 
             if (signalLightRenderers != null && signalLightRenderers.Length > 0)
             {
+                if (mpb == null) mpb = new MaterialPropertyBlock();
                 Color col = near ? new Color(0.12f, 0.95f, 0.36f) : new Color(0.96f, 0.72f, 0.12f);
                 Color em = col * (near ? 2.4f : 1.5f);
                 mpb.SetColor(BaseColorId, col);

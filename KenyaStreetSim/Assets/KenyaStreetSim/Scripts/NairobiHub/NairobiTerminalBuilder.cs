@@ -63,7 +63,8 @@ namespace KenyaStreetSim.NairobiHub
             System.Random rng)
         {
             float yawRad = def.yawDeg * Mathf.Deg2Rad;
-            Vector3 o = new Vector3(def.position.x, NairobiHubLayoutData.GroundRoadY + 0.01f, def.position.z);
+            float baseY = def.position.y > 0.02f ? def.position.y : NairobiHubLayoutData.SampleGroundRoadY(def.position.x, def.position.z);
+            Vector3 o = new Vector3(def.position.x, baseY + 0.01f, def.position.z);
             float c = Mathf.Cos(yawRad);
             float s = Mathf.Sin(yawRad);
 
@@ -192,7 +193,7 @@ namespace KenyaStreetSim.NairobiHub
                 if (layout.MinRoadClearance(p.posXZ, includeElevated: true) < 16f) continue;
 
                 float yawRad = p.yawDeg * Mathf.Deg2Rad;
-                Vector3 o = new Vector3(p.posXZ.x, NairobiHubLayoutData.GroundRoadY, p.posXZ.y);
+                Vector3 o = new Vector3(p.posXZ.x, layout.SampleRoadElevationAt(p.posXZ.x, p.posXZ.y), p.posXZ.y);
                 float c = Mathf.Cos(yawRad);
                 float s = Mathf.Sin(yawRad);
                 Vector3 ToW(float lx, float ly, float lz) => new Vector3(o.x + lx * c + lz * s, o.y + ly, o.z - lx * s + lz * c);

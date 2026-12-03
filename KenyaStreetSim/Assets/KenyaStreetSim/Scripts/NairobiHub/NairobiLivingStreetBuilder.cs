@@ -147,7 +147,7 @@ namespace KenyaStreetSim.NairobiHub
                     for (int s = 0; s < rd.samples.Count; s++)
                     {
                         var smp = rd.samples[s];
-                        if (smp.position.y > 1.0f) continue;
+                        if (smp.isElevated) continue;
                         float d = Vector2.Distance(st.approxXZ, new Vector2(smp.position.x, smp.position.z));
                         if (d < bestDist)
                         {
@@ -161,10 +161,11 @@ namespace KenyaStreetSim.NairobiHub
 
                 // Scale X dynamically so inner clear pier span (~20.2 m at X=1.0) clears roadHalfW*2 + 5.5 m shoulders!
                 float scaleX = Mathf.Clamp((roadHalfW * 2f + 5.5f) / 20.2f, 1.08f, 1.46f);
+                float roadY = layout.SampleRoadElevationAt(centerXZ.x, centerXZ.y);
 
                 // Footbridge model is 30 m wide along X -> align local Z with road direction so X spans ACROSS road!
                 var fb = Object.Instantiate(bank.prefabFootbridge,
-                    new Vector3(centerXZ.x, NairobiHubLayoutData.GroundRoadY, centerXZ.y),
+                    new Vector3(centerXZ.x, roadY, centerXZ.y),
                     Quaternion.Euler(0f, roadYawDeg, 0f), parent);
                 fb.name = st.label;
                 fb.transform.localScale = new Vector3(scaleX, 1.16f, 1.0f); // Zero piers in lanes, ~7.4 m headroom!
@@ -176,7 +177,7 @@ namespace KenyaStreetSim.NairobiHub
                 {
                     float rad = roadYawDeg * Mathf.Deg2Rad;
                     Vector3 across = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));
-                    Vector3 deckC = new Vector3(centerXZ.x, NairobiHubLayoutData.GroundRoadY + 6.95f, centerXZ.y);
+                    Vector3 deckC = new Vector3(centerXZ.x, roadY + 6.95f, centerXZ.y);
                     float walkHalf = 10.5f * scaleX;
                     for (int p = 0; p < 2; p++)
                     {
@@ -249,7 +250,7 @@ namespace KenyaStreetSim.NairobiHub
                     go.name = sc.name;
                     OptimizeGlbInstance(go, removeColliders: true);
                     liveCtrl?.cullableProps.Add(go);
-                    CreatePylonSign(parent, liveCtrl, new Vector3(sc.xz.x, 0.08f, sc.xz.y) + Quaternion.Euler(0f, sc.yaw, 0f) * new Vector3(-13f, 0f, -14f),
+                    CreatePylonSign(parent, liveCtrl, new Vector3(sc.xz.x, layout.SampleTerrainHeight(sc.xz.x, sc.xz.y), sc.xz.y) + Quaternion.Euler(0f, sc.yaw, 0f) * new Vector3(-13f, 0f, -14f),
                         sc.yaw, "KENYA SCHOOL ZONE", "SLOW DOWN • 40 KM/H", new Color(0.86f, 0.62f, 0.04f), bank, fallback);
                     count++;
                 }
@@ -280,7 +281,7 @@ namespace KenyaStreetSim.NairobiHub
             for (int i = 0; i < brands.Length; i++)
             {
                 var b = brands[i];
-                CreatePylonSign(parent, liveCtrl, new Vector3(b.xz.x, NairobiHubLayoutData.GroundRoadY, b.xz.y),
+                CreatePylonSign(parent, liveCtrl, new Vector3(b.xz.x, NairobiHubLayoutData.SampleGroundRoadY(b.xz.x, b.xz.y), b.xz.y),
                     b.yaw, b.title, b.sub, b.col, bank, fallback, tallBillboard: true);
             }
             return brands.Length;
@@ -309,7 +310,7 @@ namespace KenyaStreetSim.NairobiHub
                 var sp = spots[i];
                 var go = new GameObject($"CBD_TrafficSignal_{i}");
                 go.transform.SetParent(parent, false);
-                go.transform.position = new Vector3(sp.xz.x, NairobiHubLayoutData.GroundRoadY, sp.xz.y);
+                go.transform.position = new Vector3(sp.xz.x, NairobiHubLayoutData.SampleGroundRoadY(sp.xz.x, sp.xz.y), sp.xz.y);
                 go.transform.rotation = Quaternion.Euler(0f, sp.yaw, 0f);
 
                 MakePrim(go.transform, PrimitiveType.Cylinder, "Pole", new Vector3(0f, 3.2f, 0f), new Vector3(0.18f, 3.2f, 0.18f), matSteel);
@@ -357,15 +358,16 @@ namespace KenyaStreetSim.NairobiHub
                     if (pf == null) continue;
                     float t0 = (k + 0.2f) / st.count;
                     Vector2 p = Vector2.Lerp(st.a, st.b, t0);
-                    var go = Object.Instantiate(pf, new Vector3(p.x, NairobiHubLayoutData.GroundRoadY + 0.14f, p.y), Quaternion.identity, walkRoot);
+                    float py = NairobiHubLayoutData.SampleGroundRoadY(p.x, p.y) + 0.14f;
+                    var go = Object.Instantiate(pf, new Vector3(p.x, py, p.y), Quaternion.identity, walkRoot);
                     go.name = $"NairobiPedestrian_{total}";
                     OptimizeGlbInstance(go, removeColliders: true);
 
                     liveCtrl.walkers.Add(new NairobiLivingPropsController.WalkerEntry
                     {
                         root = go.transform,
-                        pointA = new Vector3(st.a.x, NairobiHubLayoutData.GroundRoadY + 0.14f, st.a.y),
-                        pointB = new Vector3(st.b.x, NairobiHubLayoutData.GroundRoadY + 0.14f, st.b.y),
+                        pointA = new Vector3(st.a.x, NairobiHubLayoutData.SampleGroundRoadY(st.a.x, st.a.y) + 0.14f, st.a.y),
+                        pointB = new Vector3(st.b.x, NairobiHubLayoutData.SampleGroundRoadY(st.b.x, st.b.y) + 0.14f, st.b.y),
                         speed = 1.15f + (float)rng.NextDouble() * 0.55f,
                         progress = t0,
                         dir = (k % 2 == 0) ? 1f : -1f,

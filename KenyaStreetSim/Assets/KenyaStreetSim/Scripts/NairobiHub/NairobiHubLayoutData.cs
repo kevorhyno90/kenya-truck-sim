@@ -49,12 +49,21 @@ namespace KenyaStreetSim.NairobiHub
         public float pierSpacing = 36f;
         public bool isDualCarriagewayHalf; // True for left/right halves of Mombasa-Uhuru-Waiyaki
         public int carriagewaySide;        // -1 = SW, +1 = NE, 0 = centered
+        public bool hasClimbingLane;       // True on steep Nairobi uphill corridors (Ngong, Thika Muthaiga, Waiyaki)
         public readonly List<NairobiRoadSample> samples = new List<NairobiRoadSample>();
 
         public bool IsElevatedKind =>
             kind == NairobiRoadKind.ExpresswayViaduct ||
             kind == NairobiRoadKind.ExpresswayRamp ||
             kind == NairobiRoadKind.FlyoverDeck;
+    }
+
+    public struct NairobiExpresswayGoreDef
+    {
+        public float uMin;
+        public float uMax;
+        public int sideSign; // +1 = NE side, -1 = SW side
+        public bool isOffRamp;
     }
 
     public sealed class NairobiRoundaboutDef
@@ -171,6 +180,217 @@ namespace KenyaStreetSim.NairobiHub
 
         // Cross-street exclusion zones along the Expressway backbone (u coordinates where piers must skip)
         public readonly List<float> backbonePierSkipU = new List<float>();
+        // Open ramp gore openings on the upper Expressway parapets & lower ground collector merges
+        public readonly List<NairobiExpresswayGoreDef> expresswayGores = new List<NairobiExpresswayGoreDef>();
+        public readonly List<NairobiExpresswayGoreDef> groundCollectorMerges = new List<NairobiExpresswayGoreDef>();
+
+        public bool IsInExpresswayGore(float u, int sideSign)
+        {
+            for (int i = 0; i < expresswayGores.Count; i++)
+            {
+                var g = expresswayGores[i];
+                if (g.sideSign == sideSign && u >= g.uMin && u <= g.uMax) return true;
+            }
+            return false;
+        }
+
+        public bool IsInGroundCollectorMerge(float u, int sideSign)
+        {
+            for (int i = 0; i < groundCollectorMerges.Count; i++)
+            {
+                var g = groundCollectorMerges[i];
+                if (g.sideSign == sideSign && u >= g.uMin && u <= g.uMax) return true;
+            }
+            return false;
+        }
+
+        // =====================================================================
+        // REAL NAIROBI HIGHLAND TOPOGRAPHY (SMOOTH HILLS, RIDGES & RIVER VALLEYS!)
+        // =====================================================================
+        private static float Gauss2D(float x, float z, float cx, float cz, float sigma)
+        {
+            float dx = x - cx, dz = z - cz;
+            return Mathf.Exp(-(dx * dx + dz * dz) / (2f * sigma * sigma));
+        }
+
+        /// <summary>
+        /// Smooth C2 Nairobi highland road-bed base elevation (JKIA low plain -> Nairobi River valley ->
+        /// climbing up Upper Hill, Museum Hill, Westlands, Muthaiga, Ngong/Karen & Gigiri!).
+        /// Realistic 2.5% - 5.5% bus-friendly grades with dead-level JKIA & Wilson airport runways!
+        /// </summary>
+        public static float SampleNairobiBaseElevation(float x, float z)
+        {
+            // Broad SE (JKIA low plain) -> NW/SW (Westlands/Karen highlands) continental tilt
+            float tiltNW = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1600f, 1800f, (-x + z) * 0.5f)) * 9.5f;
+            float tiltWest = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1200f, -1800f, x)) * 6.5f;
+
+            // Real iconic Nairobi highland hills & ridges!
+            float upperHill   = Gauss2D(x, z, -360f, -260f, 360f) * 8.5f;   // Upper Hill climb above Uhuru Hwy
+            float ngongKaren  = Gauss2D(x, z, -1480f, -1350f, 560f) * 14.5f;// Ngong Rd -> Karen long climbing lane!
+            float westlands   = Gauss2D(x, z, -1120f, 1020f, 480f) * 11.5f; // Museum Hill -> Westlands -> Kangemi climb!
+            float muthaiga    = Gauss2D(x, z, 940f, 1060f, 340f) * 10.0f;   // Pangani -> Muthaiga Ridge climb on Thika Rd!
+            float kasarani    = Gauss2D(x, z, 1500f, 1540f, 380f) * 8.5f;   // Ruaraka -> Kasarani Ridge climb!
+            float gigiriRunda = Gauss2D(x, z, -40f, 1460f, 460f) * 12.5f;   // Limuru / Gigiri / Runda hills!
+            float cbdRidge    = Gauss2D(x, z, 60f, 20f, 260f) * 3.2f;       // Gentle CBD Kenyatta/Moi rise
+
+            // Natural river valleys (Nairobi River valley dip through Globe/Gikomba + Mathare Valley dip)
+            float nbiRiverZ = SampleNairobiRiverZ(x);
+            float nbiValley = Mathf.Exp(-Mathf.Pow((z - nbiRiverZ) / 145f, 2f)) * -4.2f
+                            * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1400f, -800f, x));
+            float mathareZ = SampleMathareRiverZ(x);
+            float mathValley = Mathf.Exp(-Mathf.Pow((z - mathareZ) / 130f, 2f)) * -3.4f
+                             * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-250f, 150f, x));
+
+            float h = tiltNW + tiltWest + upperHill + ngongKaren + westlands + muthaiga + kasarani + gigiriRunda + cbdRidge + nbiValley + mathValley;
+            h = Mathf.Max(0.4f, h);
+
+            // Smooth dead-level airport runway plateaus (JKIA SE & Wilson Airport Lang'ata!)
+            Vector2 jkiaC = FromBackboneUV(-1940f, -240f);
+            float dJkia = Vector2.Distance(new Vector2(x, z), jkiaC);
+            if (dJkia < 320f)
+            {
+                float flatT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(320f, 210f, dJkia));
+                h = Mathf.Lerp(h, 0.5f, flatT);
+            }
+            float dWilson = Vector2.Distance(new Vector2(x, z), new Vector2(-345f, -1200f));
+            if (dWilson < 240f)
+            {
+                float flatT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(240f, 145f, dWilson));
+                h = Mathf.Lerp(h, 7.2f, flatT);
+            }
+
+            return h;
+        }
+
+        public static float SampleGroundRoadY(float x, float z) => SampleNairobiBaseElevation(x, z) + GroundRoadY;
+
+        // Real Nairobi River course (Chiromo/Westlands -> Museum Hill -> Globe -> Kirinyaga -> Gikomba -> Eastleigh -> Outering!)
+        public static float SampleNairobiRiverZ(float x)
+        {
+            return 355f + Mathf.Sin(x * 0.0022f + 0.5f) * 62f - x * 0.095f;
+        }
+
+        // Mathare River course (North of Pangani -> Muthaiga Valley -> Mathare -> Outering!)
+        public static float SampleMathareRiverZ(float x)
+        {
+            return 845f + Mathf.Sin(x * 0.0028f) * 52f - x * 0.14f;
+        }
+
+        // Ngong River course (Kibera / Nairobi Dam -> South C -> Industrial Area -> Outering!)
+        public static float SampleNgongRiverZ(float x)
+        {
+            return -1095f + Mathf.Sin(x * 0.0020f - 0.6f) * 55f + x * 0.08f;
+        }
+
+        /// <summary>
+        /// Returns 0..1 river/dam channel carve factor so terrain carves clean green banks (-3.6 m)
+        /// under crossing bridges while keeping water continuously flowing under every road!
+        /// </summary>
+        public static float SampleWaterCarveDepth(float x, float z)
+        {
+            float depth = 0f;
+
+            // 1) Nairobi River (wide clean carved riparian valley > 1 terrain cell so blue water shimmers visibly under every bridge!)
+            if (x > -1350f && x < 2000f)
+            {
+                float d = Mathf.Abs(z - SampleNairobiRiverZ(x));
+                if (d < 36f)
+                    depth = Mathf.Max(depth, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(36f, 18f, d)) * 4.2f);
+            }
+
+            // 2) Mathare River (x from -200 Parklands to +1950 Outering)
+            if (x > -240f && x < 2000f)
+            {
+                float d = Mathf.Abs(z - SampleMathareRiverZ(x));
+                if (d < 32f)
+                    depth = Mathf.Max(depth, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(32f, 15f, d)) * 3.8f);
+            }
+
+            // 3) Ngong River (x from -900 Nairobi Dam to +1950 Industrial Area/Outering)
+            if (x > -920f && x < 2000f)
+            {
+                float d = Mathf.Abs(z - SampleNgongRiverZ(x));
+                if (d < 32f)
+                    depth = Mathf.Max(depth, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(32f, 15f, d)) * 3.9f);
+            }
+
+            // 4) Nairobi Dam Reservoir (Iconic reservoir beside Lang'ata Rd / Wilson Airport / Kibera!)
+            Vector2 damC = new Vector2(-595f, -1245f);
+            float dDam = Vector2.Distance(new Vector2((x - damC.x) * 0.72f, (z - damC.y) * 1.15f), Vector2.zero);
+            if (dDam < 130f)
+            {
+                depth = Mathf.Max(depth, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(130f, 92f, dDam)) * 4.4f);
+            }
+
+            // 5) Uhuru Park Boating Lake
+            Vector2 lakeC = FromBackboneUV(+78f, -125f);
+            float dLake = Vector2.Distance(new Vector2(x, z), lakeC);
+            if (dLake < 58f)
+            {
+                depth = Mathf.Max(depth, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(58f, 38f, dLake)) * 3.0f);
+            }
+
+            return depth;
+        }
+
+        /// <summary>Returns true if pt falls inside one of our 5 iconic Real Nairobi Bus Stations (keeps front yards 100% open!).</summary>
+        public static bool IsInsideRealBusStationYard(Vector2 pt, float radiusPad = 32f)
+        {
+            if (Vector2.Distance(pt, FromBackboneUV(-225f, +145f)) < radiusPad) return true; // Railways Bus Stop
+            if (Vector2.Distance(pt, new Vector2(382f, 202f))      < radiusPad) return true; // OTC Bus Station
+            if (Vector2.Distance(pt, FromBackboneUV(-112f, +265f)) < radiusPad) return true; // ENA Coach Terminal
+            if (Vector2.Distance(pt, FromBackboneUV(-12f,  +180f)) < 26f)       return true; // Kencom Bus Stage
+            if (Vector2.Distance(pt, new Vector2(390f, 245f))      < radiusPad) return true; // Machakos Country Bus
+            return false;
+        }
+
+        /// <summary>Resolves the exact real Nairobi neighbourhood/area name for live HUD navigation!</summary>
+        public static string ResolveNairobiAreaName(Vector2 xz)
+        {
+            if (IsInNairobiNationalPark(xz)) return "NAIROBI NATIONAL PARK";
+            if (IsInKaruraForest(xz)) return "KARURA FOREST RESERVE";
+
+            Vector2 uv = ToBackboneUV(xz);
+
+            // Central Nairobi CBD & immediate historic zones
+            if (uv.x > -460f && uv.x < 460f && uv.y > -280f && uv.y < 460f)
+            {
+                if (uv.y < -15f && uv.x > -150f && uv.x < 320f)
+                    return uv.x > 75f ? "CENTRAL PARK / UHURU HWY" : "UHURU PARK / CBD WEST";
+                if (uv.y < -220f) return "UPPER HILL FINANCIAL DISTRICT";
+                if (uv.x < -190f && uv.y >= 20f && uv.y <= 220f) return "RAILWAYS / GREENPARK";
+                if (uv.x < -170f && uv.y > 220f) return "MUTHURWA / OTC / COUNTRY BUS";
+                if (uv.y > 280f && uv.x >= -170f && uv.x <= 260f) return "CBD • RIVER RD / LUTHULI / ACCRA";
+                if (uv.y > 200f && uv.x > 260f) return "NGARA / GLOBE CINEMA";
+                if (uv.x > 220f) return "CBD • UNIVERSITY WAY / MUSEUM HILL";
+                if (uv.y > 140f) return "CBD • MOI AVE / KIMATHI ST";
+                return "NAIROBI CBD • KICC / KENYATTA AVE";
+            }
+
+            // Iconic Nairobi estates & districts (360 degrees!)
+            if (Vector2.Distance(xz, new Vector2(460f, 265f)) < 240f) return "GIKOMBA / KAMUKUNJI";
+            if (Vector2.Distance(xz, new Vector2(-595f, -1245f)) < 260f) return "NAIROBI DAM / LANG'ATA";
+            if (Vector2.Distance(xz, new Vector2(-345f, -1195f)) < 270f) return "WILSON AIRPORT / LANG'ATA";
+            if (Vector2.Distance(xz, FromBackboneUV(-1940f, -180f)) < 480f) return "JKIA / EMBAKASI AIRPORT";
+            if (Vector2.Distance(xz, new Vector2(160f, 410f)) < 170f) return "GLOBE CINEMA / NAIROBI RIVER";
+            if (Vector2.Distance(xz, new Vector2(560f, 720f)) < 280f) return "PANGANI / NGARA";
+            if (Vector2.Distance(xz, new Vector2(960f, 1120f)) < 340f) return "MUTHAIGA / MATHARE";
+            if (Vector2.Distance(xz, new Vector2(1440f, 1520f)) < 420f) return "KASARANI / ROYSAMBU / ROASTERS";
+            if (Vector2.Distance(xz, new Vector2(880f, 380f)) < 360f) return "EASTLEIGH • 1ST AVENUE";
+            if (Vector2.Distance(xz, new Vector2(1480f, 120f)) < 440f) return "BURUBURU / DONHOLM / OUTERING";
+            if (Vector2.Distance(xz, new Vector2(1020f, -240f)) < 440f) return "INDUSTRIAL AREA • ENTERPRISE RD";
+            if (Vector2.Distance(xz, new Vector2(180f, -860f)) < 420f) return "SOUTH B / SOUTH C / NYAYO";
+            if (Vector2.Distance(xz, new Vector2(-810f, -240f)) < 360f) return "KILIMANI / YAYA / HURLINGHAM";
+            if (Vector2.Distance(xz, new Vector2(-1240f, -45f)) < 380f) return "LAVINGTON / KILELESHWA";
+            if (Vector2.Distance(xz, new Vector2(-1480f, -1380f)) < 540f) return "KAREN / BOMAS / NGONG RD";
+            if (Vector2.Distance(xz, new Vector2(-120f, 1240f)) < 420f) return "GIGIRI / UN HQ / RUNDA";
+            if (Vector2.Distance(xz, new Vector2(-460f, 890f)) < 320f) return "PARKLANDS / HIGHRIDGE";
+            if (uv.x > 650f && Mathf.Abs(uv.y) < 420f) return uv.x > 1500f ? "WAIYAKI WAY / KANGEMI / JAMES GICHURU" : "WESTLANDS / SARIT / GTC";
+            if (uv.x > 380f && uv.x <= 650f) return "MUSEUM HILL / CHIROMO";
+            if (uv.x < -460f && Mathf.Abs(uv.y) < 380f) return "MOMBASA RD / CAPITAL CENTRE / BELLEVUE";
+
+            return GetSectorShortName(GetSectorAt(xz));
+        }
 
         // Spatial acceleration grid for fast MinRoadClearance & terrain blending (48 x 48 cells of 100 m)
         private const int GridRes = 48;
@@ -239,29 +459,34 @@ namespace KenyaStreetSim.NairobiHub
             servicePois.Clear();
             jumpPresets.Clear();
             backbonePierSkipU.Clear();
+            expresswayGores.Clear();
+            groundCollectorMerges.Clear();
 
             // Register backbone cross-street u-coordinates so central median piers never land inside an intersection
             backbonePierSkipU.AddRange(new[] { -1660f, -1180f, -420f, -160f, 60f, 280f, 460f, 1180f, 1660f });
 
-            // 1. NAIROBI EXPRESSWAY UPPER TIER (SE JKIA -> CBD -> NW WESTLANDS, +8.60 m)
+            // 0. BUILD ROUNDABOUTS FIRST SO ELEVATION & APPROACHES CAN REFERENCE THEM CLEANLY!
+            BuildRoundabouts();
+
+            // 1. NAIROBI EXPRESSWAY UPPER TIER (SE JKIA -> CBD -> NW WESTLANDS, +8.60 m ABOVE LOCAL TERRAIN!)
             BuildExpresswayBackbone();
 
-            // 2. LOWER-TIER BACKBONE DIRECTLY UNDERNEATH (Mombasa Rd -> Uhuru Hwy -> Waiyaki Way, 0.08 m)
+            // 2. LOWER-TIER BACKBONE DIRECTLY UNDERNEATH (Mombasa Rd -> Uhuru Hwy -> Waiyaki Way)
             BuildLowerTierBackbone();
 
-            // 3. INTERMEDIATE SIDE-PEEL EXPRESSWAY INTERCHANGES (Capital Centre, Haile Selassie CBD, Museum Hill)
+            // 3. INTERMEDIATE SIDE-PEEL EXPRESSWAY INTERCHANGES (100% OPEN TANGENTIAL GORES, ZERO BUMPS!)
             BuildExpresswaySideInterchanges();
 
-            // 4. CBD DENSE LOWER-TIER STREET GRID (Sector 1, NE of Uhuru Hwy + Upper Hill SW)
+            // 4. CBD DENSE LOWER-TIER STREET GRID + 9 SMALL NAIROBI CBD BUSINESS STREETS!
             BuildCbdStreetGrid();
 
             // 5. KENYATTA AVE – UPPER HILL VIADUCT (All Saints Viaduct, +8.20 m)
             BuildAllSaintsUpperHillViaduct();
 
-            // 6. SPOKE 3 (NE): THIKA SUPERHIGHWAY (A2) + MUTHAIGA & KASARANI FLYOVERS
+            // 6. SPOKE 3 (NE): THIKA SUPERHIGHWAY (A2) + MUTHAIGA CLIMBING LANE & FLYOVERS
             BuildThikaSuperhighwaySpoke();
 
-            // 7. SPOKE 4 (SW): NGONG RD + JUNE 2026 NGONG–NAIVASHA FLYOVER + LANG'ATA RD
+            // 7. SPOKE 4 (SW): NGONG RD (CLIMBING LANE + JUNE 2026 FLYOVER) & LANG'ATA RD
             BuildNgongAndLangataSpoke();
 
             // 8. OUTER METRO RING LOOP (Southern Bypass, Northern Limuru/Karura Ring, Outering Rd + Donholm Flyover)
@@ -273,30 +498,70 @@ namespace KenyaStreetSim.NairobiHub
             // 8B. KARURA FOREST RESERVE TIGHT CANOPY OFF-ROAD MURRAM TRAILS (NORTH NATURAL BORDER!)
             BuildKaruraOffRoadTrails();
 
-            // 9. RIGHT-SIDE-UP 3D KENYAN ROUNDABOUTS
-            BuildRoundabouts();
-
-            // 9B. SIX MAJOR NAIROBI DISTRICT TERMINALS & HUBS (PHASE 3)
+            // 9B. EIGHT MAJOR NAIROBI DISTRICT TERMINALS & HUBS
             BuildDistrictTerminals();
 
-            // 9C. FIVE NAIROBI PETROL STATIONS & FOUR KENYAN HOTELS / EATERIES (UNIFIED MARINATION!)
+            // 9C. FIVE NAIROBI PETROL STATIONS & FOUR KENYAN HOTELS / EATERIES
             BuildServicePois();
 
             // 10. QUICK JUMP / SPAWN PRESETS FOR ALL 5 SECTORS & BOTH TIERS
             BuildJumpPresets();
 
-            // 11. BUILD SPATIAL INDEX FOR FAST CLEARANCE & TERRAIN QUERIES
+            // 11. LEVEL ALL TERMINALS, SERVICE POIS, TOLL PLAZAS & JUMP PRESETS TO EXACT LOCAL HIGHLAND ELEVATION
+            for (int i = 0; i < terminals.Count; i++)
+            {
+                var p = terminals[i].position;
+                terminals[i].position = new Vector3(p.x, SampleRoadElevationAt(p.x, p.z), p.z);
+            }
+            for (int i = 0; i < servicePois.Count; i++)
+            {
+                var p = servicePois[i].position;
+                servicePois[i].position = new Vector3(p.x, SampleRoadElevationAt(p.x, p.z), p.z);
+            }
+            for (int i = 0; i < jumpPresets.Count; i++)
+            {
+                var p = jumpPresets[i].position;
+                if (i == 1) // Expressway Upper Tier (+8.60 m over local CBD elevation!)
+                    jumpPresets[i].position = new Vector3(p.x, SampleNairobiBaseElevation(p.x, p.z) + ExpresswayDeckY + 0.50f, p.z);
+                else if (i != 6) // Karura already sampled straight off spline!
+                    jumpPresets[i].position = new Vector3(p.x, SampleRoadElevationAt(p.x, p.z) + 0.50f, p.z);
+            }
+
+            // 12. BUILD SPATIAL INDEX FOR FAST CLEARANCE & TERRAIN QUERIES
             BuildSpatialIndex();
+        }
+
+        /// <summary>
+        /// Samples road elevation smoothly leveled across every roundabout disc so entering spokes
+        /// meet each horizontal roundabout ring with zero vertical crease!
+        /// </summary>
+        public float SampleRoadElevationAt(float x, float z)
+        {
+            float y = SampleGroundRoadY(x, z);
+            Vector2 pt = new Vector2(x, z);
+            for (int i = 0; i < roundabouts.Count; i++)
+            {
+                var rb = roundabouts[i];
+                float d = Vector2.Distance(pt, rb.center);
+                float outerBlend = rb.outerRadius + 42f;
+                if (d < outerBlend)
+                {
+                    float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(outerBlend, rb.outerRadius + 4f, d));
+                    y = Mathf.Lerp(y, rb.y, t);
+                }
+            }
+            return y;
         }
 
         private void BuildExpresswayBackbone()
         {
             var pts = new List<Vector3>();
-            // Continuous SE -> NW alignment from JKIA Airport merge (u = -2060) to James Gichuru/Waiyaki merge (u = +2060)
+            // Continuous SE -> NW alignment following Nairobi's real highland hills at +8.60 m clear deck height!
             for (float u = -2060f; u <= 2060f; u += 10f)
             {
                 Vector2 xz = FromBackboneUV(u, 0f);
-                float y = SampleExpresswayProfileY(u);
+                float baseY = SampleNairobiBaseElevation(xz.x, xz.y);
+                float y = baseY + SampleExpresswayProfileY(u);
                 pts.Add(new Vector3(xz.x, y, xz.y));
             }
 
@@ -320,7 +585,7 @@ namespace KenyaStreetSim.NairobiHub
             tollPlazas.Add(new NairobiTollPlazaDef
             {
                 name = "JKIA EXPRESSWAY MAINLINE TOLL PLAZA",
-                position = new Vector3(jkiaTollXZ.x, GroundRoadY, jkiaTollXZ.y),
+                position = new Vector3(jkiaTollXZ.x, SampleGroundRoadY(jkiaTollXZ.x, jkiaTollXZ.y), jkiaTollXZ.y),
                 yawDeg = 315f,
                 totalWidth = 26f,
                 laneCount = 6,
@@ -334,7 +599,7 @@ namespace KenyaStreetSim.NairobiHub
             tollPlazas.Add(new NairobiTollPlazaDef
             {
                 name = "WESTLANDS / JAMES GICHURU TOLL PLAZA",
-                position = new Vector3(westTollXZ.x, GroundRoadY, westTollXZ.y),
+                position = new Vector3(westTollXZ.x, SampleGroundRoadY(westTollXZ.x, westTollXZ.y), westTollXZ.y),
                 yawDeg = 315f,
                 totalWidth = 26f,
                 laneCount = 6,
@@ -366,9 +631,9 @@ namespace KenyaStreetSim.NairobiHub
                 {
                     float medHalf = SampleLowerBackboneMedianHalf(u);
                     // Carriageway width = 10.4 m (half = 5.2 m), inner curb at medHalf -> centerline at medHalf + 5.2 m
-                    float vCenter = side * (medHalf + 5.2f);
+                    float vCenter = side * (medHalf + 5.6f);
                     Vector2 xz = FromBackboneUV(u, vCenter);
-                    pts.Add(new Vector3(xz.x, GroundRoadY, xz.y));
+                    pts.Add(new Vector3(xz.x, SampleRoadElevationAt(xz.x, xz.y), xz.y));
                 }
 
                 string label = side > 0
@@ -379,7 +644,7 @@ namespace KenyaStreetSim.NairobiHub
                     NairobiRoadKind.ArterialCarriageway,
                     NairobiSectorId.CbdHub,
                     pts,
-                    halfWidth: 5.2f,
+                    halfWidth: 5.6f,
                     deckThickness: 0f,
                     hasSidewalks: true,
                     hasCenterMedian: false,
@@ -388,6 +653,7 @@ namespace KenyaStreetSim.NairobiHub
                     hasPiers: false);
                 sp.isDualCarriagewayHalf = true;
                 sp.carriagewaySide = side;
+                sp.hasClimbingLane = true; // Waiyaki Way Museum Hill -> Westlands uphill climbing carriageway!
                 roads.Add(sp);
             }
         }
@@ -487,39 +753,69 @@ namespace KenyaStreetSim.NairobiHub
             float uStart, float uEnd, int sideSign, bool isOffRamp,
             string tollPlazaName, int tollKsh)
         {
-            // High end sits flush with Expressway outer edge (|v| = 9.0, y = 8.60)
-            // Outer collector ground landing sits at |v| = 29.0, y = 0.08 (completely clear of lower road |v| <= 16.1!)
-            const int steps = 42;
+            // TRUE TANGENTIAL ACCEL/DECEL GORE (ZERO OVERLAP BUMPS, ZERO BLOCKING CONCRETE WALLS!):
+            // - Expressway outer asphalt edge sits at |v| = 10.0 m; ramp halfWidth = 4.4 m -> flush tangent center at |v| = 14.3 m!
+            // - First 24% of ramp (~68 m) runs 100% FLUSH at exact ExpresswayDeckY alongside the Expressway slow lane
+            //   while the Expressway's outer parapet & ramp's inner parapet OPEN COMPLETELY across expresswayGores!
+            // - Then smoothly peels laterally out to |v| = 30.0 m (completely clear of lower carriageways) and descends gently!
+            float uHigh = isOffRamp ? uStart : uEnd;
+            float uDirHighToLow = Mathf.Sign((isOffRamp ? uEnd : uStart) - uHigh);
+            float goreSpan = Mathf.Abs(uEnd - uStart) * 0.29f;
+            float gA = uHigh - uDirHighToLow * 10f;
+            float gB = uHigh + uDirHighToLow * goreSpan;
+            expresswayGores.Add(new NairobiExpresswayGoreDef
+            {
+                uMin = Mathf.Min(gA, gB),
+                uMax = Mathf.Max(gA, gB),
+                sideSign = sideSign,
+                isOffRamp = isOffRamp
+            });
+
+            const int steps = 46;
             var pts = new List<Vector3>(steps + 1);
             for (int i = 0; i <= steps; i++)
             {
                 float t = i / (float)steps;
                 float u = Mathf.Lerp(uStart, uEnd, t);
 
-                // Normalize progress from high end (h = 0) to ground end (h = 1)
+                // Normalize progress from high Expressway gore (h = 0) to ground toll collector (h = 1)
                 float h = isOffRamp ? t : (1f - t);
 
-                // Phase A (h in [0, 0.34]): flare laterally outward from 9.0 -> 28.5 m while staying >= 7.75 m high!
-                // Phase B (h in [0.34, 1.0]): stay outside at 29.0 m while descending smoothly from 7.75 -> 0.08 m!
-                float latT = Mathf.Clamp01(h / 0.36f);
-                float latSmooth = latT * latT * (3f - 2f * latT);
-                float vAbs = Mathf.Lerp(9.0f, 29.5f, latSmooth);
-
-                float y;
-                if (h <= 0.30f)
+                // Phase A (h in [0, 0.22]): 100% flush level acceleration/deceleration lane right beside Expressway outer edge!
+                // Phase B (h in [0.22, 0.52]): smoothly flare outward from 14.2 -> 30.0 m while staying >= 7.6 m high!
+                // Phase C (h in [0.52, 0.94]): descend smoothly at <= 4.8% grade down onto ground collector!
+                float vAbs;
+                if (h <= 0.20f)
                 {
-                    float mildT = h / 0.30f;
-                    y = Mathf.Lerp(ExpresswayDeckY, ExpresswayDeckY - 0.55f, mildT * mildT);
+                    vAbs = Mathf.Lerp(13.95f, 14.55f, h / 0.20f);
                 }
                 else
                 {
-                    float descT = Mathf.InverseLerp(0.30f, 0.92f, h);
+                    float latT = Mathf.Clamp01((h - 0.20f) / 0.32f);
+                    float latSmooth = latT * latT * (3f - 2f * latT);
+                    vAbs = Mathf.Lerp(14.55f, 30.0f, latSmooth);
+                }
+
+                float clearY;
+                if (h <= 0.24f)
+                {
+                    clearY = ExpresswayDeckY; // Exact 0.00 m flush elevation with Expressway deck (ZERO bump!)
+                }
+                else if (h <= 0.42f)
+                {
+                    float mildT = (h - 0.24f) / 0.18f;
+                    clearY = Mathf.Lerp(ExpresswayDeckY, ExpresswayDeckY - 0.55f, mildT * mildT);
+                }
+                else
+                {
+                    float descT = Mathf.InverseLerp(0.42f, 0.94f, h);
                     float descSmooth = descT * descT * (3f - 2f * descT);
-                    y = Mathf.Lerp(ExpresswayDeckY - 0.55f, GroundRoadY, descSmooth);
+                    clearY = Mathf.Lerp(ExpresswayDeckY - 0.55f, GroundRoadY, descSmooth);
                 }
 
                 Vector2 xz = FromBackboneUV(u, sideSign * vAbs);
-                pts.Add(new Vector3(xz.x, y, xz.y));
+                float baseY = SampleNairobiBaseElevation(xz.x, xz.y);
+                pts.Add(new Vector3(xz.x, baseY + clearY, xz.y));
             }
 
             var sp = CreateSplineFromDensePoints(
@@ -535,23 +831,30 @@ namespace KenyaStreetSim.NairobiHub
                 isRestrictedExpressway: true,
                 hasPiers: true,
                 pierSpacing: 32f);
+            sp.carriagewaySide = sideSign;
             roads.Add(sp);
 
-            // Add clean parallel ground collector link connecting ramp foot (|v| = 29.5) and curving smoothly into lower carriageway (|v| = 11.5)!
+            // Clean parallel ground collector link connecting ramp foot (|v| = 30.0) smoothly into lower carriageway (|v| = 12.2)!
             float uGround = isOffRamp ? uEnd : uStart;
             float uDir = Mathf.Sign(uEnd - uStart);
             var collPts = new List<Vector3>();
             float c0 = uGround - uDir * 14f;
-            float c1 = uGround + uDir * 72f;
-            for (int i = 0; i <= 14; i++)
+            float c1 = uGround + uDir * 78f;
+            groundCollectorMerges.Add(new NairobiExpresswayGoreDef
             {
-                float t = i / 14f;
+                uMin = Mathf.Min(c0, c1) - 18f,
+                uMax = Mathf.Max(c0, c1) + 18f,
+                sideSign = sideSign,
+                isOffRamp = isOffRamp
+            });
+            for (int i = 0; i <= 16; i++)
+            {
+                float t = i / 16f;
                 float u = Mathf.Lerp(c0, c1, t);
-                // Smooth S-curve merge from outer ramp collector (29.5 m) straight onto lower carriageway (11.5 m)
-                float mergeT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.42f, 1.0f, t));
-                float vAbs = Mathf.Lerp(29.5f, 11.5f, mergeT);
+                float mergeT = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.38f, 1.0f, t));
+                float vAbs = Mathf.Lerp(30.0f, 12.2f, mergeT);
                 Vector2 xz = FromBackboneUV(u, sideSign * vAbs);
-                collPts.Add(new Vector3(xz.x, GroundRoadY, xz.y));
+                collPts.Add(new Vector3(xz.x, SampleGroundRoadY(xz.x, xz.y), xz.y));
             }
             roads.Add(CreateSplineFromDensePoints(
                 name + " Ground Collector",
@@ -568,14 +871,13 @@ namespace KenyaStreetSim.NairobiHub
 
             if (!string.IsNullOrEmpty(tollPlazaName))
             {
-                // Sit 28 m back from the cross-street edge so toll islands stay 100% clear of intersecting avenues!
                 float uToll = isOffRamp ? (uEnd - uDir * 28f) : (uStart + uDir * 28f);
-                Vector2 tollXZ = FromBackboneUV(uToll, sideSign * 29.5f);
+                Vector2 tollXZ = FromBackboneUV(uToll, sideSign * 30.0f);
                 float yaw = uDir >= 0f ? 315f : 135f;
                 tollPlazas.Add(new NairobiTollPlazaDef
                 {
                     name = tollPlazaName,
-                    position = new Vector3(tollXZ.x, GroundRoadY, tollXZ.y),
+                    position = new Vector3(tollXZ.x, SampleGroundRoadY(tollXZ.x, tollXZ.y), tollXZ.y),
                     yawDeg = yaw,
                     totalWidth = 14f,
                     laneCount = 3,
@@ -634,6 +936,41 @@ namespace KenyaStreetSim.NairobiHub
                     new Vector2(-460f, 890f),              // Parklands
                     new Vector2(-180f, 920f)               // Joins Limuru Rd – Gigiri UN Ave cleanly!
                 }, halfW: 8.0f, median: true);
+
+            // =================================================================
+            // 10) REAL NAIROBI CBD NARROW COMMERCIAL SIDE STREETS (PASSING BETWEEN EVERY BUSINESS BLOCK!)
+            //     100% connected 0 m gaps into Haile Selassie, Kenyatta, University Way, Moi & Tom Mboya!
+            // =================================================================
+            // Parallel narrow CBD avenues (between Uhuru Hwy, Moi Ave & Tom Mboya)
+            AddStraightGroundBoulevard("Koinange Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(-160f, +82f), FromBackboneUV(+280f, +82f), halfW: 5.2f, median: false);
+            AddStraightGroundBoulevard("Kimathi Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(-160f, +150f), FromBackboneUV(+280f, +150f), halfW: 5.2f, median: false);
+            AddStraightGroundBoulevard("Accra Road / River Road", NairobiSectorId.CbdHub,
+                FromBackboneUV(-160f, +300f), FromBackboneUV(+460f, +300f), halfW: 5.4f, median: false);
+
+            // Cross narrow CBD business streets passing cleanly after every commercial block!
+            AddStraightGroundBoulevard("Mama Ngina Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(-52f, +82f), FromBackboneUV(-52f, +210f), halfW: 5.0f, median: false);
+            AddStraightGroundBoulevard("Standard / Wabera Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(+4f, +82f), FromBackboneUV(+4f, +210f), halfW: 5.0f, median: false);
+            AddStraightGroundBoulevard("Biashara Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(+172f, +82f), FromBackboneUV(+172f, +390f), halfW: 5.0f, median: false);
+            AddStraightGroundBoulevard("Luthuli Avenue", NairobiSectorId.CbdHub,
+                FromBackboneUV(-42f, +210f), FromBackboneUV(-42f, +390f), halfW: 5.2f, median: false);
+            AddStraightGroundBoulevard("Ronald Ngala Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(+115f, +210f), FromBackboneUV(+115f, +390f), halfW: 5.2f, median: false);
+            AddStraightGroundBoulevard("Muindi Mbingu Street", NairobiSectorId.CbdHub,
+                FromBackboneUV(+60f, +116f), FromBackboneUV(+280f, +116f), halfW: 4.8f, median: false);
+            // Racecourse / Ladhies / Gikomba Market Corridor (linking OTC -> Muthurwa -> Gikomba Market -> Eastleigh!)
+            AddSmoothGroundRoad("Racecourse Rd – OTC – Gikomba Corridor", NairobiRoadKind.CityBoulevard, NairobiSectorId.CbdHub,
+                new List<Vector2>
+                {
+                    FromBackboneUV(-160f, +390f), // Muthurwa / OTC junction
+                    new Vector2(395f, 185f),      // OTC / Machakos Bus Corridor
+                    new Vector2(470f, 325f),      // Gikomba Market bridge over Nairobi River!
+                    new Vector2(620f, 445f)       // Joins Juja Rd / Eastleigh 1st Ave cleanly!
+                }, halfW: 6.4f, median: false);
         }
 
         private void BuildAllSaintsUpperHillViaduct()
@@ -656,8 +993,9 @@ namespace KenyaStreetSim.NairobiHub
             for (int i = 0; i < denseXZ.Count; i++)
             {
                 float t = i / (float)(denseXZ.Count - 1);
-                float y = SampleArchFlyoverY(t, climbEnd: 0.30f, descStart: 0.70f, peakY: FlyoverDeckY);
-                pts.Add(new Vector3(denseXZ[i].x, y, denseXZ[i].y));
+                float clearY = SampleArchFlyoverY(t, climbEnd: 0.30f, descStart: 0.70f, peakY: FlyoverDeckY);
+                float baseY = SampleNairobiBaseElevation(denseXZ[i].x, denseXZ[i].y);
+                pts.Add(new Vector3(denseXZ[i].x, baseY + clearY, denseXZ[i].y));
             }
 
             roads.Add(CreateSplineFromDensePoints(
@@ -715,23 +1053,26 @@ namespace KenyaStreetSim.NairobiHub
                 float dRoa = Vector2.Distance(p, pRoasters);
                 float yMut = SampleBellFlyoverY(dMut, flatHalf: 55f, rampLen: 135f, peakY: FlyoverDeckY);
                 float yRoa = SampleBellFlyoverY(dRoa, flatHalf: 45f, rampLen: 125f, peakY: FlyoverDeckY);
-                float y = Mathf.Max(GroundRoadY, Mathf.Max(yMut, yRoa));
-                pts.Add(new Vector3(p.x, y, p.y));
+                float clearY = Mathf.Max(GroundRoadY, Mathf.Max(yMut, yRoa));
+                float baseY = SampleRoadElevationAt(p.x, p.y) - GroundRoadY;
+                pts.Add(new Vector3(p.x, baseY + clearY, p.y));
             }
 
-            roads.Add(CreateSplineFromDensePoints(
+            var thikaSp = CreateSplineFromDensePoints(
                 "Thika Superhighway (A2) & Flyovers",
                 NairobiRoadKind.Superhighway,
                 NairobiSectorId.NortheastThika,
                 pts,
-                halfWidth: 10.5f,
+                halfWidth: 11.4f, // 3-lane superhighway + dedicated uphill Muthaiga climbing lane!
                 deckThickness: 1.45f,
                 hasSidewalks: true,
                 hasCenterMedian: true,
                 isOneWay: false,
                 isRestrictedExpressway: false,
                 hasPiers: true,
-                pierSpacing: 34f));
+                pierSpacing: 34f);
+            thikaSp.hasClimbingLane = true;
+            roads.Add(thikaSp);
 
             // Ground Muthaiga / Kiambu Cross-Arterial passing cleanly UNDER Muthaiga Flyover (+6.75 m headroom!)
             // Connects cleanly from Juja Rd / Eastleigh (SE) all the way to Limuru / Red Hill Bypass (NW) with ZERO stubs!
@@ -768,25 +1109,28 @@ namespace KenyaStreetSim.NairobiHub
             var pts = new List<Vector3>(denseXZ.Count);
             for (int i = 0; i < denseXZ.Count; i++)
             {
-                // June 2026 Ngong-Naivasha Road Flyover (420 m smooth elevated dual carriageway at +8.20 m!)
+                // June 2026 Ngong-Naivasha Road Flyover (420 m smooth elevated dual carriageway at +8.20 m above Ngong hills!)
                 float dNai = Vector2.Distance(denseXZ[i], pNaivasha);
-                float y = SampleBellFlyoverY(dNai, flatHalf: 70f, rampLen: 145f, peakY: FlyoverDeckY);
-                pts.Add(new Vector3(denseXZ[i].x, y, denseXZ[i].y));
+                float clearY = SampleBellFlyoverY(dNai, flatHalf: 70f, rampLen: 145f, peakY: FlyoverDeckY);
+                float baseY = SampleRoadElevationAt(denseXZ[i].x, denseXZ[i].y) - GroundRoadY;
+                pts.Add(new Vector3(denseXZ[i].x, baseY + clearY, denseXZ[i].y));
             }
 
-            roads.Add(CreateSplineFromDensePoints(
+            var ngongSp = CreateSplineFromDensePoints(
                 "Ngong Road & June 2026 Naivasha Flyover",
                 NairobiRoadKind.Superhighway,
                 NairobiSectorId.SouthwestKaren,
                 pts,
-                halfWidth: 9.2f,
+                halfWidth: 11.2f, // Includes authentic steep Ngong Rd uphill climbing lane!
                 deckThickness: 1.40f,
                 hasSidewalks: true,
                 hasCenterMedian: true,
                 isOneWay: false,
                 isRestrictedExpressway: false,
                 hasPiers: true,
-                pierSpacing: 34f));
+                pierSpacing: 34f);
+            ngongSp.hasClimbingLane = true;
+            roads.Add(ngongSp);
 
             // Ground Naivasha / King'ara Road passing cleanly UNDER the June 2026 Ngong-Naivasha Flyover!
             // Starts cleanly on Argwings Kodhek / Lavington and ends cleanly on Southern Bypass (ZERO dead ends!)
@@ -861,8 +1205,9 @@ namespace KenyaStreetSim.NairobiHub
             for (int i = 0; i < outDense.Count; i++)
             {
                 float dDon = Vector2.Distance(outDense[i], pDonholm);
-                float y = SampleBellFlyoverY(dDon, flatHalf: 55f, rampLen: 135f, peakY: FlyoverDeckY);
-                outPts.Add(new Vector3(outDense[i].x, y, outDense[i].y));
+                float clearY = SampleBellFlyoverY(dDon, flatHalf: 55f, rampLen: 135f, peakY: FlyoverDeckY);
+                float baseY = SampleRoadElevationAt(outDense[i].x, outDense[i].y) - GroundRoadY;
+                outPts.Add(new Vector3(outDense[i].x, baseY + clearY, outDense[i].y));
             }
             roads.Add(CreateSplineFromDensePoints(
                 "Outering Road & Donholm Flyover",
@@ -978,59 +1323,42 @@ namespace KenyaStreetSim.NairobiHub
             var dense = SampleCatmullRomXZ(ctrl, stepMeters: 8f);
             var pts = new List<Vector3>(dense.Count);
             for (int i = 0; i < dense.Count; i++)
-                pts.Add(new Vector3(dense[i].x, GroundRoadY, dense[i].y));
+                pts.Add(new Vector3(dense[i].x, SampleGroundRoadY(dense[i].x, dense[i].y), dense[i].y));
             roads.Add(CreateSplineFromDensePoints(
                 name, NairobiRoadKind.OffRoadTrack, sector, pts, halfW, 0f,
                 hasSidewalks: false, hasCenterMedian: false, isOneWay: false,
                 isRestrictedExpressway: false, hasPiers: false));
         }
 
+        private void AddRoundabout(string name, Vector2 center, float innerR, float outerR, bool hasMonument, NairobiSectorId sector)
+        {
+            roundabouts.Add(new NairobiRoundaboutDef
+            {
+                name = name,
+                center = center,
+                y = SampleGroundRoadY(center.x, center.y),
+                innerRadius = innerR,
+                outerRadius = outerR,
+                hasMonument = hasMonument,
+                sector = sector
+            });
+        }
+
         private void BuildRoundabouts()
         {
-            // Wide, bus-friendly multi-lane 3D Kenyan roundabouts (15–16 m circulating carriageway = 3 full lanes!)
-            // Strictly clear of Expressway piers, with flared road approaches and open outer curb entrances!
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "Globe Cinema Roundabout",
-                center = new Vector2(160f, 410f), y = GroundRoadY,
-                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.CbdHub
-            });
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "Haile Selassie / Moi Ave Roundabout",
-                center = FromBackboneUV(-160f, +210f), y = GroundRoadY,
-                innerRadius = 11.5f, outerRadius = 26.5f, hasMonument = false, sector = NairobiSectorId.CbdHub
-            });
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "Kenyatta / Moi Ave Roundabout",
-                center = FromBackboneUV(+60f, +210f), y = GroundRoadY,
-                innerRadius = 11.5f, outerRadius = 26.5f, hasMonument = true, sector = NairobiSectorId.CbdHub
-            });
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "Naivasha Rd Under-Flyover Roundabout",
-                center = new Vector2(-1020f, -980f), y = GroundRoadY,
-                innerRadius = 13.0f, outerRadius = 28.5f, hasMonument = false, sector = NairobiSectorId.SouthwestKaren
-            });
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "Karen / Bomas Roundabout",
-                center = new Vector2(-1540f, -1420f), y = GroundRoadY,
-                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.SouthwestKaren
-            });
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "Kasarani / Thika Rd Hub Roundabout",
-                center = new Vector2(1540f, 1580f), y = GroundRoadY,
-                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.NortheastThika
-            });
-            roundabouts.Add(new NairobiRoundaboutDef
-            {
-                name = "JKIA Airport Gateway Roundabout",
-                center = FromBackboneUV(-2120f, 0f), y = GroundRoadY,
-                innerRadius = 14.0f, outerRadius = 30.0f, hasMonument = true, sector = NairobiSectorId.SoutheastJkia
-            });
+            // Authentic real-Nairobi multi-lane 3D Kenyan roundabouts (15-16 m circulating carriageway = 3 full lanes!)
+            // Strictly clear of Expressway piers, sitting dead-level on Nairobi's highland terrain!
+            AddRoundabout("Globe Cinema Roundabout",               new Vector2(160f, 410f),            14.0f, 30.0f, true,  NairobiSectorId.CbdHub);
+            AddRoundabout("Haile Selassie / Railways Roundabout",  FromBackboneUV(-160f, +210f),       11.5f, 26.5f, false, NairobiSectorId.CbdHub);
+            AddRoundabout("Kenyatta / Moi Ave Roundabout",         FromBackboneUV(+60f, +210f),        11.5f, 26.5f, true,  NairobiSectorId.CbdHub);
+            AddRoundabout("Bunyala / Enterprise Rd Roundabout",    FromBackboneUV(-420f, +210f),       12.5f, 28.0f, false, NairobiSectorId.CbdHub);
+            AddRoundabout("Nyayo Stadium / Upper Hill Roundabout", FromBackboneUV(-420f, -240f),       12.5f, 28.0f, false, NairobiSectorId.CbdHub);
+            AddRoundabout("Westlands / Sarit Roundabout",          FromBackboneUV(+1180f, +140f),      12.5f, 28.0f, true,  NairobiSectorId.NorthwestWestlands);
+            AddRoundabout("Adams Arcade / Kilimani Roundabout",    new Vector2(-820f, -175f),          12.0f, 27.0f, false, NairobiSectorId.SouthwestKaren);
+            AddRoundabout("Naivasha Rd Under-Flyover Roundabout",  new Vector2(-1020f, -980f),         13.0f, 28.5f, false, NairobiSectorId.SouthwestKaren);
+            AddRoundabout("Karen / Bomas Roundabout",              new Vector2(-1540f, -1420f),        14.0f, 30.0f, true,  NairobiSectorId.SouthwestKaren);
+            AddRoundabout("Kasarani / Thika Rd Hub Roundabout",    new Vector2(1540f, 1580f),          14.0f, 30.0f, true,  NairobiSectorId.NortheastThika);
+            AddRoundabout("JKIA / City Cabanas Gateway Roundabout",FromBackboneUV(-2120f, 0f),         14.0f, 30.0f, true,  NairobiSectorId.SoutheastJkia);
         }
 
         private void BuildDistrictTerminals()
@@ -1359,7 +1687,7 @@ namespace KenyaStreetSim.NairobiHub
             for (int i = 0; i <= steps; i++)
             {
                 Vector2 p = Vector2.Lerp(a, b, i / (float)steps);
-                pts.Add(new Vector3(p.x, GroundRoadY, p.y));
+                pts.Add(new Vector3(p.x, SampleRoadElevationAt(p.x, p.y), p.y));
             }
             roads.Add(CreateSplineFromDensePoints(
                 name, NairobiRoadKind.CityBoulevard, sector, pts, halfW, 0f,
@@ -1372,7 +1700,7 @@ namespace KenyaStreetSim.NairobiHub
             var dense = SampleCatmullRomXZ(ctrl, stepMeters: 10f);
             var pts = new List<Vector3>(dense.Count);
             for (int i = 0; i < dense.Count; i++)
-                pts.Add(new Vector3(dense[i].x, GroundRoadY, dense[i].y));
+                pts.Add(new Vector3(dense[i].x, SampleRoadElevationAt(dense[i].x, dense[i].y), dense[i].y));
             roads.Add(CreateSplineFromDensePoints(
                 name, kind, sector, pts, halfW, 0f,
                 hasSidewalks: true, hasCenterMedian: median, isOneWay: false,
@@ -1466,6 +1794,7 @@ namespace KenyaStreetSim.NairobiHub
                 Vector2 tanXZ = new Vector2(tan.x, tan.z).normalized;
                 Vector2 rightXZ = new Vector2(tanXZ.y, -tanXZ.x); // Exact Unity +X right of +Z forward!
 
+                float localGroundY = SampleGroundRoadY(pts[i].x, pts[i].z);
                 sp.samples.Add(new NairobiRoadSample
                 {
                     position = pts[i],
@@ -1473,7 +1802,7 @@ namespace KenyaStreetSim.NairobiHub
                     rightXZ = rightXZ,
                     halfWidth = halfWidth,
                     sDist = sDist,
-                    isElevated = pts[i].y > GroundRoadY + 0.55f
+                    isElevated = (pts[i].y - localGroundY) > 0.55f
                 });
             }
             return sp;
@@ -1571,18 +1900,26 @@ namespace KenyaStreetSim.NairobiHub
         }
 
         /// <summary>
-        /// Samples sculpted Nairobi terrain elevation: strictly flat 0.0 m along all road beds
-        /// (zero floating gaps, zero terrain clipping through tarmac) with authentic rolling hills
-        /// rising smoothly around Karen/Ngong foothills (SW), Karura Forest (North), and Savannah plain (South).
+        /// Samples sculpted real-Nairobi highland terrain elevation: follows SampleNairobiBaseElevation
+        /// smoothly across every hill, ridge & valley, levels cleanly across roundabouts/terminals/runways,
+        /// carves continuous river/dam channels (-3.6 m) cleanly underneath bridges, and rises into
+        /// Karura Forest & Ngong Hills on the outer skyline!
         /// </summary>
         public float SampleTerrainHeight(float x, float z)
         {
             Vector2 pt = new Vector2(x, z);
-            float roadClear = MinRoadClearance(pt, includeElevated: true);
-            if (roadClear <= 18f) return 0f;
+            float baseH = SampleRoadElevationAt(x, z) - GroundRoadY;
 
-            // Strictly flatten terrain to 0.0 m under all 6 District Terminals & all 9 Service POIs (Petrol Stations / Eateries)
-            // so paved pull-in tarmac aprons sit 100% crisp and proud above grass!
+            // Carve authentic Nairobi River, Mathare River, Ngong River, Nairobi Dam & Uhuru Lake channels cleanly!
+            float waterCarve = SampleWaterCarveDepth(x, z);
+            if (waterCarve > 0.01f)
+            {
+                return baseH - waterCarve;
+            }
+
+            float roadClear = MinRoadClearance(pt, includeElevated: true);
+            if (roadClear <= 14f) return baseH;
+
             float padClear = 9999f;
             for (int i = 0; i < terminals.Count; i++)
             {
@@ -1599,60 +1936,143 @@ namespace KenyaStreetSim.NairobiHub
                 float d = Vector2.Distance(pt, roundabouts[i].center) - roundabouts[i].outerRadius;
                 if (d < padClear) padClear = Mathf.Max(0f, d);
             }
-            // Flatten JKIA International Runway (SE) & Wilson Airport Runway (Lang'ata) strictly to 0.0 m!
             if (Vector2.Distance(pt, FromBackboneUV(-1940f, -240f)) < 210f || Vector2.Distance(pt, new Vector2(-345f, -1200f)) < 135f)
-                return 0f;
-            if (padClear <= 32f) return 0f;
+                return baseH;
+            if (padClear <= 28f) return baseH;
 
             float blend = Mathf.Min(
-                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(18f, 88f, roadClear)),
-                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(32f, 66f, padClear)));
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(14f, 82f, roadClear)),
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(28f, 62f, padClear)));
 
-            // Gentle Nairobi highland undulation
-            float macro = (Mathf.PerlinNoise(x * 0.00085f + 13.7f, z * 0.00085f + 7.3f) - 0.45f) * 8.5f;
-            float detail = (Mathf.PerlinNoise(x * 0.0032f + 41.2f, z * 0.0032f + 29.1f) - 0.5f) * 2.4f;
-
-            // Karura Forest northern highland hills (+Z > 1750)
+            float macro = (Mathf.PerlinNoise(x * 0.00085f + 13.7f, z * 0.00085f + 7.3f) - 0.45f) * 6.5f;
+            float detail = (Mathf.PerlinNoise(x * 0.0032f + 41.2f, z * 0.0032f + 29.1f) - 0.5f) * 1.8f;
             float karuraHill = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1720f, 2320f, z)) * 18.5f;
-            // Ngong / Karen SW scenic foothills (X < -1680, Z < -1500)
             float ngongHill = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1550f, -2350f, x))
                             * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1350f, -2200f, z)) * 28.0f;
-            // Nairobi National Park southern savannah (gently open plain)
             float parkFactor = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-1660f, -2100f, z));
-            float rawH = Mathf.Lerp(Mathf.Max(0f, macro + detail), Mathf.Max(-0.8f, macro * 0.45f + detail * 0.35f), parkFactor)
+            float rawH = Mathf.Lerp(Mathf.Max(0f, macro + detail), Mathf.Max(-0.6f, macro * 0.45f + detail * 0.35f), parkFactor)
                        + karuraHill + ngongHill;
 
-            return rawH * blend;
+            return baseH + rawH * blend;
         }
 
         public (string roadName, bool onElevatedTier, NairobiSectorId sector) QueryLocationContext(Vector3 worldPos)
         {
+            var det = QueryDetailedNavigationContext(worldPos, Vector3.forward);
+            return (det.roadName, det.onElevatedTier, det.sector);
+        }
+
+        /// <summary>
+        /// Full real-time Nairobi navigation telemetry: Exact Neighbourhood/Area Name, Exact Road/Roundabout Name,
+        /// Active Lane Designation (Fast / Middle / Slow / Climbing / Exit / Roundabout Ring), Live Grade %, and Altitude ASL!
+        /// </summary>
+        public (string areaName, string roadName, string laneName, bool onElevatedTier, float gradePct, int altitudeASL, NairobiSectorId sector)
+            QueryDetailedNavigationContext(Vector3 worldPos, Vector3 vehicleForward)
+        {
             Vector2 pt = new Vector2(worldPos.x, worldPos.z);
             NairobiSectorId sector = GetSectorAt(pt);
-            string bestRoad = "NAIROBI METRO";
-            bool bestElev = worldPos.y > 4.2f;
+            string areaName = ResolveNairobiAreaName(pt);
+            int altitudeASL = Mathf.RoundToInt(1625f + worldPos.y * 4.5f);
+            float localGroundY = SampleRoadElevationAt(pt.x, pt.y);
+            bool bestElev = (worldPos.y - localGroundY) > 3.6f;
+
+            // Check if currently inside one of Nairobi's named roundabouts!
+            if (!bestElev)
+            {
+                for (int i = 0; i < roundabouts.Count; i++)
+                {
+                    var rb = roundabouts[i];
+                    float rd = Vector2.Distance(pt, rb.center);
+                    if (rd <= rb.outerRadius + 4.5f)
+                    {
+                        float ringFrac = Mathf.InverseLerp(rb.innerRadius, rb.outerRadius, rd);
+                        string rbLane = ringFrac < 0.36f ? "INNER RING LANE" : (ringFrac < 0.68f ? "MIDDLE RING LANE" : "OUTER EXIT LANE");
+                        return (areaName, rb.name, rbLane, false, 0f, altitudeASL, rb.sector);
+                    }
+                }
+            }
+
+            string bestRoad = "NAIROBI METRO STREET";
+            string bestLane = "MAIN CARRIAGEWAY";
+            float bestGrade = 0f;
             float bestScore = 999f;
 
             int cx = WorldToCell(pt.x);
             int cz = WorldToCell(pt.y);
             var bucket = spatialCells[cz * GridRes + cx];
+            Vector2 vehFwdXZ = new Vector2(vehicleForward.x, vehicleForward.z);
+            if (vehFwdXZ.sqrMagnitude > 0.001f) vehFwdXZ.Normalize();
+
             for (int i = 0; i < bucket.Count; i++)
             {
                 var (rIdx, sIdx) = bucket[i];
                 var sp = roads[rIdx];
-                Vector3 a3 = sp.samples[sIdx].position;
-                Vector3 b3 = sp.samples[sIdx + 1].position;
+                var sa = sp.samples[sIdx];
+                var sb = sp.samples[sIdx + 1];
+                Vector3 a3 = sa.position;
+                Vector3 b3 = sb.position;
                 float d = DistPointToSegmentXZ(pt, new Vector2(a3.x, a3.z), new Vector2(b3.x, b3.z), out float segT);
-                float segY = Mathf.Lerp(a3.y, b3.y, segT);
-                float score = d + Mathf.Abs(worldPos.y - segY) * 4.5f;
+                Vector3 segP = Vector3.Lerp(a3, b3, segT);
+                float score = d + Mathf.Abs(worldPos.y - segP.y) * 4.5f;
                 if (score < bestScore)
                 {
                     bestScore = score;
                     bestRoad = sp.name;
-                    bestElev = segY > 3.5f;
+                    bestElev = sa.isElevated || sb.isElevated || (segP.y - localGroundY) > 3.2f;
+
+                    // Compute signed lateral offset & road grade along the vehicle's driving heading!
+                    Vector3 segDiff = b3 - a3;
+                    float horizLen = Mathf.Max(0.1f, new Vector2(segDiff.x, segDiff.z).magnitude);
+                    Vector2 segDirXZ = new Vector2(segDiff.x, segDiff.z) / horizLen;
+                    float dirSign = (vehFwdXZ.sqrMagnitude > 0.01f && Vector2.Dot(vehFwdXZ, segDirXZ) < 0f) ? -1f : 1f;
+                    bestGrade = (segDiff.y / horizLen) * 100f * dirSign;
+
+                    Vector2 rightDir = new Vector2(segDirXZ.y, -segDirXZ.x) * dirSign;
+                    float latSigned = Vector2.Dot(pt - new Vector2(segP.x, segP.z), rightDir);
+
+                    // Authentic Kenyan left-hand-drive (LHD keep-left!) lane classification:
+                    if (sp.kind == NairobiRoadKind.ExpresswayRamp)
+                    {
+                        bestLane = sp.name.Contains("Off-Ramp") ? "EXPRESSWAY EXIT RAMP" : "EXPRESSWAY ENTRY RAMP";
+                    }
+                    else if (sp.kind == NairobiRoadKind.OffRoadTrack)
+                    {
+                        bestLane = "KARURA MURRAM TRAIL";
+                    }
+                    else if (sp.hasCenterMedian)
+                    {
+                        // Divided carriageway: outer left = slow/climbing lane, inner right (near median) = fast overtaking lane!
+                        float absLat = Mathf.Abs(latSigned);
+                        float frac = absLat / Mathf.Max(2f, sp.halfWidth);
+                        if (sp.hasClimbingLane && bestGrade > 1.8f && frac > 0.62f)
+                            bestLane = "LEFT CLIMBING LANE";
+                        else if (frac < 0.36f)
+                            bestLane = "FAST OVERTAKING LANE (RIGHT)";
+                        else if (frac < 0.68f)
+                            bestLane = "MIDDLE CRUISING LANE";
+                        else
+                            bestLane = "LEFT SLOW / EXIT LANE";
+                    }
+                    else if (sp.isDualCarriagewayHalf)
+                    {
+                        float norm = latSigned / Mathf.Max(2f, sp.halfWidth); // -1 = left, +1 = right
+                        if (sp.hasClimbingLane && bestGrade > 1.8f && norm < -0.32f)
+                            bestLane = "LEFT CLIMBING LANE";
+                        else if (norm > 0.32f)
+                            bestLane = "FAST LANE (INNER)";
+                        else if (norm < -0.32f)
+                            bestLane = "OUTER LEFT / EXIT LANE";
+                        else
+                            bestLane = "MIDDLE LANE";
+                    }
+                    else
+                    {
+                        bestLane = latSigned <= 0f ? "LEFT DRIVING LANE" : "OPPOSITE / OVERTAKING LANE";
+                    }
                 }
             }
-            return (bestRoad, bestElev, sector);
+
+            return (areaName, bestRoad, bestLane, bestElev, bestGrade, altitudeASL, sector);
         }
 
         public bool FindNearestRoadPose(Vector3 worldPos, out Vector3 outPos, out Quaternion outRot)
