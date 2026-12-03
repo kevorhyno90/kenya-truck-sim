@@ -89,6 +89,7 @@ namespace KenyaStreetSim
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
         private float ledUpdateTimer;
+        private string lastLedText;
         private bool built;
 
         private string PrefPrefix => $"KenyaBussidMod_{name}_";
@@ -187,6 +188,12 @@ namespace KenyaStreetSim
                 if (tmp.name.Contains("LedRoute") || tmp.name.Contains("Dest"))
                 {
                     dynamicLedText = tmp;
+                    dynamicLedText.enableAutoSizing = false;
+                    dynamicLedText.fontSize = 0.85f;
+                    dynamicLedText.textWrappingMode = TextWrappingModes.NoWrap;
+                    dynamicLedText.overflowMode = TextOverflowModes.Truncate;
+                    dynamicLedText.rectTransform.sizeDelta = new Vector2(1.96f, 0.24f);
+                    lastLedText = dynamicLedText.text;
                     break;
                 }
             }
@@ -256,15 +263,14 @@ namespace KenyaStreetSim
                     string shortStop = nextStop != null && nextStop.Length > 14 ? nextStop.Split(',')[0].Trim() : (nextStop ?? "NAIROBI");
                     string shortDest = dest != null && dest.Length > 14 ? dest.Split(',')[0].Trim() : (dest ?? "MOMBASA");
                     string shortSacco = sacco != null && sacco.Length > 14 ? sacco.Substring(0, 14).Trim() : (sacco ?? "ENA EXPRESS");
-                    dynamicLedText.text = LedPresetIndex > 0 && LedPresetIndex < LedRoutePresets.Length
+                    string nextLedText = LedPresetIndex > 0 && LedPresetIndex < LedRoutePresets.Length
                         ? $"{LedRoutePresets[LedPresetIndex]}  •  {shortDest}"
                         : $"{shortSacco} • {shortStop} -> {shortDest}";
-                    dynamicLedText.enableAutoSizing = true;
-                    dynamicLedText.fontSizeMin = 0.55f;
-                    dynamicLedText.fontSizeMax = 1.15f;
-                    dynamicLedText.textWrappingMode = TextWrappingModes.NoWrap;
-                    dynamicLedText.overflowMode = TextOverflowModes.Ellipsis;
-                    dynamicLedText.rectTransform.sizeDelta = new Vector2(1.96f, 0.24f);
+                    if (!string.Equals(nextLedText, lastLedText, System.StringComparison.Ordinal))
+                    {
+                        lastLedText = nextLedText;
+                        dynamicLedText.text = nextLedText;
+                    }
                 }
             }
         }

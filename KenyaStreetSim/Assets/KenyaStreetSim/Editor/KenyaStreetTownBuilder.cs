@@ -3731,13 +3731,11 @@ namespace KenyaStreetSim.Editor
                 }
 
                 // Kenyan Scania MF 1200 LED Destination Strip & Clean Single Yellow License Plates (KDK 057M)
-                // Flush dark backing + auto-sized clipped LED text so it NEVER bleeds past the windshield or reads backwards from behind!
+                // Flush dark backing + fixed-size truncated LED text so it NEVER bleeds past the windshield or triggers TMP Ellipsis warnings!
                 CreateBox("EnaLedBoardBacking", body, new Vector3(0f, 3.24f, 7.12f), new Vector3(2.12f, 0.28f, 0.08f), matBlack, false);
-                var ledTmp = CreateWorldSignText("EnaLedRouteTxt", body, "ENA COACH • NAIROBI → MOMBASA", new Vector3(0f, 3.24f, 7.18f), new Vector2(1.96f, 0.24f), 1.05f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
-                ledTmp.enableAutoSizing = true;
-                ledTmp.fontSizeMin = 0.55f;
-                ledTmp.fontSizeMax = 1.15f;
-                ledTmp.overflowMode = TMPro.TextOverflowModes.Ellipsis;
+                var ledTmp = CreateWorldSignText("EnaLedRouteTxt", body, "ENA COACH • NAIROBI -> MOMBASA", new Vector3(0f, 3.24f, 7.18f), new Vector2(1.96f, 0.24f), 0.85f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
+                ledTmp.enableAutoSizing = false;
+                ledTmp.overflowMode = TMPro.TextOverflowModes.Truncate;
                 CreateBox("FrontPlate", body, new Vector3(0f, 0.56f, 7.45f), new Vector3(0.76f, 0.22f, 0.05f), matPlate, false);
                 CreateWorldSignText("FrontPlateTxt", body, "KDK 057M", new Vector3(0f, 0.56f, 7.49f), new Vector2(0.72f, 0.20f), 1.3f, Palette.EnaStripeBlack, Quaternion.Euler(0f, 180f, 0f), noWrap: true);
                 CreateBox("RearPlate", body, new Vector3(0f, 0.77f, -7.47f), new Vector3(0.84f, 0.25f, 0.06f), matPlate, false);
