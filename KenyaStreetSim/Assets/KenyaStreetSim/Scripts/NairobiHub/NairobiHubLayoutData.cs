@@ -420,21 +420,25 @@ namespace KenyaStreetSim.NairobiHub
 
         private void ApplyRealOsmNavigationData(NairobiOsmData osm)
         {
-            // Populate real 1:1 GPS jump presets snapped cleanly onto real OSM Nairobi tarmac!
+            // Populate real 1:1 GPS jump presets strictly snapped onto WIDE major Nairobi avenues & elevated Expressway!
             jumpPresets.Clear();
-            void AddOsmJump(string label, string sub, float lat, float lon, float fallbackYaw, NairobiSectorId sec, bool wantElev = false)
+            void AddOsmJump(string label, string sub, float lat, float lon, float fallbackYaw, NairobiSectorId sec, bool wantElev = false, string preferRoad = null)
             {
                 Vector2 xz = osm.LatLonToXZ(lat, lon);
                 float baseY = osm.SampleBaseElevation(xz.x, xz.y);
-                Vector3 probe = new Vector3(xz.x, baseY + (wantElev ? 7.6f : 0.4f), xz.y);
-                Vector3 pos = probe + Vector3.up * 0.45f;
+                Vector3 probe = new Vector3(xz.x, baseY + (wantElev ? 7.55f : 0.35f), xz.y);
+                Vector3 pos = probe + Vector3.up * 0.55f;
                 float yaw = fallbackYaw;
-                if (osm.QueryNearestRoad(probe, out var rd, out var snapped, out var tan, out _, out float dist) && dist < 85f)
+                bool hit = osm.QueryNearestRoadFiltered(probe, maxRoadClass: 6, requireElevated: wantElev, preferNameContains: preferRoad,
+                    out var rd, out var snapped, out var tan, out _, out float dist);
+                if (!hit || dist > 180f)
+                    hit = osm.QueryNearestRoadFiltered(probe, maxRoadClass: 7, requireElevated: false, preferNameContains: null,
+                        out rd, out snapped, out tan, out _, out dist);
+                if (hit && dist < 240f)
                 {
                     pos = snapped + Vector3.up * 0.55f;
                     if (tan.sqrMagnitude > 0.01f)
                     {
-                        // Align tangent with the intended travel direction (fallbackYaw) so Spawn faces downtown CBD!
                         Vector3 desiredFwd = Quaternion.Euler(0f, fallbackYaw, 0f) * Vector3.forward;
                         if (Vector3.Dot(tan, desiredFwd) < 0f) tan = -tan;
                         yaw = Mathf.Atan2(tan.x, tan.z) * Mathf.Rad2Deg;
@@ -443,14 +447,14 @@ namespace KenyaStreetSim.NairobiHub
                 jumpPresets.Add(new NairobiJumpPreset { label = label, subtitle = sub, position = pos, yawDeg = yaw, sector = sec });
             }
 
-            AddOsmJump("CBD • KENYATTA AVE",      "Kenyatta Ave / KICC / Uhuru Hwy",       -1.28520f, 36.81780f,  72f, NairobiSectorId.CbdHub);
-            AddOsmJump("EXPRESSWAY (ELEVATED)",   "Nairobi Expressway • Museum Hill",      -1.27750f, 36.81350f, 145f, NairobiSectorId.NorthwestWestlands, wantElev: true);
-            AddOsmJump("RAILWAYS / MOI / OTC",    "Railways Stage • Moi Ave • Afya Centre",-1.28880f, 36.82660f,  25f, NairobiSectorId.CbdHub);
-            AddOsmJump("WESTLANDS • GTC",         "Waiyaki Way • GTC • Sarit Centre",      -1.26720f, 36.80450f, -45f, NairobiSectorId.NorthwestWestlands);
-            AddOsmJump("UPPER HILL SKYLINE",      "Britam Tower • UAP Old Mutual • Prism", -1.29850f, 36.81450f,  15f, NairobiSectorId.CbdHub);
-            AddOsmJump("JKIA / MOMBASA RD",       "Mombasa Rd Expressway • JKIA Terminal", -1.32020f, 36.91850f, 110f, NairobiSectorId.SoutheastJkia);
-            AddOsmJump("PANGANI / THIKA RD",      "Pangani Tunnel • Muthaiga Ridge",       -1.26450f, 36.83920f,  42f, NairobiSectorId.NortheastThika);
-            AddOsmJump("WILSON / LANG'ATA RD",    "Wilson Airport • Nyayo • Ngong Rd",     -1.31850f, 36.81420f, -15f, NairobiSectorId.SouthwestKaren);
+            AddOsmJump("CBD • KENYATTA AVE",      "Kenyatta Ave • KICC • CBD Skyline",    -1.28495f, 36.82080f,  68f, NairobiSectorId.CbdHub,             false, "Kenyatta");
+            AddOsmJump("EXPRESSWAY (ELEVATED)",   "Nairobi Expressway • Elevated Deck",   -1.28650f, 36.81720f, 330f, NairobiSectorId.NorthwestWestlands, true,  "Expressway");
+            AddOsmJump("RAILWAYS / MOI / OTC",    "Railways Stage • Moi Ave • CBD",       -1.28650f, 36.82560f, 335f, NairobiSectorId.CbdHub,             false, "Moi");
+            AddOsmJump("WESTLANDS • GTC",         "Waiyaki Way • GTC • Sarit Centre",     -1.26720f, 36.80450f, 315f, NairobiSectorId.NorthwestWestlands, false, "Waiyaki");
+            AddOsmJump("UPPER HILL SKYLINE",      "Britam Tower • UAP • Prism Ridge",     -1.29850f, 36.81450f,  15f, NairobiSectorId.CbdHub,             false, "Upper Hill");
+            AddOsmJump("JKIA / MOMBASA RD",       "Mombasa Rd Expressway • JKIA Airport", -1.32020f, 36.91850f, 110f, NairobiSectorId.SoutheastJkia,      false, "Mombasa");
+            AddOsmJump("MUSEUM HILL FLYOVER",     "Uhuru Hwy • Museum Hill Interchange",  -1.27520f, 36.81320f, 328f, NairobiSectorId.NortheastThika,     false, "Uhuru");
+            AddOsmJump("WILSON / LANG'ATA RD",    "Wilson Airport • Nyayo • Ngong Rd",    -1.31850f, 36.81420f, 345f, NairobiSectorId.SouthwestKaren,     false, "Langata");
 
             // Update District Terminals to exact real 1:1 Nairobi GPS stations so Career/Boarding works on real streets!
             terminals.Clear();

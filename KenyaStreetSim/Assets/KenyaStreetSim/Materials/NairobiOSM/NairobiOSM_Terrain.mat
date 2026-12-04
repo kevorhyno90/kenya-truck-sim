@@ -45,16 +45,16 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _CabroScale: 8
+    - _CabroScale: 6.5
     - _ForestScale: 10
-    - _GrassScale: 11
+    - _GrassScale: 12
     - _MurramScale: 13
     - _Smoothness: 0.14
     m_Colors:
-    - _CabroTint: {r: 0.68, g: 0.67, b: 0.65, a: 1}
-    - _ForestTint: {r: 0.32, g: 0.48, b: 0.26, a: 1}
-    - _GrassTint: {r: 0.42, g: 0.62, b: 0.32, a: 1}
-    - _MurramTint: {r: 0.72, g: 0.55, b: 0.4, a: 1}
+    - _CabroTint: {r: 0.58, g: 0.59, b: 0.59, a: 1}
+    - _ForestTint: {r: 0.28, g: 0.42, b: 0.23, a: 1}
+    - _GrassTint: {r: 0.38, g: 0.54, b: 0.28, a: 1}
+    - _MurramTint: {r: 0.68, g: 0.48, b: 0.34, a: 1}
     - _WorldMinXZ: {r: -4800, g: -6200, b: 0, a: 0}
     - _WorldSizeXZ: {r: 18600, g: 10800, b: 0, a: 0}
   m_BuildTextureStacks: []

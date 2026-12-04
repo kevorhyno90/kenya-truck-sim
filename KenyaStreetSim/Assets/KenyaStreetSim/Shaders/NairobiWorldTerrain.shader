@@ -143,16 +143,24 @@ Shader "KenyaStreetSim/NairobiWorldTerrain"
 
                 half3 albedo = cCabro * splat.r + cGrass * splat.g + cMurram * splat.b + cForest * splat.a;
 
-                // Subtle organic macro highland variation so large open parks & hills look alive, never flat
-                float macro1 = vnoise(xz * 0.014);
-                float macro2 = vnoise(xz * 0.0032 + float2(17.3, 9.1));
-                half macroMod = (half)(0.88 + 0.16 * macro1 + 0.08 * macro2);
-                albedo *= lerp(macroMod, 1.0h, splat.r * 0.65h);
+                // Rich multi-scale Kenyan highland turf & dry savannah variation (breaks up any flat green plastic look!)
+                float macro1 = vnoise(xz * 0.018);
+                float macro2 = vnoise(xz * 0.0045 + float2(17.3, 9.1));
+                float detail1 = vnoise(xz * 0.14 + float2(3.7, 29.4));
+                half grassPatch = saturate((half)(macro1 * 0.65 + macro2 * 0.35));
+                half3 drySavannah = cGrass * half3(1.18h, 1.04h, 0.72h);
+                half3 lushHighland = cGrass * half3(0.76h, 0.94h, 0.68h);
+                half3 variedGrass = lerp(lushHighland, drySavannah, smoothstep(0.32h, 0.78h, grassPatch)) * (0.90h + 0.18h * (half)detail1);
+                albedo = lerp(albedo, variedGrass, splat.g * 0.85h);
+
+                // Subtle concrete/paving block macro weathering on urban ground
+                half urbanMod = (half)(0.86 + 0.20 * macro1 + 0.08 * detail1);
+                albedo *= lerp((half)(0.88 + 0.18 * macro2), urbanMod, splat.r);
 
                 // Steep riverbank / hillside slope blends naturally toward Nairobi red earth
                 float3 N = normalize(IN.normalWS);
                 half slope = saturate((0.94h - (half)N.y) * 5.0h);
-                albedo = lerp(albedo, cMurram * 0.85h, slope * (1.0h - splat.r * 0.7h));
+                albedo = lerp(albedo, cMurram * 0.82h, slope * (1.0h - splat.r * 0.65h));
 
                 // URP Main Light + Cascade Shadows + Ambient Hemisphere
                 float4 shadowCoord = TransformWorldToShadowCoord(IN.positionWS);

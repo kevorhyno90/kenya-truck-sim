@@ -102,6 +102,13 @@ namespace KenyaStreetSim.Editor
                 var worldRoot = new GameObject("NairobiRealOSM_WorldRoot");
                 var res = NairobiOsmWorldBuilder.BuildTrueOsmNairobi(worldRoot.transform, osmData, mats, assetBank);
 
+                // Wire live weather wet-tarmac sheen directly onto real OSM road asphalt!
+                var weatherSys = sysRoot.GetComponent<KenyaWeatherSystem>();
+                if (weatherSys != null && mats.matRoadAsphalt != null)
+                {
+                    weatherSys.highwayTarmacMaterial = mats.matRoadAsphalt;
+                }
+
                 // Place player fleet cleanly ON REAL KENYATTA AVE / UHURU HWY TARMAC in Edit Mode too (never underground!)
                 if (layout.jumpPresets.Count > 0 && fleet != null)
                 {
@@ -119,15 +126,20 @@ namespace KenyaStreetSim.Editor
                     }
                 }
 
-                // Persist all OSM meshes cleanly in compact <40 MB disk containers!
-                PersistMeshesAsset(res.terrainAndRoadMeshes,   "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_TerrainRoadsMeshes.asset");
-                PersistMeshesAsset(res.detailAndLandmarkMeshes,"Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_DetailLandmarkMeshes.asset");
+                // Persist all OSM meshes cleanly in compact <45 MB disk containers (zero GitHub large-file warnings!)
+                int rHalf = Mathf.Max(1, res.terrainAndRoadMeshes.Count / 2);
+                PersistMeshesAsset(res.terrainAndRoadMeshes.GetRange(0, rHalf), "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_TerrainRoadsMeshes.asset");
+                if (res.terrainAndRoadMeshes.Count > rHalf)
+                    PersistMeshesAsset(res.terrainAndRoadMeshes.GetRange(rHalf, res.terrainAndRoadMeshes.Count - rHalf), "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_RoadDetailsMeshes.asset");
+                PersistMeshesAsset(res.detailAndLandmarkMeshes, "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_DetailLandmarkMeshes.asset");
+
                 int bTotal = res.buildingMeshes.Count;
-                int chunk = Mathf.Max(1, Mathf.CeilToInt(bTotal / 4f));
-                for (int c = 0; c < 4; c++)
+                const int bBuckets = 6;
+                int chunk = Mathf.Max(1, Mathf.CeilToInt(bTotal / (float)bBuckets));
+                for (int c = 0; c < bBuckets; c++)
                 {
                     int start = c * chunk;
-                    int count = Mathf.Min(chunk, bTotal - start);
+                    int count = Mathf.Min(chunk, Mathf.Max(0, bTotal - start));
                     string p = $"Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_BuildingMeshes_{c}.asset";
                     if (count > 0) PersistMeshesAsset(res.buildingMeshes.GetRange(start, count), p);
                     else if (AssetDatabase.LoadAssetAtPath<Object>(p) != null) AssetDatabase.DeleteAsset(p);
@@ -215,13 +227,13 @@ namespace KenyaStreetSim.Editor
                 EditorUtility.SetDirty(urpAsset);
             }
 
-            // 2. Enable Post-Processing on Main Camera & extend farClipPlane for real 1:1 skyline visibility!
+            // 2. Enable Post-Processing on Main Camera & tune farClipPlane (2400m) for crisp skyline + blazing 60 FPS!
             if (mainCamObj != null)
             {
                 var cam = mainCamObj.GetComponent<Camera>();
                 if (cam != null)
                 {
-                    cam.farClipPlane = 5500f;
+                    cam.farClipPlane = 2400f;
                     var camData = cam.GetComponent<UniversalAdditionalCameraData>() ?? mainCamObj.AddComponent<UniversalAdditionalCameraData>();
                     camData.renderPostProcessing = true;
                     camData.volumeLayerMask |= (1 << 0);
@@ -231,21 +243,21 @@ namespace KenyaStreetSim.Editor
             // 3. Warm Equatorial Highland Nairobi Sunlight + Crisp Architectural Ambient Shading
             if (sunLight != null)
             {
-                sunLight.transform.rotation = Quaternion.Euler(46f, 148f, 0f); // Golden mid-morning equatorial Nairobi sun!
-                sunLight.color = new Color(1.00f, 0.96f, 0.88f);
-                sunLight.intensity = 2.15f;
+                sunLight.transform.rotation = Quaternion.Euler(42f, 144f, 0f); // Golden warm equatorial Nairobi sun!
+                sunLight.color = new Color(1.00f, 0.95f, 0.86f);
+                sunLight.intensity = 2.25f;
                 sunLight.shadows = LightShadows.Soft;
-                sunLight.shadowStrength = 0.72f;
+                sunLight.shadowStrength = 0.76f;
             }
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.56f, 0.72f, 0.90f);
-            RenderSettings.ambientEquatorColor = new Color(0.64f, 0.62f, 0.56f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.25f, 0.21f);
+            RenderSettings.ambientSkyColor = new Color(0.52f, 0.70f, 0.92f);
+            RenderSettings.ambientEquatorColor = new Color(0.62f, 0.60f, 0.56f);
+            RenderSettings.ambientGroundColor = new Color(0.24f, 0.22f, 0.19f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.66f, 0.80f, 0.94f); // Crisp equatorial Nairobi azure highland sky haze!
-            RenderSettings.fogDensity = 0.00010f;
+            RenderSettings.fogColor = new Color(0.64f, 0.79f, 0.94f);
+            RenderSettings.fogDensity = 0.00018f;
 
             // Remove any duplicate legacy Global Volume so NairobiReal_GlobalPostProcessVolume is the single clean volume!
             foreach (var existingVol in Object.FindObjectsByType<Volume>(FindObjectsInactive.Include))

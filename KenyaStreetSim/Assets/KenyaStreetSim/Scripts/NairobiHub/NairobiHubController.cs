@@ -59,6 +59,10 @@ namespace KenyaStreetSim.NairobiHub
 
         private Image btnLightsImg, btnWiperImg, btnDoorImg, btnHazImg, btnParkImg, btnRainImg, btnTransImg;
         private TextMeshProUGUI btnLightsTxt, btnWiperTxt, btnDoorTxt, btnParkTxt, btnRainTxt, btnTransTxt;
+        private GameObject jumpDrawerGo;
+        private GameObject controlsDrawerGo;
+        private TextMeshProUGUI btnJumpDrawerTxt;
+        private TextMeshProUGUI btnCtrlDrawerTxt;
 
         private float toastTimer;
         private float nextContextPoll;
@@ -174,6 +178,8 @@ namespace KenyaStreetSim.NairobiHub
             if (IsFullMapOpen && WasKeyPressed(KeyCode.Escape)) ToggleFullMap(forceState: false);
             if (!IsFullMapOpen)
             {
+                if (WasKeyPressed(KeyCode.Tab)) ToggleJumpDrawer();
+                if (WasKeyPressed(KeyCode.F1)) ToggleControlsDrawer();
                 if (WasKeyPressed(KeyCode.B)) CycleNextCoach();
                 if (WasKeyPressed(KeyCode.F6)) ToggleExpresswayTierInstant();
             }
@@ -291,10 +297,39 @@ namespace KenyaStreetSim.NairobiHub
             }
         }
 
+        private static Vector3 SnapPoseToActualTarmac(Vector3 desiredPos)
+        {
+            // Raycast directly downward from +3.5m above desiredPos to rest wheels cleanly on exact road/Expressway MeshCollider!
+            Vector3 origin = desiredPos + Vector3.up * 3.5f;
+            var hits = Physics.RaycastAll(origin, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            float bestY = desiredPos.y;
+            bool foundRoad = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var col = hits[i].collider;
+                if (col == null) continue;
+                string cn = col.name;
+                bool isRoad = cn.Contains("GroundRoads") || cn.Contains("ExpresswayDeck") || cn.Contains("Runways");
+                if (isRoad)
+                {
+                    float d = Mathf.Abs(hits[i].point.y - (desiredPos.y - 0.55f));
+                    if (!foundRoad || d < bestDist)
+                    {
+                        foundRoad = true;
+                        bestDist = d;
+                        bestY = hits[i].point.y + 0.52f;
+                    }
+                }
+            }
+            return new Vector3(desiredPos.x, bestY, desiredPos.z);
+        }
+
         public void ActivateVehicle(int index, Vector3 worldPos, float yawDeg)
         {
             if (fleet == null || fleet.Length == 0) return;
             ActiveVehicleIndex = ((index % fleet.Length) + fleet.Length) % fleet.Length;
+            Vector3 safePos = SnapPoseToActualTarmac(worldPos);
 
             for (int i = 0; i < fleet.Length; i++)
             {
@@ -303,7 +338,7 @@ namespace KenyaStreetSim.NairobiHub
                 fleet[i].gameObject.SetActive(active);
                 if (active)
                 {
-                    fleet[i].ResetToPose(worldPos, Quaternion.Euler(0f, yawDeg, 0f));
+                    fleet[i].ResetToPose(safePos, Quaternion.Euler(0f, yawDeg, 0f));
                 }
             }
 
@@ -321,10 +356,27 @@ namespace KenyaStreetSim.NairobiHub
             var veh = ActiveVehicle;
             if (veh == null) return;
 
-            veh.ResetToPose(preset.position, Quaternion.Euler(0f, preset.yawDeg, 0f));
+            Vector3 safePos = SnapPoseToActualTarmac(preset.position);
+            veh.ResetToPose(safePos, Quaternion.Euler(0f, preset.yawDeg, 0f));
             streetCamera?.SnapToTarget();
             KenyaStreetAudio.Instance?.PlayUiClick();
             ShowToast($"JUMPED TO {preset.label} — {preset.subtitle.ToUpperInvariant()}");
+        }
+
+        public void ToggleJumpDrawer()
+        {
+            if (jumpDrawerGo == null) return;
+            bool next = !jumpDrawerGo.activeSelf;
+            jumpDrawerGo.SetActive(next);
+            if (btnJumpDrawerTxt != null) btnJumpDrawerTxt.text = next ? "HIDE LOCATIONS [TAB]" : "LOCATIONS [TAB]";
+        }
+
+        public void ToggleControlsDrawer()
+        {
+            if (controlsDrawerGo == null) return;
+            bool next = !controlsDrawerGo.activeSelf;
+            controlsDrawerGo.SetActive(next);
+            if (btnCtrlDrawerTxt != null) btnCtrlDrawerTxt.text = next ? "HIDE CONTROLS [F1]" : "CONTROLS [F1]";
         }
 
         public void ToggleExpresswayTierInstant()
@@ -477,12 +529,26 @@ namespace KenyaStreetSim.NairobiHub
             tgtImg.sprite = CreateRingSprite();
             tgtImg.color = new Color(1f, 0.86f, 0.16f);
 
-            // Quick Sector, Expressway, Natural Borders & Interactive Metro Map Bar (ONE unified game — zero split-game button!)
+            // Sleek Compact Toggle Bar beside Radar (keeps 90%+ of viewport wide-open ETS2 style; [TAB] opens full jump drawer!)
+            var jumpToggleBar = CreatePanel(canvasGo.transform, "QuickActionStrip",
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 16f), new Vector2(444f, 40f),
+                new Color(0.05f, 0.08f, 0.13f, 0.84f));
+            jumpToggleBar.GetComponent<RectTransform>().pivot = new Vector2(0f, 0f);
+            (_, btnJumpDrawerTxt) = CreateToggleBtn(jumpToggleBar.transform, "LOCATIONS [TAB]", new Vector2(6f, 6f), ToggleJumpDrawer);
+            CreateCornerButton(jumpToggleBar.transform, "EXPRESSWAY [F6]", new Vector2(126f, 6f), new Vector2(126f, 28f),
+                new Color(0.10f, 0.36f, 0.66f, 0.95f), () => JumpToPreset(1));
+            CreateCornerButton(jumpToggleBar.transform, "MAP [M]", new Vector2(258f, 6f), new Vector2(88f, 28f),
+                new Color(0.07f, 0.46f, 0.40f, 0.96f), () => ToggleFullMap());
+            CreateCornerButton(jumpToggleBar.transform, "CAM [C]", new Vector2(352f, 6f), new Vector2(86f, 28f),
+                new Color(0.16f, 0.22f, 0.32f, 0.94f), () => streetCamera?.CycleMode());
+
+            // Collapsible Quick Location Drawer (opens cleanly above quick bar on [TAB]!)
             var jumpBar = CreatePanel(canvasGo.transform, "SectorJumpBar",
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 16f), new Vector2(656f, 82f),
-                new Color(0.05f, 0.08f, 0.13f, 0.82f));
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(262f, 62f), new Vector2(656f, 82f),
+                new Color(0.05f, 0.08f, 0.13f, 0.90f));
             jumpBar.GetComponent<RectTransform>().pivot = new Vector2(0f, 0f);
-            string[] shortLabels = { "S1 CBD", "EXPRESSWAY", "S2 JKIA", "S3 WESTLANDS", "S4 THIKA", "S5 NGONG", "KARURA TRAIL", "PARK SAFARI", "METRO MAP [M]" };
+            jumpDrawerGo = jumpBar;
+            string[] shortLabels = { "KENYATTA CBD", "EXPRESSWAY", "MOI / RAILWAYS", "WESTLANDS GTC", "UPPER HILL", "JKIA / MOMBASA", "MUSEUM HILL", "WILSON / LANGATA", "METRO MAP [M]" };
             for (int i = 0; i < shortLabels.Length; i++)
             {
                 int idx = i;
@@ -491,53 +557,61 @@ namespace KenyaStreetSim.NairobiHub
                 float bx = 8f + col * 129f;
                 float by = row == 0 ? 44f : 8f;
                 Color bgCol = idx == 1 ? new Color(0.12f, 0.34f, 0.68f, 0.95f)
-                            : (idx == 6 ? new Color(0.12f, 0.38f, 0.16f, 0.95f)
-                            : (idx == 7 ? new Color(0.54f, 0.34f, 0.10f, 0.95f)
                             : (idx == 8 ? new Color(0.08f, 0.48f, 0.42f, 0.96f)
-                                        : new Color(0.14f, 0.18f, 0.26f, 0.92f))));
+                                        : new Color(0.14f, 0.18f, 0.26f, 0.94f));
                 CreateCornerButton(jumpBar.transform, shortLabels[i], new Vector2(bx, by), new Vector2(123f, 30f), bgCol, () =>
                 {
                     if (idx < 8) JumpToPreset(idx);
                     else ToggleFullMap();
                 });
             }
+            jumpDrawerGo.SetActive(false);
 
-            // 4) BOTTOM-RIGHT SPEEDOMETER + SIDE BUS CONTROLS
+            // 4) BOTTOM-RIGHT SLEEK ETS2 SPEEDOMETER + COLLAPSIBLE CONTROLS DRAWER ([F1])
             var speedCard = CreatePanel(canvasGo.transform, "SpeedCard",
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 16f), new Vector2(250f, 126f),
-                new Color(0.05f, 0.08f, 0.13f, 0.86f));
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 16f), new Vector2(264f, 134f),
+                new Color(0.05f, 0.08f, 0.13f, 0.88f));
             speedCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
 
             speedText = CreateText(speedCard.transform, "SpeedVal", "0", 48f, FontStyles.Bold, Color.white,
-                new Vector2(-42f, 18f), new Vector2(140f, 56f), TextAlignmentOptions.Right);
+                new Vector2(-46f, 22f), new Vector2(140f, 56f), TextAlignmentOptions.Right);
             CreateText(speedCard.transform, "SpeedUnit", "KM/H", 13f, FontStyles.Bold, new Color(0.45f, 0.85f, 1f),
-                new Vector2(62f, 8f), new Vector2(64f, 24f), TextAlignmentOptions.Left);
-            gearText = CreateText(speedCard.transform, "GearVal", "D1 • AUTO", 17f, FontStyles.Bold, new Color(1f, 0.84f, 0.28f),
-                new Vector2(0f, -24f), new Vector2(226f, 26f), TextAlignmentOptions.Center);
-            coachInfoText = CreateText(speedCard.transform, "CoachInfo", "SCANIA MF 1200  •  FUEL 88%", 10.5f, FontStyles.Normal,
-                new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -48f), new Vector2(238f, 20f), TextAlignmentOptions.Center);
+                new Vector2(58f, 12f), new Vector2(64f, 24f), TextAlignmentOptions.Left);
+            gearText = CreateText(speedCard.transform, "GearVal", "D1 • AUTO", 16.5f, FontStyles.Bold, new Color(1f, 0.84f, 0.28f),
+                new Vector2(0f, -20f), new Vector2(240f, 26f), TextAlignmentOptions.Center);
+            coachInfoText = CreateText(speedCard.transform, "CoachInfo", "SCANIA MF 1200  •  FUEL 88%  •  8.6 BAR", 10.5f, FontStyles.Normal,
+                new Color(0.76f, 0.82f, 0.90f), new Vector2(0f, -46f), new Vector2(252f, 20f), TextAlignmentOptions.Center);
             coachInfoText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            // Right-edge compact quick bus buttons (+ SACCO [J], MIRROR [F2], GARAGE [G], TIME [T] & KENYAN RADIO [F7]!)
-            var sideCard = CreatePanel(canvasGo.transform, "BusControlsCard",
-                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 152f), new Vector2(250f, 254f),
+            var ctrlTogglePill = CreatePanel(canvasGo.transform, "ControlsToggleBar",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 156f), new Vector2(264f, 38f),
                 new Color(0.05f, 0.08f, 0.13f, 0.84f));
+            ctrlTogglePill.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
+            (_, btnCtrlDrawerTxt) = CreateToggleBtn(ctrlTogglePill.transform, "CONTROLS [F1]", new Vector2(6f, 5f), ToggleControlsDrawer);
+            CreateCornerButton(ctrlTogglePill.transform, "MIRROR [F2]", new Vector2(130f, 5f), new Vector2(128f, 28f),
+                new Color(0.14f, 0.22f, 0.34f, 0.94f), () => NairobiAaaMirrorsHud.Instance?.ToggleMirrors());
+
+            // Collapsible Full Bus Switchboard Drawer (opens above toggle bar on [F1]!)
+            var sideCard = CreatePanel(canvasGo.transform, "BusControlsCard",
+                new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-16f, 200f), new Vector2(264f, 254f),
+                new Color(0.05f, 0.08f, 0.13f, 0.90f));
             sideCard.GetComponent<RectTransform>().pivot = new Vector2(1f, 0f);
+            controlsDrawerGo = sideCard;
 
-            CreateCornerButton(sideCard.transform, "SACCO [J]", new Vector2(8f, 216f), new Vector2(114f, 30f),
+            CreateCornerButton(sideCard.transform, "SACCO [J]", new Vector2(8f, 216f), new Vector2(120f, 30f),
                 new Color(0.08f, 0.48f, 0.30f, 0.96f), () => NairobiSaccoCareerManager.Instance?.TogglePanel());
-            (_, btnMirrorTxt) = CreateToggleBtn(sideCard.transform, "MIRROR [F2]", new Vector2(128f, 216f), () => NairobiAaaMirrorsHud.Instance?.ToggleMirrors());
+            (_, btnMirrorTxt) = CreateToggleBtn(sideCard.transform, "MIRROR [F2]", new Vector2(136f, 216f), () => NairobiAaaMirrorsHud.Instance?.ToggleMirrors());
 
-            CreateCornerButton(sideCard.transform, "GARAGE [G]", new Vector2(8f, 180f), new Vector2(114f, 30f),
+            CreateCornerButton(sideCard.transform, "GARAGE [G]", new Vector2(8f, 180f), new Vector2(120f, 30f),
                 new Color(0.76f, 0.44f, 0.06f, 0.96f), () => KenyaBussidGarageUI.Instance?.OpenGarage(false));
-            CreateCornerButton(sideCard.transform, "TIME [T]", new Vector2(128f, 180f), new Vector2(114f, 30f),
+            CreateCornerButton(sideCard.transform, "TIME [T]", new Vector2(136f, 180f), new Vector2(120f, 30f),
                 new Color(0.18f, 0.28f, 0.46f, 0.96f), () => KenyaTimeOfDay.Instance?.CyclePreset());
             (_, btnRadioTxt) = CreateToggleBtn(sideCard.transform, "RADIO [F7]", new Vector2(8f, 146f), () => KenyaBusMusicPlayer.Instance?.CycleGenre());
-            CreateCornerButton(sideCard.transform, "MAP [M]", new Vector2(128f, 146f), new Vector2(114f, 28f),
+            CreateCornerButton(sideCard.transform, "MAP [M]", new Vector2(136f, 146f), new Vector2(120f, 28f),
                 new Color(0.08f, 0.48f, 0.42f, 0.96f), () => ToggleFullMap());
 
             (btnLightsImg, btnLightsTxt) = CreateToggleBtn(sideCard.transform, "LIGHTS [L]", new Vector2(8f, 110f), () => ActiveVehicle?.CycleHeadlights());
-            (btnWiperImg, btnWiperTxt)   = CreateToggleBtn(sideCard.transform, "WIPER [K]", new Vector2(128f, 110f), () =>
+            (btnWiperImg, btnWiperTxt)   = CreateToggleBtn(sideCard.transform, "WIPER [K]", new Vector2(136f, 110f), () =>
             {
                 var dw = ActiveVehicle != null ? ActiveVehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
                 if (dw != null) dw.SetWipers(!dw.WipersOn);
@@ -547,14 +621,15 @@ namespace KenyaStreetSim.NairobiHub
                 var dw = ActiveVehicle != null ? ActiveVehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
                 if (dw != null) dw.SetDoorOpen(!dw.DoorOpen);
             });
-            (btnHazImg, _)               = CreateToggleBtn(sideCard.transform, "HAZARDS", new Vector2(128f, 76f), () => ActiveVehicle?.ToggleHazards());
+            (btnHazImg, _)               = CreateToggleBtn(sideCard.transform, "HAZARDS", new Vector2(136f, 76f), () => ActiveVehicle?.ToggleHazards());
             (btnParkImg, btnParkTxt)     = CreateToggleBtn(sideCard.transform, "PARK [P]", new Vector2(8f, 42f), () => ActiveVehicle?.ToggleParkingBrake());
-            (btnTransImg, btnTransTxt)   = CreateToggleBtn(sideCard.transform, "AUTO [T]", new Vector2(128f, 42f), () => ActiveVehicle?.ToggleTransmissionMode());
+            (btnTransImg, btnTransTxt)   = CreateToggleBtn(sideCard.transform, "AUTO", new Vector2(136f, 42f), () => ActiveVehicle?.ToggleTransmissionMode());
             (btnRainImg, btnRainTxt)     = CreateToggleBtn(sideCard.transform, "SKY [F8]", new Vector2(8f, 8f), () =>
             {
                 KenyaWeatherSystem.Instance?.CycleWeatherPhase(showToast: true);
             });
-            CreateToggleBtn(sideCard.transform, "CAM [C]", new Vector2(128f, 8f), () => streetCamera?.CycleMode());
+            CreateToggleBtn(sideCard.transform, "CAM [C]", new Vector2(136f, 8f), () => streetCamera?.CycleMode());
+            controlsDrawerGo.SetActive(false);
         }
 
         private void UpdateHudLive(KenyaStreetVehicle veh)
@@ -563,8 +638,8 @@ namespace KenyaStreetSim.NairobiHub
             if (gearText != null) gearText.text = $"{veh.GearLabel}  •  {veh.TransmissionLabel}";
             if (coachInfoText != null)
             {
-                string clock = KenyaTimeOfDay.Instance != null ? KenyaTimeOfDay.Instance.FormattedClock24 : "14:00";
-                coachInfoText.text = $"{veh.displayName}  •  {clock}  •  {veh.FuelPercent:0}%";
+                string clock = KenyaTimeOfDay.Instance != null ? KenyaTimeOfDay.Instance.FormattedClock24 : "10:30";
+                coachInfoText.text = $"{veh.displayName}  •  {clock}  •  {veh.FuelPercent:0}%  •  {veh.AirPressureBar:0.0}B";
             }
 
             if (radarPlayerArrow != null)
@@ -583,8 +658,9 @@ namespace KenyaStreetSim.NairobiHub
             var eco = NairobiHubEconomyManager.Instance;
             if (fullMapTargetRing != null && eco?.TargetTerminal != null)
             {
-                float tx = Mathf.Clamp(eco.TargetTerminal.position.x / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
-                float tz = Mathf.Clamp(eco.TargetTerminal.position.z / NairobiHubLayoutData.WorldHalfExtent, -0.96f, 0.96f);
+                float half = GetRadarHalfExtent(Layout);
+                float tx = Mathf.Clamp(eco.TargetTerminal.position.x / half, -0.96f, 0.96f);
+                float tz = Mathf.Clamp(eco.TargetTerminal.position.z / half, -0.96f, 0.96f);
                 fullMapTargetRing.anchoredPosition = new Vector2(tx * 365f, tz * 365f);
             }
             if (btnRadioTxt != null && KenyaBusMusicPlayer.Instance != null)

@@ -163,6 +163,8 @@ namespace KenyaStreetSim
                 Mathf.Exp(-Mathf.Pow((h - 18.0f) / 1.05f, 2f)) +
                 Mathf.Exp(-Mathf.Pow((h - 6.2f) / 0.95f, 2f)));
             float nightFactor = 1f - Mathf.Clamp01(dayFactor + duskGlow * 0.55f);
+            // Drive global Nairobi architectural window & streetlamp glow cleanly across dusk and night!
+            Shader.SetGlobalFloat("_NairobiNightGlow", Mathf.Clamp01(nightFactor + duskGlow * 0.45f));
 
             // Allow weather rain darkening to blend smoothly on top
             float rainDim = KenyaWeatherSystem.Instance != null ? KenyaWeatherSystem.Instance.RainIntensity : 0f;
