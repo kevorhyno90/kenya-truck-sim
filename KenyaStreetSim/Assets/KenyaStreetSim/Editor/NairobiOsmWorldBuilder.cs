@@ -5,7 +5,9 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
+#pragma warning disable IDE0130
 namespace KenyaStreetSim.Editor
+#pragma warning restore IDE0130
 {
     /// <summary>
     /// ETS2-Grade True 1:1 OpenStreetMap + 30m SRTM Real Nairobi World Builder:
@@ -25,16 +27,16 @@ namespace KenyaStreetSim.Editor
     {
         public sealed class MeshBucket
         {
-            public readonly List<Vector3> verts = new List<Vector3>(8192);
-            public readonly List<Vector3> norms = new List<Vector3>(8192);
-            public readonly List<Vector2> uvs   = new List<Vector2>(8192);
-            public readonly List<Color32> cols  = new List<Color32>(8192);
-            public readonly List<int>     tris  = new List<int>(12288);
+            public readonly List<Vector3> verts = new(8192);
+            public readonly List<Vector3> norms = new(8192);
+            public readonly List<Vector2> uvs   = new(8192);
+            public readonly List<Color32> cols  = new(8192);
+            public readonly List<int>     tris  = new(12288);
             public bool useColors;
 
             public int VertCount => verts.Count;
 
-            private static readonly Color32 White32 = new Color32(255, 255, 255, 255);
+            private static readonly Color32 White32 = new(255, 255, 255, 255);
 
             public int AddVertex(Vector3 p, Vector3 n, Vector2 uv)
             {
@@ -94,10 +96,10 @@ namespace KenyaStreetSim.Editor
                 Vector3 h = size * 0.5f;
                 Vector3[] lp =
                 {
-                    new Vector3(-h.x, -h.y, -h.z), new Vector3( h.x, -h.y, -h.z),
-                    new Vector3( h.x,  h.y, -h.z), new Vector3(-h.x,  h.y, -h.z),
-                    new Vector3(-h.x, -h.y,  h.z), new Vector3( h.x, -h.y,  h.z),
-                    new Vector3( h.x,  h.y,  h.z), new Vector3(-h.x,  h.y,  h.z),
+                    new(-h.x, -h.y, -h.z), new( h.x, -h.y, -h.z),
+                    new( h.x,  h.y, -h.z), new(-h.x,  h.y, -h.z),
+                    new(-h.x, -h.y,  h.z), new( h.x, -h.y,  h.z),
+                    new( h.x,  h.y,  h.z), new(-h.x,  h.y,  h.z),
                 };
                 for (int k = 0; k < 8; k++) lp[k] = center + rot * lp[k];
 
@@ -133,8 +135,8 @@ namespace KenyaStreetSim.Editor
                 for (int s = 0; s < segs; s++)
                 {
                     float a0 = s * step, a1 = (s + 1) * step;
-                    Vector3 d0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
-                    Vector3 d1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
+                    Vector3 d0 = new(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
+                    Vector3 d1 = new(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
                     Vector3 b0 = baseCenter + d0 * radiusBot;
                     Vector3 b1 = baseCenter + d1 * radiusBot;
                     Vector3 t0 = baseCenter + Vector3.up * height + d0 * radiusTop;
@@ -333,11 +335,14 @@ namespace KenyaStreetSim.Editor
 
             grid = new TerrainHeightGrid { nx = nx, nz = nz, xMin = osm.xMin, xMax = osm.xMax, zMin = osm.zMin, zMax = osm.zMax, yVals = yVals };
 
-            var mesh = new Mesh { name = "NairobiOSM_SrtmTerrain" };
-            mesh.indexFormat = IndexFormat.UInt32;
-            mesh.vertices = verts;
-            mesh.uv = uvs;
-            mesh.triangles = tris;
+            var mesh = new Mesh
+            {
+                name = "NairobiOSM_SrtmTerrain",
+                indexFormat = IndexFormat.UInt32,
+                vertices = verts,
+                uv = uvs,
+                triangles = tris
+            };
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
 
@@ -838,8 +843,8 @@ namespace KenyaStreetSim.Editor
                     dPrev.y = 0f; dNext.y = 0f;
                     Vector3 fPrev = dPrev.sqrMagnitude > 1e-4f ? dPrev.normalized : Vector3.forward;
                     Vector3 fNext = dNext.sqrMagnitude > 1e-4f ? dNext.normalized : fPrev;
-                    Vector3 rPrev = new Vector3(fPrev.z, 0f, -fPrev.x);
-                    Vector3 rNext = new Vector3(fNext.z, 0f, -fNext.x);
+                    Vector3 rPrev = new(fPrev.z, 0f, -fPrev.x);
+                    Vector3 rNext = new(fNext.z, 0f, -fNext.x);
                     Vector3 m = rPrev + rNext;
                     if (m.sqrMagnitude < 1e-4f) m = rNext;
                     else m.Normalize();
@@ -892,7 +897,7 @@ namespace KenyaStreetSim.Editor
                     Vector3 fwd = new Vector3(seg.x, 0f, seg.z).normalized;
                     Vector3 rA = vRight[i] * vMiterScale[i];
                     Vector3 rB = vRight[i + 1] * vMiterScale[i + 1];
-                    Vector3 rMid = new Vector3(fwd.z, 0f, -fwd.x);
+                    Vector3 rMid = new(fwd.z, 0f, -fwd.x);
                     Vector3 mid = (a + b) * 0.5f;
 
                     // Spatially chunked buckets so Unity frustum-culls 80%+ of Nairobi offscreen roads & markings!
@@ -1006,7 +1011,7 @@ namespace KenyaStreetSim.Editor
                             float colH = deckP.y - botDrop - gY;
                             if (colH > 3.1f)
                             {
-                                Vector3 groundProbe = new Vector3(deckP.x, gY + 0.35f, deckP.z);
+                                Vector3 groundProbe = new(deckP.x, gY + 0.35f, deckP.z);
                                 bool blocksCrossRoad = HasOtherRoadNear(groundProbe, pr.roadIdx, 5.2f, 2.5f, onlyGround: true);
                                 if (!blocksCrossRoad)
                                 {
@@ -1025,8 +1030,8 @@ namespace KenyaStreetSim.Editor
                         {
                             float mY0 = Mathf.Max(osm.SampleBaseElevation(a.x, a.z), terrainGrid.Sample(a.x, a.z) + 0.15f);
                             float mY1 = Mathf.Max(osm.SampleBaseElevation(b.x, b.z), terrainGrid.Sample(b.x, b.z) + 0.15f);
-                            Vector3 fA = new Vector3(a.x, mY0, a.z);
-                            Vector3 fB = new Vector3(b.x, mY1, b.z);
+                            Vector3 fA = new(a.x, mY0, a.z);
+                            Vector3 fB = new(b.x, mY1, b.z);
                             Vector3 mMid = (fA + fB) * 0.5f;
                             bool clearAtAll = !HasOtherRoadNear(mMid, pr.roadIdx, 12.5f, 4.5f, onlyGround: true)
                                            && !HasOtherRoadNear(fA,   pr.roadIdx, 10.0f, 4.5f, onlyGround: true)
@@ -1178,13 +1183,13 @@ namespace KenyaStreetSim.Editor
             int aprons = 0;
             foreach (var kv in groundNodeCount)
             {
-                var jc = kv.Value;
-                if (jc.count < 3 || jc.maxHW < 3.4f) continue;
-                float demY = osm.SampleBaseElevation(jc.pos.x, jc.pos.y);
-                float meshY = terrainGrid.Sample(jc.pos.x, jc.pos.y);
+                var (count, maxHW, pos, _) = kv.Value;
+                if (count < 3 || maxHW < 3.4f) continue;
+                float demY = osm.SampleBaseElevation(pos.x, pos.y);
+                float meshY = terrainGrid.Sample(pos.x, pos.y);
                 float apronY = Mathf.Max(demY, meshY + 0.18f) + 0.305f;
-                var bApron = GetChunkBucket(cGroundRoad, jc.pos.x, jc.pos.y);
-                AddCircularDisc(bApron, new Vector3(jc.pos.x, apronY, jc.pos.y), jc.maxHW + 0.85f, 10);
+                var bApron = GetChunkBucket(cGroundRoad, pos.x, pos.y);
+                AddCircularDisc(bApron, new Vector3(pos.x, apronY, pos.y), maxHW + 0.85f, 10);
                 aprons++;
             }
 
@@ -1199,11 +1204,11 @@ namespace KenyaStreetSim.Editor
                 ("Capital Centre Toll Plaza", -1.3095f, 36.8305f, 325f),
                 ("JKIA Expressway Toll Gate", -1.3315f, 36.8980f, 305f),
             };
-            foreach (var tp in tollPlazas)
+            foreach (var (_, lat, lon, yaw) in tollPlazas)
             {
-                Vector2 xz = osm.LatLonToXZ(tp.lat, tp.lon);
+                Vector2 xz = osm.LatLonToXZ(lat, lon);
                 float y = Mathf.Max(osm.SampleBaseElevation(xz.x, xz.y), terrainGrid.Sample(xz.x, xz.y) + 0.18f) + 0.32f;
-                AddExpresswayTollCanopy(GetChunkBucket(cLampPoles, xz.x, xz.y), bTollCanopy, bGantries, new Vector3(xz.x, y, xz.y), Quaternion.Euler(0f, tp.yaw, 0f));
+                AddExpresswayTollCanopy(GetChunkBucket(cLampPoles, xz.x, xz.y), bTollCanopy, bGantries, new Vector3(xz.x, y, xz.y), Quaternion.Euler(0f, yaw, 0f));
             }
 
             // Emit all spatially chunked road & furniture meshes (Unity frustum-culls 80%+ offscreen geometry!)
@@ -1238,15 +1243,15 @@ namespace KenyaStreetSim.Editor
             const int segs = 16;
             float curbH = 0.24f;
             float step = Mathf.PI * 2f / segs;
-            Vector3 cTop = new Vector3(center.x, roadY + curbH + 0.08f, center.y);
+            Vector3 cTop = new(center.x, roadY + curbH + 0.08f, center.y);
             int cIdx = grassBkt.AddVertex(cTop, Vector3.up, new Vector2(0.5f, 0.5f));
             var rimGrass = new int[segs];
 
             for (int s = 0; s < segs; s++)
             {
                 float a0 = s * step, a1 = (s + 1) * step;
-                Vector3 d0 = new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
-                Vector3 d1 = new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
+                Vector3 d0 = new(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
+                Vector3 d1 = new(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
                 Vector3 o0 = new Vector3(center.x, roadY - 0.15f, center.y) + d0 * innerR;
                 Vector3 o1 = new Vector3(center.x, roadY - 0.15f, center.y) + d1 * innerR;
                 Vector3 t0 = new Vector3(center.x, roadY + curbH, center.y) + d0 * innerR;
@@ -1373,13 +1378,13 @@ namespace KenyaStreetSim.Editor
                     float len = d.magnitude;
                     if (len < 0.5f) continue;
                     Vector2 dir = d / len;
-                    Vector2 r = new Vector2(dir.y, -dir.x);
+                    Vector2 r = new(dir.y, -dir.x);
                     float y0 = osm.SampleBaseElevation(p0.x, p0.y) - 1.75f;
                     float y1 = osm.SampleBaseElevation(p1.x, p1.y) - 1.75f;
-                    Vector3 aL = new Vector3(p0.x - r.x * hw, y0, p0.y - r.y * hw);
-                    Vector3 aR = new Vector3(p0.x + r.x * hw, y0, p0.y + r.y * hw);
-                    Vector3 bR = new Vector3(p1.x + r.x * hw, y1, p1.y + r.y * hw);
-                    Vector3 bL = new Vector3(p1.x - r.x * hw, y1, p1.y - r.y * hw);
+                    Vector3 aL = new(p0.x - r.x * hw, y0, p0.y - r.y * hw);
+                    Vector3 aR = new(p0.x + r.x * hw, y0, p0.y + r.y * hw);
+                    Vector3 bR = new(p1.x + r.x * hw, y1, p1.y + r.y * hw);
+                    Vector3 bL = new(p1.x - r.x * hw, y1, p1.y - r.y * hw);
                     AddQuadSimple(bRiver, aL, aR, bR, bL, Vector3.up);
                 }
                 rivers++;
@@ -1418,14 +1423,14 @@ namespace KenyaStreetSim.Editor
             // Subtle architectural wall tint palette so NO two neighboring Nairobi buildings look cloned!
             Color32[] wallTints =
             {
-                new Color32(255, 255, 255, 255),
-                new Color32(236, 240, 246, 255),
-                new Color32(248, 238, 224, 255),
-                new Color32(228, 224, 218, 255),
-                new Color32(246, 228, 212, 255),
-                new Color32(220, 228, 232, 255),
-                new Color32(240, 234, 220, 255),
-                new Color32(214, 216, 220, 255),
+                new(255, 255, 255, 255),
+                new(236, 240, 246, 255),
+                new(248, 238, 224, 255),
+                new(228, 224, 218, 255),
+                new(246, 228, 212, 255),
+                new(220, 228, 232, 255),
+                new(240, 234, 220, 255),
+                new(214, 216, 220, 255),
             };
 
             var chunkBuckets = new Dictionary<(int cx, int cz, int matIdx), MeshBucket>(160);
@@ -1463,15 +1468,14 @@ namespace KenyaStreetSim.Editor
                 // Deterministic architectural style diversity mapping 5 baked OSM styles -> 7 distinct Nairobi shaders!
                 int hHash = (bi * 73856093) ^ (Mathf.RoundToInt(b.center.x) * 19349663) ^ (Mathf.RoundToInt(b.center.y) * 83492791);
                 int hr = Mathf.Abs(hHash) % 100;
-                int matStyle;
-                switch (b.style)
+                int matStyle = b.style switch
                 {
-                    case 0: matStyle = (hr < 54) ? 0 : 1; break;                  // Blue-Teal vs Charcoal-Bronze Glass Tower
-                    case 1: matStyle = (hr < 58) ? 2 : (hr < 80 ? 1 : 5); break;  // CBD Concrete vs Bronze Tower vs Historic Brick
-                    case 2: matStyle = (hr < 62) ? 3 : (hr < 82 ? 2 : 5); break;  // Commercial Arcade vs CBD Office vs Brick
-                    case 3: matStyle = (hr < 64) ? 4 : (hr < 84 ? 3 : 5); break;  // Sandstone Apt vs Arcade vs Brick
-                    default: matStyle = 6; break;                                 // Industrial Godown
-                }
+                    0 => (hr < 54) ? 0 : 1,                  // Blue-Teal vs Charcoal-Bronze Glass Tower
+                    1 => (hr < 58) ? 2 : (hr < 80 ? 1 : 5),  // CBD Concrete vs Bronze Tower vs Historic Brick
+                    2 => (hr < 62) ? 3 : (hr < 82 ? 2 : 5),  // Commercial Arcade vs CBD Office vs Brick
+                    3 => (hr < 64) ? 4 : (hr < 84 ? 3 : 5),  // Sandstone Apt vs Arcade vs Brick
+                    _ => 6,                                  // Industrial Godown
+                };
 
                 Color32 tint = wallTints[Mathf.Abs(hHash >> 4) % wallTints.Length];
                 bool splitShopfront = b.hasShopfront && b.height >= 7.5f;
@@ -1571,11 +1575,11 @@ namespace KenyaStreetSim.Editor
                     float len = d.magnitude;
                     if (len < 1f) continue;
                     Vector2 dir = d / len;
-                    Vector2 r = new Vector2(dir.y, -dir.x);
+                    Vector2 r = new(dir.y, -dir.x);
                     float y0 = Mathf.Max(osm.SampleBaseElevation(p0.x, p0.y), terrainGrid.Sample(p0.x, p0.y) + 0.22f) + 0.26f;
                     float y1 = Mathf.Max(osm.SampleBaseElevation(p1.x, p1.y), terrainGrid.Sample(p1.x, p1.y) + 0.22f) + 0.26f;
-                    Vector3 a = new Vector3(p0.x, y0, p0.y), b = new Vector3(p1.x, y1, p1.y);
-                    Vector3 rv = new Vector3(r.x, 0f, r.y);
+                    Vector3 a = new(p0.x, y0, p0.y), b = new(p1.x, y1, p1.y);
+                    Vector3 rv = new(r.x, 0f, r.y);
                     AddQuadWorldUV(bRunway, a - rv * hw, a + rv * hw, b + rv * hw, b - rv * hw, Vector3.up, vDist, vDist + len, rw.width, 16f);
                     if (rw.width >= 30f)
                         AddFlatStrip(bMark, a - rv * 0.45f, a + rv * 0.45f, b + rv * 0.45f, b - rv * 0.45f, 0.04f);
@@ -1594,11 +1598,11 @@ namespace KenyaStreetSim.Editor
                     float len = d.magnitude;
                     if (len < 1f) continue;
                     Vector2 dir = d / len;
-                    Vector2 r = new Vector2(dir.y, -dir.x);
+                    Vector2 r = new(dir.y, -dir.x);
                     float y0 = Mathf.Max(osm.SampleBaseElevation(p0.x, p0.y), terrainGrid.Sample(p0.x, p0.y) + 0.14f) + 0.18f;
                     float y1 = Mathf.Max(osm.SampleBaseElevation(p1.x, p1.y), terrainGrid.Sample(p1.x, p1.y) + 0.14f) + 0.18f;
-                    Vector3 a = new Vector3(p0.x, y0, p0.y), b = new Vector3(p1.x, y1, p1.y);
-                    Vector3 rv = new Vector3(r.x, 0f, r.y);
+                    Vector3 a = new(p0.x, y0, p0.y), b = new(p1.x, y1, p1.y);
+                    Vector3 rv = new(r.x, 0f, r.y);
                     AddFlatStrip(bRail, a - rv * 1.4f, a + rv * 1.4f, b + rv * 1.4f, b - rv * 1.4f, 0.0f);
                 }
             }
@@ -1663,16 +1667,16 @@ namespace KenyaStreetSim.Editor
             var placements = new List<NairobiTreeInstancer.TreeInstanceData>(2900);
 
             // A. Roundabout centerpiece palms / jacarandas!
-            foreach (var rbt in roundaboutCenters)
+            foreach (var (center, innerR, y) in roundaboutCenters)
             {
-                if (rbt.innerR < 5.5f) continue;
-                byte sp = (byte)(rbt.innerR > 12f ? 1 : 4); // Jacaranda on big roundabouts, Palm on medium
+                if (innerR < 5.5f) continue;
+                byte sp = (byte)(innerR > 12f ? 1 : 4); // Jacaranda on big roundabouts, Palm on medium
                 if (sp >= speciesList.Count) sp = 0;
                 placements.Add(new NairobiTreeInstancer.TreeInstanceData
                 {
-                    pos = new Vector3(rbt.center.x, rbt.y + 0.15f, rbt.center.y),
+                    pos = new Vector3(center.x, y + 0.15f, center.y),
                     yawDeg = (float)rng.NextDouble() * 360f,
-                    scale = Mathf.Clamp(rbt.innerR * 0.11f, 0.9f, 1.45f),
+                    scale = Mathf.Clamp(innerR * 0.11f, 0.9f, 1.45f),
                     species = sp
                 });
             }
@@ -1727,7 +1731,7 @@ namespace KenyaStreetSim.Editor
                     float segLen = Vector2.Distance(a, b);
                     if (segLen < 1f) continue;
                     Vector2 dir = (b - a) / segLen;
-                    Vector2 right = new Vector2(dir.y, -dir.x);
+                    Vector2 right = new(dir.y, -dir.x);
                     while (acc < segLen && placements.Count < 2450)
                     {
                         Vector2 bp = a + dir * acc + right * ((rng.Next(2) == 0 ? 1f : -1f) * (bankOff + (float)rng.NextDouble() * 4f));
@@ -1766,7 +1770,7 @@ namespace KenyaStreetSim.Editor
                     float segLen = Vector2.Distance(a, b);
                     if (segLen < 2f) continue;
                     Vector2 dir = (b - a) / segLen;
-                    Vector2 right = new Vector2(dir.y, -dir.x);
+                    Vector2 right = new(dir.y, -dir.x);
                     while (acc < segLen && placements.Count < 2850)
                     {
                         float side = rng.Next(2) == 0 ? 1f : -1f;
@@ -1806,7 +1810,7 @@ namespace KenyaStreetSim.Editor
 
         private static bool IsInsideWaterPoly(NairobiOsmData osm, float x, float z)
         {
-            Vector2 p = new Vector2(x, z);
+            Vector2 p = new(x, z);
             for (int i = 0; i < osm.waterPolys.Count; i++)
             {
                 if (NairobiOsmData.PointInPolygon(p, osm.waterPolys[i])) return true;
@@ -1828,8 +1832,7 @@ namespace KenyaStreetSim.Editor
             }
             if (!needsSplit) return src;
 
-            var dst = new List<Vector2>(src.Length + 8);
-            dst.Add(src[0]);
+            var dst = new List<Vector2>(src.Length + 8) { src[0] };
             for (int i = 0; i < src.Length - 1; i++)
             {
                 Vector2 a = src[i];
@@ -1853,7 +1856,7 @@ namespace KenyaStreetSim.Editor
 
         private static void AddFlatStrip(MeshBucket bkt, Vector3 aL, Vector3 aR, Vector3 bR, Vector3 bL, float yLift)
         {
-            Vector3 up = new Vector3(0f, yLift, 0f);
+            Vector3 up = new(0f, yLift, 0f);
             AddQuadSimple(bkt, aL + up, aR + up, bR + up, bL + up, Vector3.up);
         }
 
