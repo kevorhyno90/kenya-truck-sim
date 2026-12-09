@@ -40,9 +40,9 @@ namespace KenyaStreetSim.NairobiHub
         public TreeInstanceData[] instances = Array.Empty<TreeInstanceData>();
 
         [Header("Distance & Shadow Budget")]
-        public float maxDrawDistance = 760f;
-        public float fadeStartDistance = 640f;
-        public float shadowDrawDistance = 175f;
+        public float maxDrawDistance = 420f;
+        public float fadeStartDistance = 340f;
+        public float shadowDrawDistance = 110f;
 
         [NonSerialized] public Camera overrideCullCamera;
 

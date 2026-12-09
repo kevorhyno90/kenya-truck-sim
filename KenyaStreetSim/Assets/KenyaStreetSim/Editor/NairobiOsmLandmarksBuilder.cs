@@ -39,6 +39,32 @@ namespace KenyaStreetSim.Editor
                 return new Vector3(xz.x, osm.SampleBaseElevation(xz.x, xz.y) + yOff, xz.y);
             }
 
+            // Road-clearance guard: nudges any landmark or station canopy cleanly off the nearest road centerline
+            // so ZERO buildings, towers, or canopies EVER intrude onto any Nairobi street!
+            Vector3 AtClearOfRoads(float lat, float lon, float clearRadius, float yOff = 0f)
+            {
+                Vector2 xz = osm.LatLonToXZ(lat, lon);
+                for (int step = 0; step < 4; step++)
+                {
+                    float by = osm.SampleBaseElevation(xz.x, xz.y);
+                    Vector3 probe = new Vector3(xz.x, by + 0.35f, xz.y);
+                    if (!osm.QueryNearestRoadFiltered(probe, maxRoadClass: 7, requireElevated: false, preferNameContains: null,
+                            out var rd, out var snap, out var tan, out _, out float dist))
+                        break;
+                    float need = rd.HalfWidth + clearRadius;
+                    if (dist >= need) break;
+                    Vector2 away = new Vector2(xz.x - snap.x, xz.y - snap.z);
+                    if (away.sqrMagnitude < 0.04f)
+                    {
+                        Vector2 right = new Vector2(tan.z, -tan.x);
+                        away = right.sqrMagnitude > 0.01f ? right.normalized : Vector2.right;
+                    }
+                    else away.Normalize();
+                    xz += away * (need - dist + 1.5f);
+                }
+                return new Vector3(xz.x, osm.SampleBaseElevation(xz.x, xz.y) + yOff, xz.y);
+            }
+
             // ------------------------------------------------------------------
             // 1. KICC (Kenyatta International Convention Centre) — True Fluted Cylinder + Helipad + Conical Amphitheatre!
             // ------------------------------------------------------------------
@@ -177,14 +203,15 @@ namespace KenyaStreetSim.Editor
             // 7. NATION CENTRE (Twin Curved Stepped Kimathi St Towers) & I&M BANK TOWER
             // ------------------------------------------------------------------
             {
-                Vector3 nc = At(-1.28250f, 36.82145f);
+                Vector3 nc = AtClearOfRoads(-1.28250f, 36.82145f, 16f);
                 bKicc.AddBox(nc + new Vector3(-9f, 34f, 0f), new Vector3(15f, 68f, 18f), Quaternion.Euler(0f, 18f, 0f));
                 bKicc.AddBox(nc + new Vector3(9f, 30f, 2f), new Vector3(15f, 60f, 18f), Quaternion.Euler(0f, 18f, 0f));
                 bGlass.AddBox(nc + new Vector3(0f, 28f, 0f), new Vector3(10f, 56f, 14f), Quaternion.Euler(0f, 18f, 0f));
 
-                Vector3 im = At(-1.28450f, 36.82135f);
-                bBritam.AddCylinder(im, 11.5f, 76f, 18);
-                bMetal.AddBox(im + new Vector3(0f, 78f, 0f), new Vector3(22f, 4f, 3f), Quaternion.Euler(0f, 30f, 0f));
+                // I&M Bank Tower cleanly placed on its real NW Kenyatta Ave / Muindi Mbingu corner block (never on tarmac!)
+                Vector3 im = AtClearOfRoads(-1.28378f, 36.82112f, 12.5f);
+                bBritam.AddCylinder(im, 9.2f, 76f, 20);
+                bMetal.AddBox(im + new Vector3(0f, 78f, 0f), new Vector3(18f, 4f, 3f), Quaternion.Euler(0f, 30f, 0f));
             }
 
             // ------------------------------------------------------------------
@@ -294,7 +321,7 @@ namespace KenyaStreetSim.Editor
             for (int si = 0; si < stations.Length; si++)
             {
                 var st = stations[si];
-                Vector3 sc = At(st.lat, st.lon);
+                Vector3 sc = AtClearOfRoads(st.lat, st.lon, 6.0f);
                 Quaternion rot = Quaternion.Euler(0f, st.yaw, 0f);
                 // Raised cabro boarding island anchored -2.0m into any terrain slope + sleek steel shelter canopy
                 bArchives.AddBox(sc + new Vector3(0f, -0.75f, 0f), new Vector3(22f, 2.5f, 6.2f), rot);

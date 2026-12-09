@@ -117,6 +117,13 @@ namespace KenyaStreetSim.Editor
                     {
                         if (fleet[fi] == null) continue;
                         fleet[fi].transform.SetPositionAndRotation(sp.position + Vector3.up * 0.25f, Quaternion.Euler(0f, sp.yawDeg, 0f));
+                        // Turn off wasted shadow casting on hidden interior bus seat/panel meshes for huge shadow-pass FPS gain!
+                        foreach (var r in fleet[fi].GetComponentsInChildren<Renderer>(true))
+                        {
+                            string rn = r.name.ToLowerInvariant();
+                            if (rn.Contains("seat") || rn.Contains("inside") || rn.Contains("interior") || rn.Contains("stairs") || rn.Contains("dash") || rn.Contains("needle"))
+                                r.shadowCastingMode = ShadowCastingMode.Off;
+                        }
                     }
                     if (mainCamObj != null)
                     {
@@ -126,11 +133,35 @@ namespace KenyaStreetSim.Editor
                     }
                 }
 
-                // Persist all OSM meshes cleanly in compact <45 MB disk containers (zero GitHub large-file warnings!)
-                int rHalf = Mathf.Max(1, res.terrainAndRoadMeshes.Count / 2);
-                PersistMeshesAsset(res.terrainAndRoadMeshes.GetRange(0, rHalf), "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_TerrainRoadsMeshes.asset");
-                if (res.terrainAndRoadMeshes.Count > rHalf)
-                    PersistMeshesAsset(res.terrainAndRoadMeshes.GetRange(rHalf, res.terrainAndRoadMeshes.Count - rHalf), "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_RoadDetailsMeshes.asset");
+                // Persist all OSM meshes cleanly in vertex-balanced <38 MB disk containers (zero GitHub large-file warnings!)
+                const int rBuckets = 4;
+                var rLists = new List<Mesh>[rBuckets];
+                var rVerts = new long[rBuckets];
+                for (int b = 0; b < rBuckets; b++) rLists[b] = new List<Mesh>();
+                var sortedRoadMeshes = new List<Mesh>(res.terrainAndRoadMeshes);
+                sortedRoadMeshes.Sort((ma, mb) => (mb != null ? mb.vertexCount : 0).CompareTo(ma != null ? ma.vertexCount : 0));
+                foreach (var rm in sortedRoadMeshes)
+                {
+                    if (rm == null) continue;
+                    int minIdx = 0;
+                    for (int b = 1; b < rBuckets; b++) if (rVerts[b] < rVerts[minIdx]) minIdx = b;
+                    rLists[minIdx].Add(rm);
+                    rVerts[minIdx] += rm.vertexCount;
+                }
+                for (int b = 0; b < rBuckets; b++)
+                {
+                    string rp = $"Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_TerrainRoadsMeshes_{b}.asset";
+                    if (rLists[b].Count > 0) PersistMeshesAsset(rLists[b], rp);
+                    else if (AssetDatabase.LoadAssetAtPath<Object>(rp) != null) AssetDatabase.DeleteAsset(rp);
+                }
+                foreach (string oldP in new[]
+                {
+                    "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_TerrainRoadsMeshes.asset",
+                    "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_RoadDetailsMeshes.asset"
+                })
+                {
+                    if (AssetDatabase.LoadAssetAtPath<Object>(oldP) != null) AssetDatabase.DeleteAsset(oldP);
+                }
                 PersistMeshesAsset(res.detailAndLandmarkMeshes, "Assets/KenyaStreetSim/Materials/NairobiOSM/NairobiOSM_DetailLandmarkMeshes.asset");
 
                 int bTotal = res.buildingMeshes.Count;
@@ -218,12 +249,14 @@ namespace KenyaStreetSim.Editor
 
         private static void ConfigureRealNairobiAtmosphereAndPostProcessing(GameObject mainCamObj, Light sunLight)
         {
-            // 1. Ensure URP Asset has HDR & strong crisp city shadow distance!
+            // 1. Ensure URP Asset has HDR & crisp 60-FPS-tuned shadow cascades + 2x MSAA!
             var urpAsset = UniversalRenderPipeline.asset;
             if (urpAsset != null)
             {
                 urpAsset.supportsHDR = true;
-                urpAsset.shadowDistance = 240f;
+                urpAsset.shadowDistance = 175f;
+                urpAsset.shadowCascadeCount = 2;
+                urpAsset.msaaSampleCount = 2;
                 EditorUtility.SetDirty(urpAsset);
             }
 

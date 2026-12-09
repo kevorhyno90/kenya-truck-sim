@@ -32,7 +32,7 @@ namespace KenyaStreetSim
         public ReflectionProbe skyReflectionProbe;
         public Texture2D contactShadowTexture;
 
-        public QualityTier CurrentTier { get; private set; } = QualityTier.Ultra4K;
+        public QualityTier CurrentTier { get; private set; } = QualityTier.HighHD;
         public bool CinemaCleanHud { get; private set; }
 
         public string CurrentTierLabel => CurrentTier switch
@@ -56,7 +56,7 @@ namespace KenyaStreetSim
         private void Start()
         {
             EnsureGlobalVolumePostProcessing();
-            ApplyQualityTier(QualityTier.Ultra4K, silent: true);
+            ApplyQualityTier(QualityTier.HighHD, silent: true);
             RefreshSkyReflectionProbe();
         }
 
@@ -122,16 +122,19 @@ namespace KenyaStreetSim
                     case QualityTier.Ultra4K:
                         // 4x MSAA + High SMAA gives razor-sharp edges at ~2x faster fillrate than 8x MSAA on laptop GPUs!
                         urp.msaaSampleCount = 4;
+                        urp.shadowCascadeCount = 4;
                         urp.shadowDistance = 220f;
                         QualitySettings.lodBias = 1.8f;
                         break;
                     case QualityTier.HighHD:
                         urp.msaaSampleCount = 2;
+                        urp.shadowCascadeCount = 2;
                         urp.shadowDistance = 165f;
                         QualitySettings.lodBias = 1.4f;
                         break;
                     default:
                         urp.msaaSampleCount = 1;
+                        urp.shadowCascadeCount = 1;
                         urp.shadowDistance = 110f;
                         QualitySettings.lodBias = 1.0f;
                         break;

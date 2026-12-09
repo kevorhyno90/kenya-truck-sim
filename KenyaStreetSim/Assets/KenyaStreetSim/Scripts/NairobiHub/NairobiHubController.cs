@@ -1141,6 +1141,8 @@ namespace KenyaStreetSim.NairobiHub
             if (kc == KeyCode.B) return kb.bKey.wasPressedThisFrame;
             if (kc == KeyCode.F6) return kb.f6Key.wasPressedThisFrame;
             if (kc == KeyCode.M) return kb.mKey.wasPressedThisFrame;
+            if (kc == KeyCode.Tab) return kb.tabKey.wasPressedThisFrame;
+            if (kc == KeyCode.F1) return kb.f1Key.wasPressedThisFrame;
             if (kc == KeyCode.Escape) return kb.escapeKey.wasPressedThisFrame;
             return false;
 #else

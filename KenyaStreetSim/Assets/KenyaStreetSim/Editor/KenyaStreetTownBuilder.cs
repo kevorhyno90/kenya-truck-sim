@@ -27,6 +27,7 @@ namespace KenyaStreetSim.Editor
         private const string VolumeProfilePath = "Assets/KenyaStreetSim/Settings/KenyaStreetVolumeProfile.asset";
         private const string SkyMatPath = "Assets/KenyaStreetSim/Materials/KenyaSky.mat";
         private const string OwnedCoachAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Savanna_Express_Coach_2026.glb";
+        private const string CustomEnaCoachAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/ENA_Coach_Custom_001.glb";
         private const string OwnedMarcopoloG8AssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Marcopolo_Real_1800_DD.glb";
         private const string OwnedLorryAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Savanna_Parcel_Lorry_FRR.glb";
         private const string OwnedSemiTrailerAssetPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/Kenya_SemiTrailer_Transit.glb";
@@ -143,11 +144,11 @@ namespace KenyaStreetSim.Editor
             //     Metallic Pedestrian Footbridges w/ Overhead Walkers, Banks/Malls on NFS-Closed Side Avenues,
             //     Highway Traveler Hotels (Narok, Mtito Andei, Kikopey, Kisii) & Schools with Crossing Guards + Kids!
             var matSharedTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
-            var matSharedWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
+            var matSharedWhite = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
             var matSharedYellow = GetMat("RoadLineYellow", Palette.RoadLineYellow, 0.18f);
-            var matSharedCurb   = GetMat("CurbStone", Palette.CurbStone, 0.22f, 0f, null, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f), 0.9f);
-            var matSharedSteel  = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
-            var matSharedSkyGl  = GetMat("NairobiSkyscraperGlass", Color.white, 0.92f, 0.35f, null, texGlassAlb, texGlassNrm, new Vector2(5f, 14f), 1.0f);
+            var matSharedCurb = GetMat("CurbStone", Palette.CurbStone, 0.22f, 0f, null, texPlasterAlb, texPlasterNrm, new Vector2(2f, 2f), 0.9f);
+            var matSharedSteel = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
+            var matSharedSkyGl = GetMat("NairobiSkyscraperGlass", Color.white, 0.92f, 0.35f, null, texGlassAlb, texGlassNrm, new Vector2(5f, 14f), 1.0f);
 
             KenyaCityAndInfraBuilder.BuildAllCitiesFlyoversHotelsAndSchools(
                 worldRoot.transform, matSharedTarmac, matSharedWhite, matSharedYellow, matSharedCurb, matSharedSkyGl, matSharedSteel,
@@ -242,10 +243,10 @@ namespace KenyaStreetSim.Editor
 
             // Attach Real ETS2 3D Sculpted Backlit Dashboard + Opening Luggage Bays + Modern Painted Accents + Real Cabin to BOTH Playable Coaches!
             var ets2DashPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_ETS2_Bus_Dashboard.glb");
-            var matModNavy    = GetMat("CoachModNavy",    Palette.Hex("#0E2858"), 0.80f, 0.38f);
+            var matModNavy = GetMat("CoachModNavy", Palette.Hex("#0E2858"), 0.80f, 0.38f);
             var matModCrimson = GetMat("CoachModCrimson", Palette.Hex("#B81422"), 0.82f, 0.32f);
-            var matModGold    = GetMat("CoachModGold",    Palette.Hex("#F2BA22"), 0.85f, 0.65f);
-            var matLugDark    = GetMat("CoachLugDark",    Palette.Hex("#181A1F"), 0.25f, 0.10f);
+            var matModGold = GetMat("CoachModGold", Palette.Hex("#F2BA22"), 0.85f, 0.65f);
+            var matLugDark = GetMat("CoachLugDark", Palette.Hex("#181A1F"), 0.25f, 0.10f);
 
             for (int fi = 0; fi < fleetList.Count; fi++)
             {
@@ -268,8 +269,8 @@ namespace KenyaStreetSim.Editor
                 //    - Bus 1 (MAN): ALREADY has its own built-in stock Blender LuggageHinge_L1/L2 & LuggageBayFloor/Ceiling/BackWall!
                 //    - Bus 2 (Marcopolo): flush charcoal recessed bay flaps seated cleanly at real wall plane (-1.268f)
                 var matBayScaniaWhite = GetMat("CoachBayScaniaWhite", new Color(0.92f, 0.93f, 0.94f), 0.72f, 0.12f);
-                var matBayCharcoal    = GetMat("CoachBayCharcoal",    new Color(0.18f, 0.21f, 0.26f), 0.76f, 0.28f);
-                var matBaySealRubber  = GetMat("CoachBayRubberSeal",  new Color(0.06f, 0.065f, 0.075f), 0.18f, 0.04f);
+                var matBayCharcoal = GetMat("CoachBayCharcoal", new Color(0.18f, 0.21f, 0.26f), 0.76f, 0.28f);
+                var matBaySealRubber = GetMat("CoachBayRubberSeal", new Color(0.06f, 0.065f, 0.075f), 0.18f, 0.04f);
 
                 if (fi == 0)
                 {
@@ -291,8 +292,8 @@ namespace KenyaStreetSim.Editor
                         var hinge = new GameObject($"LuggageHinge_L{l + 1}").transform;
                         hinge.SetParent(lugBayRoot, false);
                         hinge.localPosition = new Vector3(-1.255f, 1.38f, lugZs[l]);
-                        CreateBox($"LugDoorPanel_{l}",  hinge, new Vector3(0.008f, -0.39f, 0f), new Vector3(0.014f, 0.76f, 1.94f), matBayScaniaWhite, false);
-                        CreateBox($"LugDoorSeam_{l}",   hinge, new Vector3(0.001f, -0.39f, 0.975f), new Vector3(0.010f, 0.76f, 0.014f), matBaySealRubber, false);
+                        CreateBox($"LugDoorPanel_{l}", hinge, new Vector3(0.008f, -0.39f, 0f), new Vector3(0.014f, 0.76f, 1.94f), matBayScaniaWhite, false);
+                        CreateBox($"LugDoorSeam_{l}", hinge, new Vector3(0.001f, -0.39f, 0.975f), new Vector3(0.010f, 0.76f, 0.014f), matBaySealRubber, false);
                         CreateBox($"LugDoorHandle_{l}", hinge, new Vector3(-0.004f, -0.66f, 0f), new Vector3(0.008f, 0.036f, 0.14f), matSharedChr, false);
                     }
                 }
@@ -309,7 +310,7 @@ namespace KenyaStreetSim.Editor
                         float sideX = isMarcopolo ? -1.268f : -1.255f;
                         Material panelMat = isMarcopolo ? matBayCharcoal : matBayScaniaWhite;
                         float bayTopY = isMarcopolo ? 1.18f : 1.34f;
-                        float bayH    = isMarcopolo ? 0.64f : 0.72f;
+                        float bayH = isMarcopolo ? 0.64f : 0.72f;
 
                         var lugRoot = new GameObject("Coach_Underfloor_LuggageBays").transform;
                         lugRoot.SetParent(veh.transform, false);
@@ -328,8 +329,8 @@ namespace KenyaStreetSim.Editor
                             var hinge = new GameObject($"LuggageHinge_L{l + 1}").transform;
                             hinge.SetParent(lugRoot, false);
                             hinge.localPosition = new Vector3(sideX, bayTopY, lugZs[l]);
-                            CreateBox($"LugDoorPanel_{l}",  hinge, new Vector3(0.008f, -bayH * 0.5f, 0f), new Vector3(0.014f, bayH - 0.02f, 1.86f), panelMat, false);
-                            CreateBox($"LugDoorSeam_{l}",   hinge, new Vector3(0.001f, -bayH * 0.5f, 0.935f), new Vector3(0.010f, bayH - 0.02f, 0.014f), matBaySealRubber, false);
+                            CreateBox($"LugDoorPanel_{l}", hinge, new Vector3(0.008f, -bayH * 0.5f, 0f), new Vector3(0.014f, bayH - 0.02f, 1.86f), panelMat, false);
+                            CreateBox($"LugDoorSeam_{l}", hinge, new Vector3(0.001f, -bayH * 0.5f, 0.935f), new Vector3(0.010f, bayH - 0.02f, 0.014f), matBaySealRubber, false);
                             CreateBox($"LugDoorHandle_{l}", hinge, new Vector3(-0.004f, -bayH + 0.12f, 0f), new Vector3(0.008f, 0.036f, 0.14f), matSharedChr, false);
                         }
                     }
@@ -891,16 +892,16 @@ namespace KenyaStreetSim.Editor
             CreateBox("KenyaPhysicsSubfloor", parent, new Vector3(-360f * ms, -4.2f, 570f * ms), new Vector3(4400f * ms, 0.5f, 2900f * ms), matTerrain, withCollider: true);
 
             // Shimmering Lake Victoria, Lake Naivasha, Lake Nakuru & Indian Ocean scaled 1:1 with KenyaNetworkData.MapScale!
-            CreateBox("LakeVictoriaWaterPlane",  parent, new Vector3(-2120f * ms, 0.35f,  340f * ms), new Vector3(540f * ms, 0.2f, 1360f * ms), matLakeWater, false);
-            CreateBox("WinamGulfWaterPlane",     parent, new Vector3(-1690f * ms, 0.32f,  660f * ms), new Vector3(260f * ms, 0.2f,  230f * ms), matLakeWater, false);
+            CreateBox("LakeVictoriaWaterPlane", parent, new Vector3(-2120f * ms, 0.35f, 340f * ms), new Vector3(540f * ms, 0.2f, 1360f * ms), matLakeWater, false);
+            CreateBox("WinamGulfWaterPlane", parent, new Vector3(-1690f * ms, 0.32f, 660f * ms), new Vector3(260f * ms, 0.2f, 230f * ms), matLakeWater, false);
             Vector2 naivXZ = KenyaNetworkData.ScaleXZ(-150f, 435f);
             Vector2 nakuXZ = KenyaNetworkData.ScaleXZ(-345f, 585f);
             float naivY = KenyaNetworkData.GetElevationAt(naivXZ) - 0.22f;
             float nakuY = KenyaNetworkData.GetElevationAt(nakuXZ) - 0.22f;
-            CreateBox("LakeNaivashaWaterPlane",  parent, new Vector3(naivXZ.x, naivY, naivXZ.y), new Vector3(110f * ms, 0.2f, 82f * ms), matLakeWater, false);
-            CreateBox("LakeNakuruWaterPlane",    parent, new Vector3(nakuXZ.x, nakuY, nakuXZ.y), new Vector3(115f * ms, 0.2f, 85f * ms), matLakeWater, false);
-            CreateBox("IndianOceanMombasaPlane", parent, new Vector3( 1265f * ms, 0.28f, -385f * ms), new Vector3(540f * ms, 0.2f, 480f * ms), matOceanWater, false);
-            CreateBox("IndianOceanMalindiPlane", parent, new Vector3( 1435f * ms, 0.28f,   35f * ms), new Vector3(360f * ms, 0.2f, 700f * ms), matOceanWater, false);
+            CreateBox("LakeNaivashaWaterPlane", parent, new Vector3(naivXZ.x, naivY, naivXZ.y), new Vector3(110f * ms, 0.2f, 82f * ms), matLakeWater, false);
+            CreateBox("LakeNakuruWaterPlane", parent, new Vector3(nakuXZ.x, nakuY, nakuXZ.y), new Vector3(115f * ms, 0.2f, 85f * ms), matLakeWater, false);
+            CreateBox("IndianOceanMombasaPlane", parent, new Vector3(1265f * ms, 0.28f, -385f * ms), new Vector3(540f * ms, 0.2f, 480f * ms), matOceanWater, false);
+            CreateBox("IndianOceanMalindiPlane", parent, new Vector3(1435f * ms, 0.28f, 35f * ms), new Vector3(360f * ms, 0.2f, 700f * ms), matOceanWater, false);
 
             // 2. Smooth 3D Catmull-Rom Extruded Variable-Width PBR Highways (2-Lane, 3-Lane Climbing & 6-Lane City!) + 10 Roundabouts!
             KenyaRoadSplineBuilder.BuildAllHighwayAndRoundaboutGeometry(
@@ -964,7 +965,7 @@ namespace KenyaStreetSim.Editor
             var mainYel = new List<Renderer>();
             var mainGrn = new List<Renderer>();
             BuildTrafficGantry(lightGo.transform, new Vector3(-12.2f, KenyaNetworkData.GetElevationAt(-12.2f, 217f) + 0.16f, 217f), 180f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
-            BuildTrafficGantry(lightGo.transform, new Vector3( 12.2f, KenyaNetworkData.GetElevationAt( 12.2f, 203f) + 0.16f, 203f),   0f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
+            BuildTrafficGantry(lightGo.transform, new Vector3(12.2f, KenyaNetworkData.GetElevationAt(12.2f, 203f) + 0.16f, 203f), 0f, matPole, matHousing, matLens, mainRed, mainYel, mainGrn);
             ctrl.mainRedLenses = mainRed.ToArray();
             ctrl.mainYellowLenses = mainYel.ToArray();
             ctrl.mainGreenLenses = mainGrn.ToArray();
@@ -1123,16 +1124,16 @@ namespace KenyaStreetSim.Editor
             sky.SetParent(parent, false);
 
             var matKiccStone = GetMat("KiccTerracotta", Palette.Hex("#BA855E"), 0.24f, 0.04f, null, texPlasterAlb, texPlasterNrm, new Vector2(4f, 8f), 1.35f);
-            var matKiccRib   = GetMat("KiccFlutedRib",  Palette.Hex("#A8734E"), 0.22f, 0.05f, null, texPlasterAlb, texPlasterNrm, new Vector2(1f, 6f), 1.20f);
-            var matKiccDark  = GetMat("KiccRecessGlass", Palette.Hex("#1A2D3D"), 0.94f, 0.38f, null, texGlassAlb, texGlassNrm, new Vector2(6f, 10f), 1.0f);
+            var matKiccRib = GetMat("KiccFlutedRib", Palette.Hex("#A8734E"), 0.22f, 0.05f, null, texPlasterAlb, texPlasterNrm, new Vector2(1f, 6f), 1.20f);
+            var matKiccDark = GetMat("KiccRecessGlass", Palette.Hex("#1A2D3D"), 0.94f, 0.38f, null, texGlassAlb, texGlassNrm, new Vector2(6f, 10f), 1.0f);
             var matGlassTower = GetMat("NairobiSkyscraperGlass", Color.white, 0.94f, 0.36f, null, texGlassAlb, texGlassNrm, new Vector2(3f, 8f), 1.15f);
-            var matGlassTeal  = GetMat("NairobiSkyscraperTeal", new Color(0.78f, 0.92f, 1.0f), 0.95f, 0.42f, null, texGlassAlb, texGlassNrm, new Vector2(3f, 9f), 1.15f);
-            var matOffice4K   = GetMat("NairobiOfficeStone4K", Color.white, 0.28f, 0.05f, null, texOfficeFacadeAlb, texOfficeFacadeNrm, new Vector2(2f, 4f), 1.25f);
-            var matSteel      = GetMat("SkyscraperTrim", Palette.TrimDark, 0.62f, 0.72f);
-            var matBeaconRed  = GetMat("AviationBeaconRed", new Color(1.0f, 0.14f, 0.10f), 0.8f, 0.1f, new Color(1.0f, 0.14f, 0.10f) * 4.5f);
-            var matKeBlack    = GetMat("KenyaFlagBlk", new Color(0.06f, 0.06f, 0.07f), 0.2f);
-            var matKeRed      = GetMat("KenyaFlagRed", new Color(0.72f, 0.10f, 0.10f), 0.2f);
-            var matKeGreen    = GetMat("KenyaFlagGrn", new Color(0.08f, 0.48f, 0.20f), 0.2f);
+            var matGlassTeal = GetMat("NairobiSkyscraperTeal", new Color(0.78f, 0.92f, 1.0f), 0.95f, 0.42f, null, texGlassAlb, texGlassNrm, new Vector2(3f, 9f), 1.15f);
+            var matOffice4K = GetMat("NairobiOfficeStone4K", Color.white, 0.28f, 0.05f, null, texOfficeFacadeAlb, texOfficeFacadeNrm, new Vector2(2f, 4f), 1.25f);
+            var matSteel = GetMat("SkyscraperTrim", Palette.TrimDark, 0.62f, 0.72f);
+            var matBeaconRed = GetMat("AviationBeaconRed", new Color(1.0f, 0.14f, 0.10f), 0.8f, 0.1f, new Color(1.0f, 0.14f, 0.10f) * 4.5f);
+            var matKeBlack = GetMat("KenyaFlagBlk", new Color(0.06f, 0.06f, 0.07f), 0.2f);
+            var matKeRed = GetMat("KenyaFlagRed", new Color(0.72f, 0.10f, 0.10f), 0.2f);
+            var matKeGreen = GetMat("KenyaFlagGrn", new Color(0.08f, 0.48f, 0.20f), 0.2f);
 
             // ICONIC ARCHITECTURAL KICC TOWER NAIROBI (Fluted 20-Rib Terracotta Cylinder + Recessed 360° Window Bands +
             // Flared Revolving Restaurant Crown + Helipad + Aviation Beacons + Conical Plenary Hall Amphitheatre!)
@@ -1202,12 +1203,12 @@ namespace KenyaStreetSim.Editor
             britam.SetParent(sky, false);
             britam.position = new Vector3(68f, bY, 165f);
             CreateBox("BritamPodium", britam, new Vector3(0f, 7f, 0f), new Vector3(20f, 14f, 20f), matOffice4K, false);
-            CreateBox("BritamLower",  britam, new Vector3(0f, 28f, 0f), new Vector3(16.5f, 30f, 16.5f), matGlassTeal, false);
+            CreateBox("BritamLower", britam, new Vector3(0f, 28f, 0f), new Vector3(16.5f, 30f, 16.5f), matGlassTeal, false);
             var bMid = CreateBox("BritamMidTwist", britam, new Vector3(0f, 52f, 0f), new Vector3(14.0f, 22f, 14.0f), matGlassTeal, false);
             bMid.transform.localRotation = Quaternion.Euler(0f, 14f, 0f);
             var bTop = CreateBox("BritamCrown", britam, new Vector3(0f, 69f, 0f), new Vector3(10.5f, 14f, 10.5f), matGlassTower, false);
             bTop.transform.localRotation = Quaternion.Euler(0f, 28f, 0f);
-            CreateBox("BritamSpire",  britam, new Vector3(0f, 83f, 0f), new Vector3(1.6f, 16f, 1.6f), matSteel, false);
+            CreateBox("BritamSpire", britam, new Vector3(0f, 83f, 0f), new Vector3(1.6f, 16f, 1.6f), matSteel, false);
             CreateBox("BritamBeacon", britam, new Vector3(0f, 91.5f, 0f), new Vector3(0.65f, 0.65f, 0.65f), matBeaconRed, false);
 
             // UAP OLD MUTUAL TOWER & I&M BANK TOWER (Multi-tier architectural 4K glass curtain wall + crown fins!)
@@ -1215,7 +1216,7 @@ namespace KenyaStreetSim.Editor
             var uap = new GameObject("UAP_Tower_Nairobi").transform;
             uap.SetParent(sky, false);
             uap.position = new Vector3(-68f, uapY, 84f);
-            CreateBox("UapBase",  uap, new Vector3(0f, 6f, 0f), new Vector3(20f, 12f, 17f), matOffice4K, false);
+            CreateBox("UapBase", uap, new Vector3(0f, 6f, 0f), new Vector3(20f, 12f, 17f), matOffice4K, false);
             CreateBox("UapShaft", uap, new Vector3(0f, 32f, 0f), new Vector3(16.5f, 44f, 14.5f), matGlassTower, false);
             CreateBox("UapCrown", uap, new Vector3(0f, 56f, 0f), new Vector3(17.2f, 3.5f, 15.2f), matSteel, false);
             CreateBox("UapBeacon", uap, new Vector3(0f, 59f, 0f), new Vector3(0.6f, 0.6f, 0.6f), matBeaconRed, false);
@@ -1224,7 +1225,7 @@ namespace KenyaStreetSim.Editor
             var im = new GameObject("IM_Tower_Nairobi").transform;
             im.SetParent(sky, false);
             im.position = new Vector3(68f, imY, 12f);
-            CreateBox("ImBase",  im, new Vector3(0f, 5f, 0f), new Vector3(18f, 10f, 18f), matOffice4K, false);
+            CreateBox("ImBase", im, new Vector3(0f, 5f, 0f), new Vector3(18f, 10f, 18f), matOffice4K, false);
             CreateBox("ImShaft", im, new Vector3(0f, 27f, 0f), new Vector3(14.5f, 36f, 14.5f), matGlassTeal, false);
             CreateBox("ImCrown", im, new Vector3(0f, 46.5f, 0f), new Vector3(15.2f, 2.8f, 15.2f), matSteel, false);
         }
@@ -1478,9 +1479,9 @@ namespace KenyaStreetSim.Editor
 
                     // Paved IN & OUT Slip-Lanes connecting Bus Station (+X highway side) cleanly to the Highway!
                     var matStTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
-                    var matStWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
-                    var matStGreen  = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
-                    var matStSteel  = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
+                    var matStWhite = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
+                    var matStGreen = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
+                    var matStSteel = GetMat("GantrySteel", Palette.LampPostMetal, 0.55f, 0.78f);
                     KenyaCityAndInfraBuilder.BuildPetrolStationSlipLanes(stageGo.transform, matStTarmac, matStWhite, matStGreen, matStSteel, highwaySideSign: 1f, inLabel: "IN >\nBUSES");
 
                     // Bold Bus Station Title Sign on front canopy fascia (+4.98 local X facing out toward the passing highway!)
@@ -1551,7 +1552,7 @@ namespace KenyaStreetSim.Editor
                     parcelGo.SetParent(stageGo.transform, false);
                     parcelGo.localPosition = new Vector3(-1.72f, 0.66f, 3.15f);
                     CreateBox("ParcelCarton", parcelGo, Vector3.zero, new Vector3(0.56f, 0.42f, 0.48f), matParcelBox, false);
-                    CreateBox("ParcelTape",   parcelGo, new Vector3(0f, 0.215f, 0f), new Vector3(0.57f, 0.02f, 0.12f), matParcelTape, false);
+                    CreateBox("ParcelTape", parcelGo, new Vector3(0f, 0.215f, 0f), new Vector3(0.57f, 0.02f, 0.12f), matParcelTape, false);
                     zone.parcelProp = parcelGo;
                 }
                 else
@@ -1599,7 +1600,7 @@ namespace KenyaStreetSim.Editor
                     {
                         CreateBox("BackWall", shelter, new Vector3(-1.1f, 1.45f, 0f), new Vector3(0.14f, 2.7f, 8.6f), matShelterFrame, true);
                         CreateBox("PostFL", shelter, new Vector3(0.95f, 1.45f, -3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
-                        CreateBox("PostFR", shelter, new Vector3(0.95f, 1.45f,  3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
+                        CreateBox("PostFR", shelter, new Vector3(0.95f, 1.45f, 3.9f), new Vector3(0.16f, 2.9f, 0.16f), matShelterFrame, true);
                         var roof = CreateBox("ShelterRoof", shelter, new Vector3(0f, 3.02f, 0f), new Vector3(2.95f, 0.20f, 9.2f), matShelterRoof, false);
                         roof.transform.localRotation = Quaternion.Euler(0f, 0f, -6f);
                         CreateBox("BenchSeat", shelter, new Vector3(-0.45f, 0.55f, 0f), new Vector3(0.65f, 0.14f, 6.0f), matBench, true);
@@ -1640,7 +1641,7 @@ namespace KenyaStreetSim.Editor
                     roadParcel.SetParent(stageGo.transform, false);
                     roadParcel.localPosition = new Vector3(-4.20f, 0.38f, 3.35f);
                     CreateBox("ParcelCarton", roadParcel, Vector3.zero, new Vector3(0.54f, 0.40f, 0.46f), matRoadParcel, false);
-                    CreateBox("ParcelTape",   roadParcel, new Vector3(0f, 0.205f, 0f), new Vector3(0.55f, 0.02f, 0.11f), matRoadTape, false);
+                    CreateBox("ParcelTape", roadParcel, new Vector3(0f, 0.205f, 0f), new Vector3(0.55f, 0.02f, 0.11f), matRoadTape, false);
                     zone.parcelProp = roadParcel;
                 }
 
@@ -1700,8 +1701,8 @@ namespace KenyaStreetSim.Editor
 
             // Crisp side lines + front/rear stop bars
             guides.Add(CreateBox("BayLineL", bayRoot, new Vector3(-halfW, 0.01f, 0f), new Vector3(0.18f, 0.02f, halfL * 2f), matBayGuide, false).GetComponent<Renderer>());
-            guides.Add(CreateBox("BayLineR", bayRoot, new Vector3( halfW, 0.01f, 0f), new Vector3(0.18f, 0.02f, halfL * 2f), matBayGuide, false).GetComponent<Renderer>());
-            guides.Add(CreateBox("BayStopF", bayRoot, new Vector3(0f, 0.01f,  halfL), new Vector3(halfW * 2f + 0.18f, 0.02f, 0.24f), matBayGuide, false).GetComponent<Renderer>());
+            guides.Add(CreateBox("BayLineR", bayRoot, new Vector3(halfW, 0.01f, 0f), new Vector3(0.18f, 0.02f, halfL * 2f), matBayGuide, false).GetComponent<Renderer>());
+            guides.Add(CreateBox("BayStopF", bayRoot, new Vector3(0f, 0.01f, halfL), new Vector3(halfW * 2f + 0.18f, 0.02f, 0.24f), matBayGuide, false).GetComponent<Renderer>());
             guides.Add(CreateBox("BayStopB", bayRoot, new Vector3(0f, 0.01f, -halfL), new Vector3(halfW * 2f + 0.18f, 0.02f, 0.24f), matBayGuide, false).GetComponent<Renderer>());
 
             // 4 sleek vertical BUSSID-style Corner Alignment Beacons (glow AMBER on approach -> EMERALD GREEN when aligned!)
@@ -1741,12 +1742,12 @@ namespace KenyaStreetSim.Editor
             otcRoot.localRotation = Quaternion.identity;
 
             var matConcrete = GetMat("OtcStationApronConcrete", new Color(0.46f, 0.48f, 0.50f), 0.20f, 0f, null, texCabroAlb, texCabroNrm, new Vector2(8f, 14f), 1.0f);
-            var matSafeGrn  = GetMat("OtcMpesaGreen", new Color(0.14f, 0.62f, 0.24f), 0.45f, 0.05f);
-            var matWhiteW   = GetMat("OtcKioskWhite", new Color(0.92f, 0.93f, 0.94f), 0.35f, 0f);
-            var matCafeRed  = GetMat("OtcCafeRed",    new Color(0.76f, 0.18f, 0.14f), 0.42f, 0.06f);
-            var matWood     = GetMat("OtcKioskTimber", new Color(0.46f, 0.30f, 0.18f), 0.18f, 0f);
-            var matBlue     = GetMat("OtcParcelBlue",  new Color(0.14f, 0.32f, 0.62f), 0.48f, 0.10f);
-            var matUmbYel   = GetMat("OtcUmbrellaYel", new Color(0.90f, 0.66f, 0.12f), 0.25f, 0f);
+            var matSafeGrn = GetMat("OtcMpesaGreen", new Color(0.14f, 0.62f, 0.24f), 0.45f, 0.05f);
+            var matWhiteW = GetMat("OtcKioskWhite", new Color(0.92f, 0.93f, 0.94f), 0.35f, 0f);
+            var matCafeRed = GetMat("OtcCafeRed", new Color(0.76f, 0.18f, 0.14f), 0.42f, 0.06f);
+            var matWood = GetMat("OtcKioskTimber", new Color(0.46f, 0.30f, 0.18f), 0.18f, 0f);
+            var matBlue = GetMat("OtcParcelBlue", new Color(0.14f, 0.32f, 0.62f), 0.48f, 0.10f);
+            var matUmbYel = GetMat("OtcUmbrellaYel", new Color(0.90f, 0.66f, 0.12f), 0.25f, 0f);
             var matBoxBrown = GetMat("KenyaParcelCardboard", Palette.Hex("#BA854B"), 0.16f);
 
             // 1. Extended solid concrete terminus apron strictly on the OFF-ROAD side (x < 0 and beyond IN/OUT ramps at |z| > 18)
@@ -1758,12 +1759,12 @@ namespace KenyaStreetSim.Editor
             }
 
             // 2. MULTIPLE PARKED BUSES & VEHICLES IN OTHER BAYS (Bays 2, 3, 4 + Matatu/Taxi/Boda Feeder Stage — NEVER blocking Bay 1!)
-            var manPrefab  = AssetDatabase.LoadAssetAtPath<GameObject>(ManCoachAssetPath);
-            var savPrefab  = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedCoachAssetPath);
+            var manPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ManCoachAssetPath);
+            var savPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedCoachAssetPath);
             var marcPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedMarcopoloG8AssetPath);
-            var matatuP    = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedMatatuAssetPath);
-            var bodaP      = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_BodaBoda_Motorbike.glb");
-            var tukP       = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_TukTuk_Rickshaw.glb");
+            var matatuP = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedMatatuAssetPath);
+            var bodaP = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_BodaBoda_Motorbike.glb");
+            var tukP = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_TukTuk_Rickshaw.glb");
             GameObject carP = (realTrafficDropPrefabs != null && realTrafficDropPrefabs.Count > 0) ? realTrafficDropPrefabs[hubIdx % realTrafficDropPrefabs.Count] : null;
 
             // Other Long-Distance Coaches parked cleanly in Bays 2, 3 & 4 (wide 4m+ clearance from station portal columns & kiosks!)
@@ -2196,7 +2197,7 @@ namespace KenyaStreetSim.Editor
             float span = safeHalfSpan * 2f + 0.8f;
             var legLGo = CreateCylinder("LegL", tr, new Vector3(-safeHalfSpan, 4.15f, 0f), new Vector3(0.38f, 4.15f, 0.38f), matSteel);
             legLGo.AddComponent<BoxCollider>();
-            var legRGo = CreateCylinder("LegR", tr, new Vector3( safeHalfSpan, 4.15f, 0f), new Vector3(0.38f, 4.15f, 0.38f), matSteel);
+            var legRGo = CreateCylinder("LegR", tr, new Vector3(safeHalfSpan, 4.15f, 0f), new Vector3(0.38f, 4.15f, 0.38f), matSteel);
             legRGo.AddComponent<BoxCollider>();
             CreateBox("CrossTrussTop", tr, new Vector3(0f, 8.10f, 0f), new Vector3(span, 0.36f, 0.42f), matSteel, false);
             CreateBox("CrossTrussBot", tr, new Vector3(0f, 7.10f, 0f), new Vector3(span, 0.28f, 0.42f), matSteel, false);
@@ -2474,7 +2475,7 @@ namespace KenyaStreetSim.Editor
             //    3. Stainless-Steel Dairy Milk Tankers in KENYA MILK ZONES (Eldoret, Nakuru, Naivasha, Kericho, Bomet!)
             //    4. Non-Drivable AI Kenya Police Land Cruiser 79 Highway Patrol Cruisers with flashing beacons!
             var bodaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_BodaBoda_Motorbike.glb");
-            var tukPrefab  = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_TukTuk_Rickshaw.glb");
+            var tukPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_TukTuk_Rickshaw.glb");
             var milkPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Milk_Tanker_Truck.glb");
 
             if (bodaPrefab != null)
@@ -2558,8 +2559,8 @@ namespace KenyaStreetSim.Editor
             if (hiluxPolPrefab != null)
             {
                 var matPolWhite = GetMat("KenyaPoliceTrafficWhite", new Color(0.95f, 0.96f, 0.98f), 0.72f, 0.14f);
-                var matPolBlue  = GetMat("KenyaPoliceBeaconBlue",   new Color(0.10f, 0.45f, 1.00f), 0.85f, 0.10f, new Color(0.10f, 0.45f, 1.0f) * 3.5f);
-                var matPolRed   = GetMat("KenyaPoliceBeaconRed",    new Color(0.98f, 0.12f, 0.10f), 0.85f, 0.10f, new Color(0.98f, 0.12f, 0.1f) * 3.5f);
+                var matPolBlue = GetMat("KenyaPoliceBeaconBlue", new Color(0.10f, 0.45f, 1.00f), 0.85f, 0.10f, new Color(0.10f, 0.45f, 1.0f) * 3.5f);
+                var matPolRed = GetMat("KenyaPoliceBeaconRed", new Color(0.98f, 0.12f, 0.10f), 0.85f, 0.10f, new Color(0.98f, 0.12f, 0.1f) * 3.5f);
                 (string tag, int hIdx, bool fwd, float startN, float lane)[] patrolUnits =
                 {
                     ("NairobiExpressPolice", 0,  true,  0.55f, 4.2f),
@@ -2578,7 +2579,7 @@ namespace KenyaStreetSim.Editor
                             r.sharedMaterial = matPolWhite;
                     }
                     var lbL = CreateBox("PoliceLightbarL", ai.transform, new Vector3(-0.32f, 1.98f, 0.15f), new Vector3(0.54f, 0.14f, 0.24f), matPolBlue, false);
-                    var lbR = CreateBox("PoliceLightbarR", ai.transform, new Vector3( 0.32f, 1.98f, 0.15f), new Vector3(0.54f, 0.14f, 0.24f), matPolRed,  false);
+                    var lbR = CreateBox("PoliceLightbarR", ai.transform, new Vector3(0.32f, 1.98f, 0.15f), new Vector3(0.54f, 0.14f, 0.24f), matPolRed, false);
                     ai.isPolicePatrolUnit = true;
                     ai.policeLightbarL = lbL.GetComponent<Renderer>();
                     ai.policeLightbarR = lbR.GetComponent<Renderer>();
@@ -2593,12 +2594,12 @@ namespace KenyaStreetSim.Editor
 
             // E) AI KENYAN INTERCITY BUSES & COACHES (All other Kenyan coaches run naturally as live highway traffic!)
             var aiCoachAssets = new List<(GameObject prefab, string tag, float len)>();
-            var aiManP  = AssetDatabase.LoadAssetAtPath<GameObject>(ManCoachAssetPath);
+            var aiManP = AssetDatabase.LoadAssetAtPath<GameObject>(ManCoachAssetPath);
             var aiMarcP = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedMarcopoloG8AssetPath);
-            var aiSavP  = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedCoachAssetPath);
-            if (aiManP != null)  aiCoachAssets.Add((aiManP,  "MAN_Express",       13.6f));
-            if (aiMarcP != null) aiCoachAssets.Add((aiMarcP, "Marcopolo_DD",      14.2f));
-            if (aiSavP != null)  aiCoachAssets.Add((aiSavP,  "Savanna_Intercity", 13.4f));
+            var aiSavP = AssetDatabase.LoadAssetAtPath<GameObject>(OwnedCoachAssetPath);
+            if (aiManP != null) aiCoachAssets.Add((aiManP, "MAN_Express", 13.6f));
+            if (aiMarcP != null) aiCoachAssets.Add((aiMarcP, "Marcopolo_DD", 14.2f));
+            if (aiSavP != null) aiCoachAssets.Add((aiSavP, "Savanna_Intercity", 13.4f));
 
             if (aiCoachAssets.Count > 0)
             {
@@ -2684,13 +2685,13 @@ namespace KenyaStreetSim.Editor
                 var ws = CreateBox("FrontWindshield", go.transform, new Vector3(0f, 1.20f, 0.78f), new Vector3(1.46f, 0.48f, 0.08f), matGlass, false);
                 ws.transform.localRotation = Quaternion.Euler(-48f, 0f, 0f);
                 CreateBox("FrontGrille", go.transform, new Vector3(0f, 0.62f, 2.21f), new Vector3(0.96f, 0.22f, 0.06f), matBlackTrim, false);
-                CreateBox("ChromeBar",   go.transform, new Vector3(0f, 0.66f, 2.24f), new Vector3(0.86f, 0.05f, 0.03f), matChrome, false);
+                CreateBox("ChromeBar", go.transform, new Vector3(0f, 0.66f, 2.24f), new Vector3(0.86f, 0.05f, 0.03f), matChrome, false);
                 CreateBox("FrontBumper", go.transform, new Vector3(0f, 0.40f, 2.18f), new Vector3(1.64f, 0.20f, 0.18f), matBlackTrim, false);
-                CreateBox("RearBumper",  go.transform, new Vector3(0f, 0.42f, -2.18f), new Vector3(1.64f, 0.20f, 0.16f), matBlackTrim, false);
+                CreateBox("RearBumper", go.transform, new Vector3(0f, 0.42f, -2.18f), new Vector3(1.64f, 0.20f, 0.16f), matBlackTrim, false);
                 CreateBox("HeadL", go.transform, new Vector3(-0.62f, 0.70f, 2.20f), new Vector3(0.32f, 0.15f, 0.07f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.62f, 0.70f, 2.20f), new Vector3(0.32f, 0.15f, 0.07f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.62f, 0.70f, 2.20f), new Vector3(0.32f, 0.15f, 0.07f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.66f, 0.80f, -2.21f), new Vector3(0.28f, 0.20f, 0.06f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.66f, 0.80f, -2.21f), new Vector3(0.28f, 0.20f, 0.06f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.66f, 0.80f, -2.21f), new Vector3(0.28f, 0.20f, 0.06f), matTail, false);
                 CreateBox("PlateF", go.transform, new Vector3(0f, 0.44f, 2.27f), new Vector3(0.48f, 0.12f, 0.02f), matPlate, false);
                 CreateBox("PlateR", go.transform, new Vector3(0f, 0.56f, -2.24f), new Vector3(0.48f, 0.12f, 0.02f), matPlate, false);
 
@@ -2707,15 +2708,15 @@ namespace KenyaStreetSim.Editor
                 var ws = CreateBox("SuvWindshield", go.transform, new Vector3(0f, 1.50f, 0.82f), new Vector3(1.62f, 0.62f, 0.08f), matGlass, false);
                 ws.transform.localRotation = Quaternion.Euler(-38f, 0f, 0f);
                 CreateBox("RoofRailL", go.transform, new Vector3(-0.68f, 1.90f, -0.70f), new Vector3(0.06f, 0.07f, 2.35f), matBlackTrim, false);
-                CreateBox("RoofRailR", go.transform, new Vector3( 0.68f, 1.90f, -0.70f), new Vector3(0.06f, 0.07f, 2.35f), matBlackTrim, false);
+                CreateBox("RoofRailR", go.transform, new Vector3(0.68f, 1.90f, -0.70f), new Vector3(0.06f, 0.07f, 2.35f), matBlackTrim, false);
                 CreateCylinder("RearSpareCover", go.transform, new Vector3(0f, 1.02f, -2.44f), new Vector3(0.76f, 0.12f, 0.76f), matBlackTrim);
                 go.transform.Find("RearSpareCover").localRotation = Quaternion.Euler(90f, 0f, 0f);
                 CreateBox("SuvGrille", go.transform, new Vector3(0f, 0.88f, 2.36f), new Vector3(1.06f, 0.34f, 0.08f), matChrome, false);
                 CreateBox("SuvBumper", go.transform, new Vector3(0f, 0.54f, 2.36f), new Vector3(1.82f, 0.24f, 0.20f), matBlackTrim, false);
                 CreateBox("HeadL", go.transform, new Vector3(-0.68f, 0.94f, 2.35f), new Vector3(0.34f, 0.20f, 0.08f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.68f, 0.94f, 2.35f), new Vector3(0.34f, 0.20f, 0.08f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.68f, 0.94f, 2.35f), new Vector3(0.34f, 0.20f, 0.08f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.74f, 1.04f, -2.38f), new Vector3(0.24f, 0.38f, 0.08f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.74f, 1.04f, -2.38f), new Vector3(0.24f, 0.38f, 0.08f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.74f, 1.04f, -2.38f), new Vector3(0.24f, 0.38f, 0.08f), matTail, false);
                 CreateBox("PlateF", go.transform, new Vector3(0f, 0.56f, 2.47f), new Vector3(0.50f, 0.13f, 0.02f), matPlate, false);
 
                 wheels = CreateOwnedLathedWheelSet(go.transform, 0.94f, 1.48f, -1.46f, 0.42f, 1.18f, matTire, matRim);
@@ -2731,14 +2732,14 @@ namespace KenyaStreetSim.Editor
                 var ws = CreateBox("PickupWindshield", go.transform, new Vector3(0f, 1.46f, 0.94f), new Vector3(1.58f, 0.56f, 0.08f), matGlass, false);
                 ws.transform.localRotation = Quaternion.Euler(-40f, 0f, 0f);
                 CreateBox("BedRollbarL", go.transform, new Vector3(-0.82f, 1.44f, -0.92f), new Vector3(0.08f, 0.52f, 0.08f), matBlackTrim, false);
-                CreateBox("BedRollbarR", go.transform, new Vector3( 0.82f, 1.44f, -0.92f), new Vector3(0.08f, 0.52f, 0.08f), matBlackTrim, false);
+                CreateBox("BedRollbarR", go.transform, new Vector3(0.82f, 1.44f, -0.92f), new Vector3(0.08f, 0.52f, 0.08f), matBlackTrim, false);
                 CreateBox("BedRollbarTop", go.transform, new Vector3(0f, 1.68f, -0.92f), new Vector3(1.70f, 0.08f, 0.08f), matBlackTrim, false);
                 CreateBox("BedLiner", go.transform, new Vector3(0f, 1.12f, -1.68f), new Vector3(1.62f, 0.14f, 1.66f), matBlackTrim, false);
                 CreateBox("PickupGrille", go.transform, new Vector3(0f, 0.86f, 2.54f), new Vector3(1.04f, 0.30f, 0.08f), matChrome, false);
                 CreateBox("HeadL", go.transform, new Vector3(-0.68f, 0.90f, 2.53f), new Vector3(0.32f, 0.18f, 0.08f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.68f, 0.90f, 2.53f), new Vector3(0.32f, 0.18f, 0.08f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.68f, 0.90f, 2.53f), new Vector3(0.32f, 0.18f, 0.08f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.78f, 0.94f, -2.55f), new Vector3(0.18f, 0.36f, 0.08f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.78f, 0.94f, -2.55f), new Vector3(0.18f, 0.36f, 0.08f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.78f, 0.94f, -2.55f), new Vector3(0.18f, 0.36f, 0.08f), matTail, false);
                 CreateBox("PlateF", go.transform, new Vector3(0f, 0.56f, 2.60f), new Vector3(0.50f, 0.13f, 0.02f), matPlate, false);
 
                 wheels = CreateOwnedLathedWheelSet(go.transform, 0.92f, 1.62f, -1.58f, 0.42f, 1.18f, matTire, matRim);
@@ -2750,7 +2751,7 @@ namespace KenyaStreetSim.Editor
             else // Sculpted Kenyan 14-Seater PSV Matatu (Iconic Yellow Belt!)
             {
                 var matYellowBelt = GetMat("MatatuStripeYellow", Palette.MatatuStripeYellow, 0.58f, 0.12f);
-                var matTealLower  = GetMat("MatatuAccentTeal", Palette.MatatuAccentTeal, 0.68f, 0.18f);
+                var matTealLower = GetMat("MatatuAccentTeal", Palette.MatatuAccentTeal, 0.68f, 0.18f);
                 CreateCustomMesh("SculptedMatatuShell", go.transform, Vector3.zero, Quaternion.identity, Vector3.one, KenyaOwnedTrafficMeshFactory.MatatuVanMesh, matBody, false);
                 CreateBox("PsvYellowBelt", go.transform, new Vector3(0f, 1.08f, -0.08f), new Vector3(1.99f, 0.22f, 4.66f), matYellowBelt, false);
                 CreateBox("MatatuLowerTrim", go.transform, new Vector3(0f, 0.66f, -0.08f), new Vector3(1.97f, 0.44f, 4.62f), matTealLower, false);
@@ -2759,9 +2760,9 @@ namespace KenyaStreetSim.Editor
                 ws.transform.localRotation = Quaternion.Euler(-24f, 0f, 0f);
                 CreateBox("MatatuBullbar", go.transform, new Vector3(0f, 0.62f, 2.55f), new Vector3(1.56f, 0.34f, 0.10f), matChrome, false);
                 CreateBox("HeadL", go.transform, new Vector3(-0.68f, 0.86f, 2.50f), new Vector3(0.34f, 0.20f, 0.08f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.68f, 0.86f, 2.50f), new Vector3(0.34f, 0.20f, 0.08f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.68f, 0.86f, 2.50f), new Vector3(0.34f, 0.20f, 0.08f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.74f, 0.96f, -2.55f), new Vector3(0.24f, 0.44f, 0.08f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.74f, 0.96f, -2.55f), new Vector3(0.24f, 0.44f, 0.08f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.74f, 0.96f, -2.55f), new Vector3(0.24f, 0.44f, 0.08f), matTail, false);
                 CreateBox("PlateF", go.transform, new Vector3(0f, 0.50f, 2.61f), new Vector3(0.52f, 0.14f, 0.02f), matPlate, false);
 
                 wheels = CreateOwnedLathedWheelSet(go.transform, 0.94f, 1.54f, -1.52f, 0.38f, 1.06f, matTire, matRim);
@@ -2789,7 +2790,7 @@ namespace KenyaStreetSim.Editor
                     wPivot.SetParent(parent, false);
                     wPivot.localPosition = new Vector3(side * halfTrack, radius, zs[a]);
                     CreateCustomMesh("Tire", wPivot, Vector3.zero, Quaternion.identity, Vector3.one * meshScale, KenyaOwnedTrafficMeshFactory.CarTireMesh, matTire, false);
-                    CreateCustomMesh("Rim",  wPivot, Vector3.zero, Quaternion.identity, Vector3.one * meshScale, KenyaOwnedTrafficMeshFactory.CarRimMesh, matRim, false);
+                    CreateCustomMesh("Rim", wPivot, Vector3.zero, Quaternion.identity, Vector3.one * meshScale, KenyaOwnedTrafficMeshFactory.CarRimMesh, matRim, false);
                     list[idx++] = wPivot;
                 }
             }
@@ -3038,9 +3039,9 @@ namespace KenyaStreetSim.Editor
                 var ws = CreateBox("FrontWindshield", go.transform, new Vector3(0f, 1.64f, 2.25f), new Vector3(1.74f, 0.68f, 0.10f), matGlass, false);
                 ws.transform.localRotation = Quaternion.Euler(-22f, 0f, 0f);
                 CreateBox("HeadL", go.transform, new Vector3(-0.66f, 0.80f, 2.52f), new Vector3(0.32f, 0.18f, 0.08f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.66f, 0.80f, 2.52f), new Vector3(0.32f, 0.18f, 0.08f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.66f, 0.80f, 2.52f), new Vector3(0.32f, 0.18f, 0.08f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.72f, 0.90f, -2.54f), new Vector3(0.24f, 0.42f, 0.08f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.72f, 0.90f, -2.54f), new Vector3(0.24f, 0.42f, 0.08f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.72f, 0.90f, -2.54f), new Vector3(0.24f, 0.42f, 0.08f), matTail, false);
 
                 wheels = CreateTrafficWheelSet(go.transform, 0.96f, 1.52f, -1.48f, 0.36f, matTire, matRim);
                 col.center = new Vector3(0f, 1.15f, 0f);
@@ -3057,9 +3058,9 @@ namespace KenyaStreetSim.Editor
                 CreateCustomMesh("SculptedSedanShell", go.transform, Vector3.zero, Quaternion.identity, Vector3.one, KenyaSculptedMeshFactory.SedanBodyMesh, matCar, false);
                 CreateBox("CabinGlass", go.transform, new Vector3(0f, 1.24f, -0.35f), new Vector3(1.76f, 0.44f, 1.95f), matGlass, false);
                 CreateBox("HeadL", go.transform, new Vector3(-0.62f, 0.66f, 2.22f), new Vector3(0.32f, 0.16f, 0.08f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.62f, 0.66f, 2.22f), new Vector3(0.32f, 0.16f, 0.08f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.62f, 0.66f, 2.22f), new Vector3(0.32f, 0.16f, 0.08f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.62f, 0.74f, -2.22f), new Vector3(0.30f, 0.18f, 0.08f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.62f, 0.74f, -2.22f), new Vector3(0.30f, 0.18f, 0.08f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.62f, 0.74f, -2.22f), new Vector3(0.30f, 0.18f, 0.08f), matTail, false);
 
                 wheels = CreateTrafficWheelSet(go.transform, 0.90f, 1.32f, -1.32f, 0.34f, matTire, matRim);
                 col.center = new Vector3(0f, 0.88f, 0f);
@@ -3076,9 +3077,9 @@ namespace KenyaStreetSim.Editor
                 CreateBox("CabGlass", go.transform, new Vector3(0f, 1.78f, 3.12f), new Vector3(1.92f, 0.78f, 0.10f), matGlass, false);
                 CreateBox("CargoBox", go.transform, new Vector3(0f, 1.88f, -0.95f), new Vector3(2.24f, 2.35f, 4.15f), matBox, false);
                 CreateBox("HeadL", go.transform, new Vector3(-0.78f, 0.85f, 3.14f), new Vector3(0.32f, 0.20f, 0.08f), matHeadlight, false);
-                CreateBox("HeadR", go.transform, new Vector3( 0.78f, 0.85f, 3.14f), new Vector3(0.32f, 0.20f, 0.08f), matHeadlight, false);
+                CreateBox("HeadR", go.transform, new Vector3(0.78f, 0.85f, 3.14f), new Vector3(0.32f, 0.20f, 0.08f), matHeadlight, false);
                 CreateBox("TailL", go.transform, new Vector3(-0.85f, 0.95f, -3.04f), new Vector3(0.32f, 0.20f, 0.08f), matTail, false);
-                CreateBox("TailR", go.transform, new Vector3( 0.85f, 0.95f, -3.04f), new Vector3(0.32f, 0.20f, 0.08f), matTail, false);
+                CreateBox("TailR", go.transform, new Vector3(0.85f, 0.95f, -3.04f), new Vector3(0.32f, 0.20f, 0.08f), matTail, false);
 
                 wheels = CreateTrafficWheelSet(go.transform, 1.05f, 2.15f, -1.55f, 0.44f, matTire, matRim);
                 col.center = new Vector3(0f, 1.55f, 0.05f);
@@ -3123,19 +3124,19 @@ namespace KenyaStreetSim.Editor
             {
                 brandName = safe ? "TOTALX ENERGY" : "TOTALENERGIES";
                 primaryCol = Palette.Hex("#E3242B");
-                stripeCol  = Palette.Hex("#F59E0B");
+                stripeCol = Palette.Hex("#F59E0B");
             }
             else if (brandKind == 1)
             {
                 brandName = safe ? "RUBIX ENERGY" : "RUBIS ENERGY";
                 primaryCol = Palette.Hex("#0F8A4B");
-                stripeCol  = Palette.Hex("#D4262C");
+                stripeCol = Palette.Hex("#D4262C");
             }
             else
             {
                 brandName = safe ? "SAVANNA FUEL" : "SHELL KENYA";
                 primaryCol = Palette.Hex("#F5B800");
-                stripeCol  = Palette.Hex("#DC2626");
+                stripeCol = Palette.Hex("#DC2626");
             }
 
             string fullLabel = $"{brandName} {townLabel}";
@@ -3152,7 +3153,7 @@ namespace KenyaStreetSim.Editor
 
             var matConcrete = GetMat("StationConcrete", Palette.Sidewalk, 0.25f, 0f, null, texCabroAlb, texCabroNrm, new Vector2(6f, 8f), 1.0f);
             var matPrimary = GetMat($"FuelBrandPri_{brandKind}", primaryCol, 0.55f, 0.15f);
-            var matStripe  = GetMat($"FuelBrandStr_{brandKind}", stripeCol, 0.55f, 0.15f);
+            var matStripe = GetMat($"FuelBrandStr_{brandKind}", stripeCol, 0.55f, 0.15f);
             var matWhite = GetMat("RubisWhite", Palette.EnaBodyWhite, 0.55f);
             var matDark = GetMat("StationDark", Palette.SignalHousing, 0.4f, 0.4f);
             var matGlow = GetMat("CanopyLightGlow", Palette.LampGlow, 0.7f, 0f, Palette.LampGlow * 2.8f);
@@ -3217,8 +3218,8 @@ namespace KenyaStreetSim.Editor
 
                 // Proper Paved Petrol Station ENTRY (IN) & EXIT (OUT) Slip-Lanes connecting cleanly to the highway!
                 var matSlipTarmac = GetMat("KenyaHighwayTarmac", Palette.Hex("#969BA3"), 0.16f, 0f, null, texTarmacAlb, texTarmacNrm, new Vector2(1.4f, 1.4f), 1.55f);
-                var matSlipWhite  = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
-                var matSlipGreen  = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
+                var matSlipWhite = GetMat("RoadLineWhite", Palette.RoadLineWhite, 0.15f);
+                var matSlipGreen = GetMat("KenhaGreen", Palette.Hex("#0E6B3A"), 0.42f);
                 KenyaCityAndInfraBuilder.BuildPetrolStationSlipLanes(root, matSlipTarmac, matSlipWhite, matSlipGreen, matDark);
                 return;
             }
@@ -3453,9 +3454,9 @@ namespace KenyaStreetSim.Editor
                 {
                     float wx = -(widthFront - 2.0f) * 0.5f + step * (w + 0.5f);
                     CreateBox($"WinLintel_{f}_{w}", b, new Vector3(wx, fy + 2.48f, frontZ + 0.10f), new Vector3(1.88f, 0.14f, 0.22f), matTrim, false);
-                    CreateBox($"WinSill_{f}_{w}",   b, new Vector3(wx, fy + 0.84f, frontZ + 0.12f), new Vector3(1.84f, 0.12f, 0.24f), matTrim, false);
-                    CreateBox($"WinFrame_{f}_{w}",  b, new Vector3(wx, fy + 1.65f, frontZ + 0.05f), new Vector3(1.68f, 1.58f, 0.14f), matFrame, false);
-                    CreateBox($"WinGlass_{f}_{w}",  b, new Vector3(wx, fy + 1.65f, frontZ + 0.09f), new Vector3(1.42f, 1.32f, 0.10f), matGlass, false);
+                    CreateBox($"WinSill_{f}_{w}", b, new Vector3(wx, fy + 0.84f, frontZ + 0.12f), new Vector3(1.84f, 0.12f, 0.24f), matTrim, false);
+                    CreateBox($"WinFrame_{f}_{w}", b, new Vector3(wx, fy + 1.65f, frontZ + 0.05f), new Vector3(1.68f, 1.58f, 0.14f), matFrame, false);
+                    CreateBox($"WinGlass_{f}_{w}", b, new Vector3(wx, fy + 1.65f, frontZ + 0.09f), new Vector3(1.42f, 1.32f, 0.10f), matGlass, false);
                 }
             }
 
@@ -3744,7 +3745,7 @@ namespace KenyaStreetSim.Editor
                 // 100% STOCK SCANIA LIGHTS & DOORS (ZERO glued-on fake light boxes, ZERO fake protruding doors!):
                 // Wire directly to Scania's own sculpted factory Headlamps, Foglights, Rear Tail/Brake LEDs, Reverse Lights & Stock Indicators!
                 var scaniaHeadList = new List<Renderer>();
-                var scaniaRevList  = new List<Renderer>();
+                var scaniaRevList = new List<Renderer>();
                 Transform scaniaStockFrontDoor = null;
                 foreach (var t in scaniaInst.GetComponentsInChildren<Transform>(true))
                 {
@@ -3767,7 +3768,7 @@ namespace KenyaStreetSim.Editor
                 }
 
                 var spotL = CreateHeadlightSpot(root.transform, "HeadlightBeamL", new Vector3(-1.02f, 1.12f, 7.36f));
-                var spotR = CreateHeadlightSpot(root.transform, "HeadlightBeamR", new Vector3( 1.02f, 1.12f, 7.36f));
+                var spotR = CreateHeadlightSpot(root.transform, "HeadlightBeamR", new Vector3(1.02f, 1.12f, 7.36f));
                 ctrl.headlightSpots = new[] { spotL, spotR };
                 ctrl.headlightRenderers = scaniaHeadList.ToArray();
                 ctrl.brakeLightRenderers = brakeRenderers.ToArray();
@@ -3845,11 +3846,11 @@ namespace KenyaStreetSim.Editor
                 }
 
                 // BOTH WORKING LIVE REAR-VIEW SIDE MIRRORS (Exterior Mirrors + Scania 2026 Left & Right A-Pillar Digital Mirror Monitors!)
-                var mirrorLGlass = BuildLiveSideMirrorHousing(body, "LiveMirrorLeft",  new Vector3(-1.58f, 2.06f, 6.90f), new Vector3(-1.26f, 2.16f, 6.72f), new Vector3(0f, 24f, 0f),  new Vector2(0.24f, 0.48f), matBlack, matChrome);
-                var mirrorRGlass = BuildLiveSideMirrorHousing(body, "LiveMirrorRight", new Vector3( 1.50f, 2.06f, 7.50f), new Vector3( 1.24f, 2.16f, 7.05f), new Vector3(0f, -26f, 0f), new Vector2(0.26f, 0.50f), matBlack, matChrome);
+                var mirrorLGlass = BuildLiveSideMirrorHousing(body, "LiveMirrorLeft", new Vector3(-1.58f, 2.06f, 6.90f), new Vector3(-1.26f, 2.16f, 6.72f), new Vector3(0f, 24f, 0f), new Vector2(0.24f, 0.48f), matBlack, matChrome);
+                var mirrorRGlass = BuildLiveSideMirrorHousing(body, "LiveMirrorRight", new Vector3(1.50f, 2.06f, 7.50f), new Vector3(1.24f, 2.16f, 7.05f), new Vector3(0f, -26f, 0f), new Vector2(0.26f, 0.50f), matBlack, matChrome);
                 // Scania 2026 Interior A-Pillar Digital Mirror Monitors hugging Left & Right A-pillars cleanly inside driver's windshield FOV!
-                var digiLGlass = BuildDigitalPillarMirror(body, "ScaniaDigitalMirrorLeft",  new Vector3(-1.14f, 2.04f, 6.62f), new Vector3(0f,  26f, 0f), new Vector2(0.20f, 0.40f), matBlack, matChrome);
-                var digiRGlass = BuildDigitalPillarMirror(body, "ScaniaDigitalMirrorRight", new Vector3( 0.96f, 2.04f, 6.66f), new Vector3(0f, -34f, 0f), new Vector2(0.22f, 0.42f), matBlack, matChrome);
+                var digiLGlass = BuildDigitalPillarMirror(body, "ScaniaDigitalMirrorLeft", new Vector3(-1.14f, 2.04f, 6.62f), new Vector3(0f, 26f, 0f), new Vector2(0.20f, 0.40f), matBlack, matChrome);
+                var digiRGlass = BuildDigitalPillarMirror(body, "ScaniaDigitalMirrorRight", new Vector3(0.96f, 2.04f, 6.66f), new Vector3(0f, -34f, 0f), new Vector2(0.22f, 0.42f), matBlack, matChrome);
 
                 var mirrorCamL = new GameObject("MirrorCamAnchorL").transform;
                 mirrorCamL.SetParent(root.transform, false);
@@ -4073,34 +4074,43 @@ namespace KenyaStreetSim.Editor
             chassisCol.size = new Vector3(halfW * 1.92f, fullH * 0.78f, halfL * 1.94f);
 
             bool isOwnedBlenderHero = goName.StartsWith("Savanna_", System.StringComparison.OrdinalIgnoreCase)
-                                   || goName.StartsWith("Marcopolo_G8_", System.StringComparison.OrdinalIgnoreCase);
+                                   || goName.StartsWith("Marcopolo_G8_", System.StringComparison.OrdinalIgnoreCase)
+                                   || goName.StartsWith("ENA_Coach_", System.StringComparison.OrdinalIgnoreCase);
             bool isMarcopoloDDHero = goName.StartsWith("Marcopolo_G8_", System.StringComparison.OrdinalIgnoreCase);
+            bool isCustomEnaHero = goName.StartsWith("ENA_Coach_", System.StringComparison.OrdinalIgnoreCase);
 
             var matLampPodDark = GetMat("CoachLampHousingDark", new Color(0.08f, 0.09f, 0.11f), 0.85f, 0.65f);
-            var matDrlBarMod   = GetMat("CoachDrlCrystal",      new Color(0.95f, 0.98f, 1.00f), 0.92f, 0.05f, new Color(0.95f, 0.98f, 1.00f) * 1.4f);
-            var matRevLensMod  = GetMat("ReverseLightWhite",    new Color(0.86f, 0.90f, 0.96f), 0.88f, 0.10f, Color.black);
+            var matDrlBarMod = GetMat("CoachDrlCrystal", new Color(0.95f, 0.98f, 1.00f), 0.92f, 0.05f, new Color(0.95f, 0.98f, 1.00f) * 1.4f);
+            var matRevLensMod = GetMat("ReverseLightWhite", new Color(0.86f, 0.90f, 0.96f), 0.88f, 0.10f, Color.black);
 
-            // 100% STOCK FACTORY LIGHTS ON MAN LION'S COACH & MARCOPOLO 1800 DD (ZERO bolted-on fake external light boxes!)
+            // 100% STOCK FACTORY LIGHTS ON MAN LION'S COACH, MARCOPOLO 1800 DD & CUSTOM BLENDER ENA COACH!
             if (isOwnedBlenderHero)
             {
                 var hList = new List<Renderer>();
                 var bList = new List<Renderer>();
+                var rList = new List<Renderer>();
                 var lInd = new List<Renderer>();
                 var rInd = new List<Renderer>();
                 foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
                 {
                     string rn = r.name;
                     bool matched = false;
-                    // Match BOTH Marcopolo stock bulbs (HeadL_*, Tail_*, IndF/R_*) AND MAN stock LEDs (MAN_HeadLED_*, MAN_FogLamp_*, RearTailLED_*, MAN_FrontInd_*, RearIndLED_*)!
+                    // Match Custom Blender ENA Coach lights (Lights_Headlights, Lights_Brake, Lights_Reverse) + Marcopolo + MAN!
                     if (rn.StartsWith("HeadL_") || rn.StartsWith("DRL_") || rn.StartsWith("FogF_") ||
-                        rn.StartsWith("MAN_HeadLED") || rn.StartsWith("MAN_FogLamp"))
+                        rn.StartsWith("MAN_HeadLED") || rn.StartsWith("MAN_FogLamp") ||
+                        rn.StartsWith("Lights_Headlights"))
                     {
                         hList.Add(r); matched = true;
                     }
                     else if (rn.StartsWith("Tail_") || rn.StartsWith("RearTopBrake") ||
-                             rn.StartsWith("RearTailLED") || rn.StartsWith("RearBrakeLED"))
+                             rn.StartsWith("RearTailLED") || rn.StartsWith("RearBrakeLED") ||
+                             rn.StartsWith("Lights_Brake"))
                     {
                         bList.Add(r); matched = true;
+                    }
+                    else if (rn.StartsWith("Lights_Reverse"))
+                    {
+                        rList.Add(r); matched = true;
                     }
                     else if (rn == "IndF_-1" || rn == "IndR_-1" || rn == "MAN_FrontInd_1" || rn == "RearIndLED_1")
                     {
@@ -4109,6 +4119,14 @@ namespace KenyaStreetSim.Editor
                     else if (rn == "IndF_1" || rn == "IndR_1" || rn == "MAN_FrontInd_-1" || rn == "RearIndLED_-1")
                     {
                         rInd.Add(r); matched = true;
+                    }
+
+                    // Make Curved_Windshield on Custom Blender ENA Coach crystal-clear so VIP interior & cockpit view shine!
+                    if (isCustomEnaHero && rn.IndexOf("Curved_Windshield", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        var wm = r.sharedMaterials;
+                        for (int wi = 0; wi < wm.Length; wi++) wm[wi] = matClearGlass;
+                        r.sharedMaterials = wm;
                     }
 
                     if (!matched && r.sharedMaterials != null)
@@ -4136,6 +4154,7 @@ namespace KenyaStreetSim.Editor
 
                 ctrl.headlightRenderers = hList.ToArray();
                 ctrl.brakeLightRenderers = bList.ToArray();
+                if (rList.Count > 0) ctrl.reverseLightRenderers = rList.ToArray();
                 ctrl.leftIndicatorRenderers = lInd.ToArray();
                 ctrl.rightIndicatorRenderers = rInd.ToArray();
                 // Invisible bright glow lights tucked flush on the stock lamp lenses for crisp outside visibility!
@@ -4159,23 +4178,23 @@ namespace KenyaStreetSim.Editor
                 CreateWorldSignText("RearPlateTxt", body, plateNum, new Vector3(0f, 0.76f, -halfL - 0.06f), new Vector2(0.66f, 0.18f), 1.2f, Palette.EnaStripeBlack, Quaternion.identity, noWrap: true);
 
                 CreateBox("HeadPodL", body, new Vector3(-halfW * 0.74f, 0.98f, halfL - 0.01f), new Vector3(0.42f, 0.20f, 0.06f), matLampPodDark, false);
-                CreateBox("HeadPodR", body, new Vector3( halfW * 0.74f, 0.98f, halfL - 0.01f), new Vector3(0.42f, 0.20f, 0.06f), matLampPodDark, false);
-                var headL  = CreateSphere("HeadL", body, new Vector3(-halfW * 0.74f, 0.99f, halfL + 0.02f), new Vector3(0.14f, 0.13f, 0.055f), matHead);
-                var headR  = CreateSphere("HeadR", body, new Vector3( halfW * 0.74f, 0.99f, halfL + 0.02f), new Vector3(0.14f, 0.13f, 0.055f), matHead);
-                var drlL   = CreateBox("HeadDrlL", body, new Vector3(-halfW * 0.74f, 0.90f, halfL + 0.025f), new Vector3(0.36f, 0.028f, 0.025f), matDrlBarMod, false);
-                var drlR   = CreateBox("HeadDrlR", body, new Vector3( halfW * 0.74f, 0.90f, halfL + 0.025f), new Vector3(0.36f, 0.028f, 0.025f), matDrlBarMod, false);
-                var indFL  = CreateBox("IndFL",  body, new Vector3(-halfW * 0.93f, 0.98f, halfL - 0.04f), new Vector3(0.15f, 0.18f, 0.07f), matInd, false);
-                var indFR  = CreateBox("IndFR",  body, new Vector3( halfW * 0.93f, 0.98f, halfL - 0.04f), new Vector3(0.15f, 0.18f, 0.07f), matInd, false);
-                var indSL1 = CreateBox("IndSL1", body, new Vector3(-halfW - 0.01f, 1.12f,  halfL * 0.48f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
+                CreateBox("HeadPodR", body, new Vector3(halfW * 0.74f, 0.98f, halfL - 0.01f), new Vector3(0.42f, 0.20f, 0.06f), matLampPodDark, false);
+                var headL = CreateSphere("HeadL", body, new Vector3(-halfW * 0.74f, 0.99f, halfL + 0.02f), new Vector3(0.14f, 0.13f, 0.055f), matHead);
+                var headR = CreateSphere("HeadR", body, new Vector3(halfW * 0.74f, 0.99f, halfL + 0.02f), new Vector3(0.14f, 0.13f, 0.055f), matHead);
+                var drlL = CreateBox("HeadDrlL", body, new Vector3(-halfW * 0.74f, 0.90f, halfL + 0.025f), new Vector3(0.36f, 0.028f, 0.025f), matDrlBarMod, false);
+                var drlR = CreateBox("HeadDrlR", body, new Vector3(halfW * 0.74f, 0.90f, halfL + 0.025f), new Vector3(0.36f, 0.028f, 0.025f), matDrlBarMod, false);
+                var indFL = CreateBox("IndFL", body, new Vector3(-halfW * 0.93f, 0.98f, halfL - 0.04f), new Vector3(0.15f, 0.18f, 0.07f), matInd, false);
+                var indFR = CreateBox("IndFR", body, new Vector3(halfW * 0.93f, 0.98f, halfL - 0.04f), new Vector3(0.15f, 0.18f, 0.07f), matInd, false);
+                var indSL1 = CreateBox("IndSL1", body, new Vector3(-halfW - 0.01f, 1.12f, halfL * 0.48f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
                 var indSL2 = CreateBox("IndSL2", body, new Vector3(-halfW - 0.01f, 1.12f, -halfL * 0.44f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
-                var indSR1 = CreateBox("IndSR1", body, new Vector3( halfW + 0.01f, 1.12f,  halfL * 0.48f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
-                var indSR2 = CreateBox("IndSR2", body, new Vector3( halfW + 0.01f, 1.12f, -halfL * 0.44f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
-                var tailL  = CreateBox("TailL",  body, new Vector3(-halfW * 0.80f, 1.05f, -halfL - 0.01f), new Vector3(0.28f, 0.28f, 0.05f), matTail, false);
-                var tailR  = CreateBox("TailR",  body, new Vector3( halfW * 0.80f, 1.05f, -halfL - 0.01f), new Vector3(0.28f, 0.28f, 0.05f), matTail, false);
-                var indRL  = CreateBox("IndRL",  body, new Vector3(-halfW * 0.80f, 0.80f, -halfL - 0.01f), new Vector3(0.24f, 0.14f, 0.05f), matInd, false);
-                var indRR  = CreateBox("IndRR",  body, new Vector3( halfW * 0.80f, 0.80f, -halfL - 0.01f), new Vector3(0.24f, 0.14f, 0.05f), matInd, false);
-                var revL   = CreateBox("RevL",   body, new Vector3(-halfW * 0.56f, 0.80f, -halfL - 0.01f), new Vector3(0.22f, 0.13f, 0.05f), matRevLensMod, false);
-                var revR   = CreateBox("RevR",   body, new Vector3( halfW * 0.56f, 0.80f, -halfL - 0.01f), new Vector3(0.22f, 0.13f, 0.05f), matRevLensMod, false);
+                var indSR1 = CreateBox("IndSR1", body, new Vector3(halfW + 0.01f, 1.12f, halfL * 0.48f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
+                var indSR2 = CreateBox("IndSR2", body, new Vector3(halfW + 0.01f, 1.12f, -halfL * 0.44f), new Vector3(0.05f, 0.09f, 0.24f), matInd, false);
+                var tailL = CreateBox("TailL", body, new Vector3(-halfW * 0.80f, 1.05f, -halfL - 0.01f), new Vector3(0.28f, 0.28f, 0.05f), matTail, false);
+                var tailR = CreateBox("TailR", body, new Vector3(halfW * 0.80f, 1.05f, -halfL - 0.01f), new Vector3(0.28f, 0.28f, 0.05f), matTail, false);
+                var indRL = CreateBox("IndRL", body, new Vector3(-halfW * 0.80f, 0.80f, -halfL - 0.01f), new Vector3(0.24f, 0.14f, 0.05f), matInd, false);
+                var indRR = CreateBox("IndRR", body, new Vector3(halfW * 0.80f, 0.80f, -halfL - 0.01f), new Vector3(0.24f, 0.14f, 0.05f), matInd, false);
+                var revL = CreateBox("RevL", body, new Vector3(-halfW * 0.56f, 0.80f, -halfL - 0.01f), new Vector3(0.22f, 0.13f, 0.05f), matRevLensMod, false);
+                var revR = CreateBox("RevR", body, new Vector3(halfW * 0.56f, 0.80f, -halfL - 0.01f), new Vector3(0.22f, 0.13f, 0.05f), matRevLensMod, false);
 
                 ctrl.headlightRenderers = new[] { headL, headR, drlL.GetComponent<Renderer>(), drlR.GetComponent<Renderer>() };
                 ctrl.brakeLightRenderers = new[] { tailL.GetComponent<Renderer>(), tailR.GetComponent<Renderer>() };
@@ -4185,7 +4204,7 @@ namespace KenyaStreetSim.Editor
             }
 
             var spotL = CreateHeadlightSpot(root.transform, "HeadlightBeamL", new Vector3(-halfW * 0.74f, 0.98f, halfL + 0.12f));
-            var spotR = CreateHeadlightSpot(root.transform, "HeadlightBeamR", new Vector3( halfW * 0.74f, 0.98f, halfL + 0.12f));
+            var spotR = CreateHeadlightSpot(root.transform, "HeadlightBeamR", new Vector3(halfW * 0.74f, 0.98f, halfL + 0.12f));
             ctrl.headlightSpots = new[] { spotL, spotR };
 
             // Full ETS2-grade Realistic RHD Cab Cockpit Overlay Rig (ONLY visible in [C] Cockpit Mode!)
@@ -4229,9 +4248,9 @@ namespace KenyaStreetSim.Editor
                 new Vector3(-halfW * 0.80f, 0.26f, 0.18f),
                 new Vector3(0f, -32f, 0f), new Vector2(0.24f, 0.42f), matBlack, matChrome);
             var modMirR = BuildLiveSideMirrorHousing(cockpitRig, "ModMirrorR",
-                new Vector3( halfW * 0.94f, 0.26f, 0.22f),
-                new Vector3( halfW * 0.80f, 0.26f, 0.12f),
-                new Vector3(0f,  26f, 0f), new Vector2(0.24f, 0.42f), matBlack, matChrome);
+                new Vector3(halfW * 0.94f, 0.26f, 0.22f),
+                new Vector3(halfW * 0.80f, 0.26f, 0.12f),
+                new Vector3(0f, 26f, 0f), new Vector2(0.24f, 0.42f), matBlack, matChrome);
 
             var camL = new GameObject("ModMirrorCamL").transform;
             camL.SetParent(root.transform, false);
@@ -4239,7 +4258,7 @@ namespace KenyaStreetSim.Editor
             camL.localRotation = Quaternion.Euler(4f, 173f, 0f);
             var camR = new GameObject("ModMirrorCamR").transform;
             camR.SetParent(root.transform, false);
-            camR.localPosition = new Vector3( halfW + 0.26f, cabEyeY - 0.04f, halfL - 0.20f);
+            camR.localPosition = new Vector3(halfW + 0.26f, cabEyeY - 0.04f, halfL - 0.20f);
             camR.localRotation = Quaternion.Euler(4f, 187f, 0f);
 
             var mirrors = root.AddComponent<KenyaVehicleMirrors>();
@@ -4289,8 +4308,9 @@ namespace KenyaStreetSim.Editor
                 }
 
                 // Bind BOTH MAN's stock Coach_PassengerDoor_Pivot AND Marcopolo's stock front curb door (Object_85),
-                // removing the protruding fake procedural box door/stairwell so 100% stock bodywork stays clean & flush!
-                if (blenderCoachDoor != null)
+                // AND strip the protruding procedural box door from the user's custom Blender ENA Coach so 100% stock bodywork stays clean & flush!
+                bool isCustomEnaCoach = assetPath.Contains("ENA_Coach_");
+                if (blenderCoachDoor != null || isCustomEnaCoach)
                 {
                     var procDoorSys = body.Find("AnimatedPassengerDoorSystem");
                     if (procDoorSys != null)
@@ -4303,7 +4323,7 @@ namespace KenyaStreetSim.Editor
                     }
 
                     var doorComp = root.GetComponent<KenyaVehicleDoorAndWipers>();
-                    if (doorComp != null)
+                    if (doorComp != null && blenderCoachDoor != null)
                     {
                         var doorAnimRoot = new GameObject("BlenderCoachDoorAnimPivot").transform;
                         doorAnimRoot.SetParent(body, false);
@@ -4329,6 +4349,13 @@ namespace KenyaStreetSim.Editor
                         doorComp.stairLightRenderers = null;
                         if (doorComp.boardingDoorPoint != null)
                             doorComp.boardingDoorPoint.localPosition = new Vector3(-1.42f, 0.45f, 5.25f);
+                    }
+                    else if (doorComp != null && isCustomEnaCoach)
+                    {
+                        doorComp.passengerDoorPivot = null;
+                        doorComp.stairLightRenderers = null;
+                        if (doorComp.boardingDoorPoint != null)
+                            doorComp.boardingDoorPoint.localPosition = new Vector3(-1.42f, 0.45f, 4.95f);
                     }
                 }
             }
@@ -4513,35 +4540,35 @@ namespace KenyaStreetSim.Editor
             var ws = CreateBox("CabWindshield", body, new Vector3(0f, 2.22f, 4.10f), new Vector3(1.98f, 0.88f, 0.05f), matClearWindshield, false);
             ws.transform.localRotation = Quaternion.Euler(-14f, 0f, 0f);
             CreateBox("CabSideGlassL", body, new Vector3(-1.14f, 2.15f, 3.05f), new Vector3(0.04f, 0.80f, 1.38f), matClearWindshield, false);
-            CreateBox("CabSideGlassR", body, new Vector3( 1.14f, 2.15f, 3.05f), new Vector3(0.04f, 0.80f, 1.38f), matClearWindshield, false);
+            CreateBox("CabSideGlassR", body, new Vector3(1.14f, 2.15f, 3.05f), new Vector3(0.04f, 0.80f, 1.38f), matClearWindshield, false);
             CreateBox("CabGrille", body, new Vector3(0f, 1.42f, 4.24f), new Vector3(1.62f, 0.48f, 0.08f), matChrome, false);
 
             CreateBox("BullbarBase", body, new Vector3(0f, 0.92f, 4.44f), new Vector3(2.34f, 0.28f, 0.24f), matBullbar, false);
             CreateBox("BullbarTop", body, new Vector3(0f, 1.56f, 4.46f), new Vector3(2.12f, 0.10f, 0.10f), matBullbar, false);
             CreateBox("BullbarPostL", body, new Vector3(-0.72f, 1.24f, 4.46f), new Vector3(0.10f, 0.68f, 0.10f), matBullbar, false);
-            CreateBox("BullbarPostR", body, new Vector3( 0.72f, 1.24f, 4.46f), new Vector3(0.10f, 0.68f, 0.10f), matBullbar, false);
+            CreateBox("BullbarPostR", body, new Vector3(0.72f, 1.24f, 4.46f), new Vector3(0.10f, 0.68f, 0.10f), matBullbar, false);
             CreateCylinder("AirSnorkel", body, new Vector3(-1.20f, 2.25f, 2.05f), new Vector3(0.16f, 1.15f, 0.16f), matBullbar);
 
             CreateBox("CargoBoxMain", body, new Vector3(0f, 2.18f, -1.25f), new Vector3(2.42f, 2.48f, 5.95f), matCargo, false);
             CreateBox("CargoGoldStripe", body, new Vector3(0f, 1.35f, -1.25f), new Vector3(2.46f, 0.28f, 5.98f), matGold, false);
             CreateWorldSignText("CargoSignL", body, "EPH LOGISTICS  •  ISUZU FRR 90", new Vector3(-1.24f, 2.28f, -1.25f), new Vector2(5.4f, 0.72f), 3.4f, Palette.IsuzuCabNavy, Quaternion.Euler(0f, 90f, 0f));
-            CreateWorldSignText("CargoSignR", body, "EPH LOGISTICS  •  ISUZU FRR 90", new Vector3( 1.24f, 2.28f, -1.25f), new Vector2(5.4f, 0.72f), 3.4f, Palette.IsuzuCabNavy, Quaternion.Euler(0f, -90f, 0f));
+            CreateWorldSignText("CargoSignR", body, "EPH LOGISTICS  •  ISUZU FRR 90", new Vector3(1.24f, 2.28f, -1.25f), new Vector2(5.4f, 0.72f), 3.4f, Palette.IsuzuCabNavy, Quaternion.Euler(0f, -90f, 0f));
 
             CreateBox("FrontPlate", body, new Vector3(0f, 0.74f, 4.58f), new Vector3(0.66f, 0.18f, 0.05f), matPlate, false);
             var headL = CreateBox("HeadL", body, new Vector3(-0.88f, 1.06f, 4.26f), new Vector3(0.36f, 0.22f, 0.08f), matHead, false);
-            var headR = CreateBox("HeadR", body, new Vector3( 0.88f, 1.06f, 4.26f), new Vector3(0.36f, 0.22f, 0.08f), matHead, false);
+            var headR = CreateBox("HeadR", body, new Vector3(0.88f, 1.06f, 4.26f), new Vector3(0.36f, 0.22f, 0.08f), matHead, false);
             var indFL = CreateBox("IndFrontL", body, new Vector3(-1.08f, 1.06f, 4.22f), new Vector3(0.14f, 0.20f, 0.10f), matIndicator, false);
-            var indFR = CreateBox("IndFrontR", body, new Vector3( 1.08f, 1.06f, 4.22f), new Vector3(0.14f, 0.20f, 0.10f), matIndicator, false);
+            var indFR = CreateBox("IndFrontR", body, new Vector3(1.08f, 1.06f, 4.22f), new Vector3(0.14f, 0.20f, 0.10f), matIndicator, false);
 
             var spotL = CreateHeadlightSpot(root.transform, "HeadlightBeamL", new Vector3(-0.88f, 1.06f, 4.50f));
-            var spotR = CreateHeadlightSpot(root.transform, "HeadlightBeamR", new Vector3( 0.88f, 1.06f, 4.50f));
+            var spotR = CreateHeadlightSpot(root.transform, "HeadlightBeamR", new Vector3(0.88f, 1.06f, 4.50f));
             ctrl.headlightSpots = new[] { spotL, spotR };
             ctrl.headlightRenderers = new[] { headL.GetComponent<Renderer>(), headR.GetComponent<Renderer>() };
 
             var tailL = CreateBox("TailL", body, new Vector3(-0.96f, 0.96f, -4.25f), new Vector3(0.38f, 0.20f, 0.08f), matTail, false);
-            var tailR = CreateBox("TailR", body, new Vector3( 0.96f, 0.96f, -4.25f), new Vector3(0.38f, 0.20f, 0.08f), matTail, false);
+            var tailR = CreateBox("TailR", body, new Vector3(0.96f, 0.96f, -4.25f), new Vector3(0.38f, 0.20f, 0.08f), matTail, false);
             var indRL = CreateBox("IndRearL", body, new Vector3(-0.96f, 0.72f, -4.25f), new Vector3(0.28f, 0.14f, 0.08f), matIndicator, false);
-            var indRR = CreateBox("IndRearR", body, new Vector3( 0.96f, 0.72f, -4.25f), new Vector3(0.28f, 0.14f, 0.08f), matIndicator, false);
+            var indRR = CreateBox("IndRearR", body, new Vector3(0.96f, 0.72f, -4.25f), new Vector3(0.28f, 0.14f, 0.08f), matIndicator, false);
             ctrl.brakeLightRenderers = new[] { tailL.GetComponent<Renderer>(), tailR.GetComponent<Renderer>() };
             ctrl.leftIndicatorRenderers = new[] { indFL.GetComponent<Renderer>(), indRL.GetComponent<Renderer>() };
             ctrl.rightIndicatorRenderers = new[] { indFR.GetComponent<Renderer>(), indRR.GetComponent<Renderer>() };
@@ -4571,8 +4598,8 @@ namespace KenyaStreetSim.Editor
             ctrl.steeringWheelSpinAxis = Vector3.up;
 
             // Working Live Left & Right Side Mirrors on Isuzu FRR 90 (clearly visible when pressing C!)
-            var isuzuMirrorL = BuildLiveSideMirrorHousing(body, "IsuzuMirrorL", new Vector3(-1.34f, 2.18f, 4.42f), new Vector3(-1.14f, 2.26f, 4.10f), new Vector3(0f, 26f, 0f),  new Vector2(0.24f, 0.46f), matBlack, matChrome);
-            var isuzuMirrorR = BuildLiveSideMirrorHousing(body, "IsuzuMirrorR", new Vector3( 1.36f, 2.18f, 4.18f), new Vector3( 1.14f, 2.26f, 4.08f), new Vector3(0f, -24f, 0f), new Vector2(0.24f, 0.46f), matBlack, matChrome);
+            var isuzuMirrorL = BuildLiveSideMirrorHousing(body, "IsuzuMirrorL", new Vector3(-1.34f, 2.18f, 4.42f), new Vector3(-1.14f, 2.26f, 4.10f), new Vector3(0f, 26f, 0f), new Vector2(0.24f, 0.46f), matBlack, matChrome);
+            var isuzuMirrorR = BuildLiveSideMirrorHousing(body, "IsuzuMirrorR", new Vector3(1.36f, 2.18f, 4.18f), new Vector3(1.14f, 2.26f, 4.08f), new Vector3(0f, -24f, 0f), new Vector2(0.24f, 0.46f), matBlack, matChrome);
             var isuzuCamL = new GameObject("IsuzuMirrorCamL").transform;
             isuzuCamL.SetParent(root.transform, false);
             isuzuCamL.localPosition = new Vector3(-1.38f, 2.18f, 4.20f);
@@ -4779,10 +4806,10 @@ namespace KenyaStreetSim.Editor
         {
             if (veh == null || ets2DashPrefab == null) return;
 
-            Material matLeather  = GetMat("Ets2Coach_Leather",   new Color(0.10f, 0.11f, 0.13f), 0.32f, 0.08f);
-            Material matSoftDash = GetMat("Ets2Coach_SoftDash",  new Color(0.14f, 0.155f, 0.18f), 0.25f, 0.08f);
-            Material matLedBase  = GetMat("Ets2Coach_Telltale",  new Color(0.15f, 0.18f, 0.20f), 0.55f, 0.0f, Color.white * 0.2f);
-            Material matWiperRub = GetMat("Ets2Coach_WiperRub",  new Color(0.06f, 0.065f, 0.075f), 0.18f, 0.05f);
+            Material matLeather = GetMat("Ets2Coach_Leather", new Color(0.10f, 0.11f, 0.13f), 0.32f, 0.08f);
+            Material matSoftDash = GetMat("Ets2Coach_SoftDash", new Color(0.14f, 0.155f, 0.18f), 0.25f, 0.08f);
+            Material matLedBase = GetMat("Ets2Coach_Telltale", new Color(0.15f, 0.18f, 0.20f), 0.55f, 0.0f, Color.white * 0.2f);
+            Material matWiperRub = GetMat("Ets2Coach_WiperRub", new Color(0.06f, 0.065f, 0.075f), 0.18f, 0.05f);
 
             var mir = veh.GetComponent<KenyaVehicleMirrors>();
             if (mir == null) mir = veh.gameObject.AddComponent<KenyaVehicleMirrors>();
@@ -4887,8 +4914,8 @@ namespace KenyaStreetSim.Editor
             }
 
             // Full-width wrap-around cab deck placed cleanly BEHIND gauges & BELOW switches (zero clipping!)
-            CreateBox("DashDeckWide",     cockpitRig, new Vector3(0f, -0.34f, 0.96f),  new Vector3(2.42f, 0.10f, 0.34f), matSoftDash, false);
-            CreateBox("DashLowerWide",    cockpitRig, new Vector3(0f, -0.62f, 0.66f),  new Vector3(2.40f, 0.42f, 0.56f), matLeather, false);
+            CreateBox("DashDeckWide", cockpitRig, new Vector3(0f, -0.34f, 0.96f), new Vector3(2.42f, 0.10f, 0.34f), matSoftDash, false);
+            CreateBox("DashLowerWide", cockpitRig, new Vector3(0f, -0.62f, 0.66f), new Vector3(2.40f, 0.42f, 0.56f), matLeather, false);
             CreateBox("DashChromeAccent", cockpitRig, new Vector3(0f, -0.415f, 0.38f), new Vector3(2.26f, 0.014f, 0.022f), matChrome, false);
 
             // 2. Live Digital Trip Computer LCD mounted FLUSH on DashClusterScreen
@@ -4912,13 +4939,13 @@ namespace KenyaStreetSim.Editor
             float ttY = dashClusterScreen != null ? 0.094f : -0.14f;
             float ttZ = dashClusterScreen != null ? -0.012f : 0.62f;
             float ttX0 = dashClusterScreen != null ? 0f : driverX;
-            cCtrl.telltaleLeft       = MakeCockpitTelltale(clusterHost, "TT_Left",   "<",   new Vector3(ttX0 - 0.195f, ttY, ttZ), matLedBase);
-            cCtrl.telltaleHeadlights = MakeCockpitTelltale(clusterHost, "TT_Light",  "LGT", new Vector3(ttX0 - 0.130f, ttY, ttZ), matLedBase);
-            cCtrl.telltaleBrake      = MakeCockpitTelltale(clusterHost, "TT_Brake",  "(P)", new Vector3(ttX0 - 0.065f, ttY, ttZ), matLedBase);
-            cCtrl.telltaleHazard     = MakeCockpitTelltale(clusterHost, "TT_Hazard", "HAZ", new Vector3(ttX0 + 0.000f, ttY, ttZ), matLedBase);
-            cCtrl.telltaleWipers     = MakeCockpitTelltale(clusterHost, "TT_Wiper",  "WIP", new Vector3(ttX0 + 0.065f, ttY, ttZ), matLedBase);
-            cCtrl.telltaleCruise     = MakeCockpitTelltale(clusterHost, "TT_Cruise", "CC",  new Vector3(ttX0 + 0.130f, ttY, ttZ), matLedBase);
-            cCtrl.telltaleRight      = MakeCockpitTelltale(clusterHost, "TT_Right",  ">",   new Vector3(ttX0 + 0.195f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleLeft = MakeCockpitTelltale(clusterHost, "TT_Left", "<", new Vector3(ttX0 - 0.195f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleHeadlights = MakeCockpitTelltale(clusterHost, "TT_Light", "LGT", new Vector3(ttX0 - 0.130f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleBrake = MakeCockpitTelltale(clusterHost, "TT_Brake", "(P)", new Vector3(ttX0 - 0.065f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleHazard = MakeCockpitTelltale(clusterHost, "TT_Hazard", "HAZ", new Vector3(ttX0 + 0.000f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleWipers = MakeCockpitTelltale(clusterHost, "TT_Wiper", "WIP", new Vector3(ttX0 + 0.065f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleCruise = MakeCockpitTelltale(clusterHost, "TT_Cruise", "CC", new Vector3(ttX0 + 0.130f, ttY, ttZ), matLedBase);
+            cCtrl.telltaleRight = MakeCockpitTelltale(clusterHost, "TT_Right", ">", new Vector3(ttX0 + 0.195f, ttY, ttZ), matLedBase);
 
             // 5. Real Sculpted 32x12 Smooth Leather Brand Steering Wheel framed cleanly above HUD!
             cCtrl.cockpitSteeringWheel = KenyaVehicleFeaturesBuilder.BuildSmoothSteeringWheel(
@@ -4960,7 +4987,7 @@ namespace KenyaStreetSim.Editor
             shifter.localPosition = new Vector3(driverX - 0.25f, -0.51f, 0.34f);
             shifter.localRotation = Quaternion.Euler(10f, 0f, -5f);
             CreateCylinder("ShiftBoot", shifter, new Vector3(0f, 0.03f, 0f), new Vector3(0.075f, 0.045f, 0.075f), matLeather);
-            CreateCylinder("ShiftRod",  shifter, new Vector3(0f, 0.11f, 0f), new Vector3(0.014f, 0.10f, 0.014f), matChrome);
+            CreateCylinder("ShiftRod", shifter, new Vector3(0f, 0.11f, 0f), new Vector3(0.014f, 0.10f, 0.014f), matChrome);
             var knob = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             knob.name = "ShiftKnob";
             knob.transform.SetParent(shifter, false);
@@ -4973,9 +5000,9 @@ namespace KenyaStreetSim.Editor
             // 7. Wide Panoramic Cab A-Pillars, Roof Header & Driver Sun Visor
             var pilL = CreateBox("CabAPillarL", cockpitRig, new Vector3(-1.26f, 0.36f, 0.72f), new Vector3(0.085f, 1.48f, 0.11f), matLeather, false);
             pilL.transform.localRotation = Quaternion.Euler(-14f, 0f, -3f);
-            var pilR = CreateBox("CabAPillarR", cockpitRig, new Vector3( 1.26f, 0.36f, 0.72f), new Vector3(0.085f, 1.48f, 0.11f), matLeather, false);
-            pilR.transform.localRotation = Quaternion.Euler(-14f, 0f,  3f);
-            CreateBox("CabRoofHeader",  cockpitRig, new Vector3(0f, 1.04f, 0.42f), new Vector3(2.68f, 0.14f, 0.56f), matSoftDash, false);
+            var pilR = CreateBox("CabAPillarR", cockpitRig, new Vector3(1.26f, 0.36f, 0.72f), new Vector3(0.085f, 1.48f, 0.11f), matLeather, false);
+            pilR.transform.localRotation = Quaternion.Euler(-14f, 0f, 3f);
+            CreateBox("CabRoofHeader", cockpitRig, new Vector3(0f, 1.04f, 0.42f), new Vector3(2.68f, 0.14f, 0.56f), matSoftDash, false);
             CreateBox("DriverSunVisor", cockpitRig, new Vector3(driverX, 0.94f, 0.26f), new Vector3(0.58f, 0.09f, 0.024f), matLeather, false);
 
             // 8. Dual Animated 3D Cockpit Wipers parked sleek & flat along lower cowl!
@@ -4984,7 +5011,7 @@ namespace KenyaStreetSim.Editor
             wiperRoot.localPosition = new Vector3(0.02f, -0.18f, 0.92f);
             wiperRoot.localRotation = Quaternion.Euler(-12f, 0f, 0f);
             cCtrl.wiperPivotL = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotL", new Vector3(-0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
-            cCtrl.wiperPivotR = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotR", new Vector3( 0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
+            cCtrl.wiperPivotR = BuildCockpitWiperArm(wiperRoot, "CockpitWiperPivotR", new Vector3(0.46f, 0f, 0f), 0.56f, matWiperRub, matBlack);
 
             // 9. BOTH WORKING LIVE ETS2 LEFT & RIGHT SIDE MIRRORS (sleek outboard ETS2 arms for unobstructed panoramic road view!)
             var mirL = BuildLiveSideMirrorHousing(cockpitRig, "Ets2MirrorL",
@@ -4993,8 +5020,8 @@ namespace KenyaStreetSim.Editor
                 new Vector3(0f, -22f, 0f), new Vector2(0.16f, 0.34f), matBlack, matChrome);
             var mirR = BuildLiveSideMirrorHousing(cockpitRig, "Ets2MirrorR",
                 new Vector3(driverX + 0.96f, 0.28f, 0.58f),
-                new Vector3( 1.24f, 0.28f, 0.64f),
-                new Vector3(0f,  24f, 0f), new Vector2(0.16f, 0.34f), matBlack, matChrome);
+                new Vector3(1.24f, 0.28f, 0.64f),
+                new Vector3(0f, 24f, 0f), new Vector2(0.16f, 0.34f), matBlack, matChrome);
 
             var camL = new GameObject("Ets2MirrorCamAnchorL").transform;
             camL.SetParent(veh.transform, false);
@@ -5003,7 +5030,7 @@ namespace KenyaStreetSim.Editor
 
             var camR = new GameObject("Ets2MirrorCamAnchorR").transform;
             camR.SetParent(veh.transform, false);
-            camR.localPosition = new Vector3( (halfW + 0.28f), cabY + 0.22f, frontZ - 0.35f);
+            camR.localPosition = new Vector3((halfW + 0.28f), cabY + 0.22f, frontZ - 0.35f);
             camR.localRotation = Quaternion.Euler(4f, 191f, 0f);
 
             // Wire cockpit mirrors cleanly to KenyaVehicleMirrors (only active inside Cockpit view!)
@@ -5039,7 +5066,7 @@ namespace KenyaStreetSim.Editor
             pivot.SetParent(parent, false);
             pivot.localPosition = localPos;
             pivot.localRotation = Quaternion.Euler(0f, 0f, -82f);
-            CreateBox("Arm",   pivot, new Vector3(0f, bladeLen * 0.42f, 0f), new Vector3(0.014f, bladeLen * 0.84f, 0.012f), matBlk, false);
+            CreateBox("Arm", pivot, new Vector3(0f, bladeLen * 0.42f, 0f), new Vector3(0.014f, bladeLen * 0.84f, 0.012f), matBlk, false);
             CreateBox("Blade", pivot, new Vector3(0.01f, bladeLen * 0.68f, 0.008f), new Vector3(0.020f, bladeLen * 0.56f, 0.014f), matRub, false);
             return pivot;
         }
@@ -5073,16 +5100,29 @@ namespace KenyaStreetSim.Editor
             mainCamObj = CreateMainCamera();
 
             var matSharedTire = GetMat("TireRubberPBR", Color.white, 0.22f, 0f, null, texTireAlb, texTireNrm, new Vector2(1f, 3f), 1.3f);
-            var matSharedRim  = GetMat("WheelRimAlcoa", Palette.WheelRimAlloy, 0.92f, 0.92f);
+            var matSharedRim = GetMat("WheelRimAlcoa", Palette.WheelRimAlloy, 0.92f, 0.92f);
             var matSharedHead = GetMat("HeadlightWarm", Palette.HeadlightWarm, 0.85f, 0f, Palette.HeadlightWarm * 1.6f);
             var matSharedTail = GetMat("TaillightRed", Palette.TaillightRed, 0.7f, 0f, Palette.TaillightRed * 1.2f);
-            var matSharedInd  = GetMat("IndicatorAmber", Palette.UiAccentAmber, 0.7f, 0f, Color.black);
+            var matSharedInd = GetMat("IndicatorAmber", Palette.UiAccentAmber, 0.7f, 0f, Color.black);
             var matSharedPlate = GetMat("PlateYellow", Palette.PlateYellow, 0.45f);
-            var matSharedInt  = GetMat("CabInterior", Palette.CabInterior, 0.28f);
-            var matSharedBlk  = GetMat("EnaStripeBlackGloss", Palette.EnaStripeBlack, 0.75f, 0.12f);
-            var matSharedChr  = GetMat("EnaChrome", Palette.EnaChrome, 0.96f, 0.94f);
+            var matSharedInt = GetMat("CabInterior", Palette.CabInterior, 0.28f);
+            var matSharedBlk = GetMat("EnaStripeBlackGloss", Palette.EnaStripeBlack, 0.75f, 0.12f);
+            var matSharedChr = GetMat("EnaChrome", Palette.EnaChrome, 0.96f, 0.94f);
 
             var fleetList = new List<KenyaStreetVehicle>();
+
+            // Coach #1: USER'S CUSTOM BLENDER ENA COACH (Tri-Axle 13.8m Kenyan VIP Coach — hand-modeled in Blender!)
+            var customEnaCoach = BuildImportedModVehicle(
+                fleetParent, startPos, CustomEnaCoachAssetPath,
+                "ENA_Coach_Custom_001_KDP001E", "ENA Coach Custom 001 (KDP 001E)", "KDP 001E",
+                isCoach: true, targetLength: 13.8f, massKg: 11800f, motorTorque: 4800f, maxSpeedKmh: 122f,
+                extraYawDeg: 0f, matSharedTire, matSharedRim, matSharedHead, matSharedTail, matSharedInd, matSharedPlate, matSharedInt, matSharedBlk, matSharedChr);
+            if (customEnaCoach != null)
+            {
+                customEnaCoach.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+                customEnaCoach.antiRollStiffness = 22000f;
+                fleetList.Add(customEnaCoach);
+            }
 
             var scaniaMf1200 = BuildEnaCoach(fleetParent, startPos);
             if (scaniaMf1200 != null)
@@ -5123,8 +5163,13 @@ namespace KenyaStreetSim.Editor
                 if (veh == null) continue;
                 if (ets2DashPrefab != null)
                 {
-                    string brandBadge = fi == 0 ? "SCANIA" : (fi == 1 ? "MAN" : "MARCOPOLO");
-                    string shortTitle = fi == 0 ? "SCANIA MF 1200" : (fi == 1 ? "MAN LION'S COACH" : "MARCOPOLO 1800 DD");
+                    string vn = veh.name;
+                    string brandBadge = vn.StartsWith("ENA_Coach_") ? "ENA COACH"
+                                      : vn.StartsWith("Scania_") ? "SCANIA"
+                                      : vn.StartsWith("MAN_") ? "MAN" : "MARCOPOLO";
+                    string shortTitle = vn.StartsWith("ENA_Coach_") ? "ENA COACH VIP 001"
+                                      : vn.StartsWith("Scania_") ? "SCANIA MF 1200"
+                                      : vn.StartsWith("MAN_") ? "MAN LION'S COACH" : "MARCOPOLO 1800 DD";
                     AttachUnifiedPanoramicEts2Cockpit(veh, ets2DashPrefab, brandBadge, shortTitle, matSharedBlk, matSharedChr);
                 }
                 if (veh.GetComponent<KenyaBusPassengerCabin>() == null) veh.gameObject.AddComponent<KenyaBusPassengerCabin>();

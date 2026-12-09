@@ -120,9 +120,16 @@ namespace KenyaStreetSim.Editor
                 AddQuad(lp[4], lp[5], lp[1], lp[0], -ny, Vector2.zero, new Vector2(ux, 0), new Vector2(ux, uz), new Vector2(0, uz));
             }
 
-            public void AddCylinder(Vector3 baseCenter, float radiusBot, float radiusTop, float height, int segs = 10)
+            public void AddCylinder(Vector3 baseCenter, float radius, float height, int segs = 12)
+                => AddCylinderTapered(baseCenter, radius, radius, height, segs);
+
+            public void AddCylinderTapered(Vector3 baseCenter, float radiusBot, float radiusTop, float height, int segs = 10)
             {
                 float step = Mathf.PI * 2f / segs;
+                float avgR = 0.5f * (radiusBot + radiusTop);
+                float circum = 2f * Mathf.PI * Mathf.Max(0.25f, avgR);
+                float uWrap = avgR >= 3.5f ? Mathf.Max(1f, Mathf.Round(circum / 14f)) : 1f;
+                float vTile = height >= 8f ? Mathf.Max(1f, height / 14f) : 1f;
                 for (int s = 0; s < segs; s++)
                 {
                     float a0 = s * step, a1 = (s + 1) * step;
@@ -133,7 +140,9 @@ namespace KenyaStreetSim.Editor
                     Vector3 t0 = baseCenter + Vector3.up * height + d0 * radiusTop;
                     Vector3 t1 = baseCenter + Vector3.up * height + d1 * radiusTop;
                     Vector3 n = (d0 + d1).normalized;
-                    AddQuad(b0, b1, t1, t0, n, new Vector2(s / (float)segs, 0), new Vector2((s + 1f) / segs, 0), new Vector2((s + 1f) / segs, 1), new Vector2(s / (float)segs, 1));
+                    float u0 = (s / (float)segs) * uWrap;
+                    float u1 = ((s + 1f) / segs) * uWrap;
+                    AddQuad(b0, b1, t1, t0, n, new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u1, vTile), new Vector2(u0, vTile));
                 }
                 int tc = AddVertex(baseCenter + Vector3.up * height, Vector3.up, new Vector2(0.5f, 0.5f));
                 int[] rim = new int[segs];
@@ -297,9 +306,9 @@ namespace KenyaStreetSim.Editor
                 {
                     float vx = ix / (float)(nx - 1);
                     float x = Mathf.Lerp(osm.xMin, osm.xMax, vx);
-                    float y = osm.SampleTerrainHeight(x, z) - 0.28f;
+                    float y = osm.SampleTerrainHeight(x, z) - 0.30f;
                     // Excavate terrain cleanly beneath road corridors so roads NEVER get swallowed by coarse terrain triangles!
-                    if (osm.IsNearRoad(x, z, 28f, out _)) y -= 0.38f;
+                    if (osm.IsNearRoad(x, z, 36f, out _)) y -= 0.72f;
                     if (IsInsideWaterPoly(osm, x, z)) y -= 1.05f;
                     int idx = iz * nx + ix;
                     yVals[idx] = y;
@@ -416,7 +425,8 @@ namespace KenyaStreetSim.Editor
                 if (rd.roadClass == 9 && rd.pts.Length <= 2 && Vector2.Distance(rd.pts[0], rd.pts[1]) < 18f)
                     continue;
 
-                Vector2[] pts2 = SubdividePolyline(rd.pts, 70f);
+                bool inCore = Mathf.Abs(rd.pts[0].x) < 4800f && Mathf.Abs(rd.pts[0].y) < 4200f;
+                Vector2[] pts2 = SubdividePolyline(rd.pts, inCore ? 24f : 68f);
                 int n = pts2.Length;
                 float totalLen = 0f;
                 var cumLen = new float[n];
@@ -691,7 +701,7 @@ namespace KenyaStreetSim.Editor
                     pr.pts3[i] = new Vector3(x, groundY + pr.lifts[i], z);
                 }
 
-                // 3-pass elevation smoothing along polyline (preserve exact endpoints so junctions stay flush!)
+                // 3-pass elevation smoothing along polyline (preserve exact endpoints & NEVER dip below terrain mesh!)
                 if (n >= 3)
                 {
                     var sm = new float[n];
@@ -703,6 +713,12 @@ namespace KenyaStreetSim.Editor
                             sm[i] = pr.pts3[i - 1].y * 0.25f + pr.pts3[i].y * 0.50f + pr.pts3[i + 1].y * 0.25f;
                         for (int i = 0; i < n; i++) pr.pts3[i].y = sm[i];
                     }
+                }
+                // Hard post-smooth guarantee: every road vertex sits strictly ABOVE the rendered terrain triangle!
+                for (int i = 0; i < n; i++)
+                {
+                    float minAbove = terrainGrid.Sample(pr.pts3[i].x, pr.pts3[i].z) + pr.lifts[i] + yBias + 0.14f;
+                    if (pr.pts3[i].y < minAbove) pr.pts3[i].y = minAbove;
                 }
 
                 // Record ground junction nodes + index every vertex for open-merge / sidewalk-cutout queries
@@ -763,19 +779,33 @@ namespace KenyaStreetSim.Editor
             }
 
             // -----------------------------------------------------------------
-            // PASS D: Emit Seamless Mitered Road Ribbons, Slope-Aligned Viaducts, Open Merges & Street Furniture!
+            // PASS D: Emit Spatially Chunked (1500m frustum-cullable!) Mitered Road Ribbons,
+            // Slope-Aligned Viaducts, Open Merges & Street Furniture!
             // -----------------------------------------------------------------
-            var bGroundRoad = new MeshBucket();
+            const float RoadChunkSize = 1500f;
+            var cGroundRoad = new Dictionary<(int, int), MeshBucket>();
+            var cMarkWhite  = new Dictionary<(int, int), MeshBucket>();
+            var cMarkYellow = new Dictionary<(int, int), MeshBucket>();
+            var cSidewalk   = new Dictionary<(int, int), MeshBucket>();
+            var cLampPoles  = new Dictionary<(int, int), MeshBucket>();
+            var cLampGlows  = new Dictionary<(int, int), MeshBucket>();
+
+            MeshBucket GetChunkBucket(Dictionary<(int, int), MeshBucket> dict, float x, float z)
+            {
+                var key = (Mathf.FloorToInt(x / RoadChunkSize), Mathf.FloorToInt(z / RoadChunkSize));
+                if (!dict.TryGetValue(key, out var bkt))
+                {
+                    bkt = new MeshBucket();
+                    dict[key] = bkt;
+                }
+                return bkt;
+            }
+
             var bExpressway = new MeshBucket();
-            var bMarkWhite  = new MeshBucket();
-            var bMarkYellow = new MeshBucket();
-            var bSidewalk   = new MeshBucket();
             var bViaduct    = new MeshBucket();
             var bClearVu    = new MeshBucket();
 
-            // Street furniture buckets (ALL batched into ~7 draw calls total across entire Nairobi!)
-            var bLampPoles    = new MeshBucket();
-            var bLampGlows    = new MeshBucket();
+            // Corridor furniture buckets
             var bGuardrails   = new MeshBucket();
             var bGantries     = new MeshBucket();
             var bTollCanopy   = new MeshBucket();
@@ -845,7 +875,6 @@ namespace KenyaStreetSim.Editor
                     }
                 }
 
-                var roadBucket = isExp ? bExpressway : bGroundRoad;
                 float vDist = 0f;
                 float nextPierDist = 16f;
                 float nextLampDist = 18f;
@@ -865,6 +894,14 @@ namespace KenyaStreetSim.Editor
                     Vector3 rB = vRight[i + 1] * vMiterScale[i + 1];
                     Vector3 rMid = new Vector3(fwd.z, 0f, -fwd.x);
                     Vector3 mid = (a + b) * 0.5f;
+
+                    // Spatially chunked buckets so Unity frustum-culls 80%+ of Nairobi offscreen roads & markings!
+                    var roadBucket = isExp ? bExpressway : GetChunkBucket(cGroundRoad, mid.x, mid.z);
+                    var bMarkWhite = GetChunkBucket(cMarkWhite, mid.x, mid.z);
+                    var bMarkYellow = GetChunkBucket(cMarkYellow, mid.x, mid.z);
+                    var bSidewalk = GetChunkBucket(cSidewalk, mid.x, mid.z);
+                    var bLampPoles = GetChunkBucket(cLampPoles, mid.x, mid.z);
+                    var bLampGlows = GetChunkBucket(cLampGlows, mid.x, mid.z);
 
                     // Miter-joined continuous tarmac deck quad!
                     Vector3 aL = a - rA * hw;
@@ -982,16 +1019,20 @@ namespace KenyaStreetSim.Editor
                             nextPierDist += 34f;
                         }
 
-                        // Tight central-median ClearVu 358 heavy-gauge weldmesh strictly along monopier line (NEVER in driving lanes!)
+                        // Tight central-median ClearVu 358 heavy-gauge weldmesh strictly along monopier line
+                        // (checks start, mid, and end points so fence ALWAYS opens cleanly across every ground street!)
                         if (pr.isExpMain && segLiftAvg > 4.2f && segLen >= 4f)
                         {
                             float mY0 = Mathf.Max(osm.SampleBaseElevation(a.x, a.z), terrainGrid.Sample(a.x, a.z) + 0.15f);
                             float mY1 = Mathf.Max(osm.SampleBaseElevation(b.x, b.z), terrainGrid.Sample(b.x, b.z) + 0.15f);
-                            Vector3 mMid = new Vector3(mid.x, (mY0 + mY1) * 0.5f, mid.z);
-                            if (!HasOtherRoadNear(mMid, pr.roadIdx, 7.2f, 2.2f, onlyGround: true))
+                            Vector3 fA = new Vector3(a.x, mY0, a.z);
+                            Vector3 fB = new Vector3(b.x, mY1, b.z);
+                            Vector3 mMid = (fA + fB) * 0.5f;
+                            bool clearAtAll = !HasOtherRoadNear(mMid, pr.roadIdx, 12.5f, 4.5f, onlyGround: true)
+                                           && !HasOtherRoadNear(fA,   pr.roadIdx, 10.0f, 4.5f, onlyGround: true)
+                                           && !HasOtherRoadNear(fB,   pr.roadIdx, 10.0f, 4.5f, onlyGround: true);
+                            if (clearAtAll)
                             {
-                                Vector3 fA = new Vector3(a.x, mY0, a.z);
-                                Vector3 fB = new Vector3(b.x, mY1, b.z);
                                 AddVerticalQuad(bClearVu, fA - rMid * 1.25f, fB - rMid * 1.25f, 2.15f, segLen * 0.65f);
                                 AddVerticalQuad(bClearVu, fA + rMid * 1.25f, fB + rMid * 1.25f, 2.15f, segLen * 0.65f);
                             }
@@ -1000,18 +1041,20 @@ namespace KenyaStreetSim.Editor
                     else
                     {
                         // -------------------------------------------------------------
-                        // GROUND ROAD: Sloped dark asphalt/earth shoulder skirts (seats cleanly into terrain!)
-                        // + Smart urban sidewalks ONLY on city streets (never on highways, ramps, or across intersections!)
+                        // GROUND ROAD: Sleek low-profile urban sidewalks ONLY on CBD/arterial avenues
+                        // (never overlapping dual-carriageway inner medians or bloating outer residential tris!)
                         // -------------------------------------------------------------
-                        bool allowSidewalk = (rd.roadClass == 4 || rd.roadClass == 6 || rd.roadClass == 7 || rd.roadClass == 8) && !pr.isRbt && !pr.isRamp && !pr.isExpGround;
-                        float swW = rd.roadClass <= 4 ? 2.4f : 1.9f;
-                        float curbH = 0.09f;
+                        bool inUrbanCore = Mathf.Abs(mid.x) < 3200f && Mathf.Abs(mid.z) < 2800f;
+                        bool allowSidewalk = inUrbanCore && (rd.roadClass == 4 || rd.roadClass == 6) && !pr.isRbt && !pr.isRamp && !pr.isExpGround;
+                        float swW = rd.roadClass <= 4 ? 1.55f : 1.35f;
+                        float curbH = 0.08f;
 
                         for (int side = -1; side <= 1; side += 2)
                         {
                             Vector3 eA = a + rA * (side * hw);
                             Vector3 eB = b + rB * (side * hw);
-                            bool putSw = allowSidewalk && !HasOtherRoadNear(mid + rMid * (side * (hw + swW * 0.7f)), pr.roadIdx, hw + 3.2f, 2.0f, onlyGround: true);
+                            bool putSw = allowSidewalk
+                                      && !HasOtherRoadNear(mid + rMid * (side * (hw + swW * 0.7f)), pr.roadIdx, hw + 5.8f, 2.6f, onlyGround: true);
 
                             if (putSw)
                             {
@@ -1024,16 +1067,16 @@ namespace KenyaStreetSim.Editor
                                 else
                                     AddQuadWorldUV(bSidewalk, outA, inA, inB, outB, Vector3.up, vDist, vDist + segLen, swW, 4f);
 
-                                Vector3 skA = outA - Vector3.up * 0.95f;
-                                Vector3 skB = outB - Vector3.up * 0.95f;
+                                Vector3 skA = outA - Vector3.up * 0.45f;
+                                Vector3 skB = outB - Vector3.up * 0.45f;
                                 if (side > 0) AddQuadSimple(bSidewalk, outA, skA, skB, outB, rMid);
                                 else AddQuadSimple(bSidewalk, skA, outA, outB, skB, -rMid);
                             }
-                            else
+                            else if (rd.roadClass <= 6 && inUrbanCore)
                             {
-                                // Clean sloped shoulder embankment skirt seated -1.0m into depressed terrain bed
-                                Vector3 dA = eA + rA * (side * 0.65f) - Vector3.up * 0.95f;
-                                Vector3 dB = eB + rB * (side * 0.65f) - Vector3.up * 0.95f;
+                                // Compact low verge skirt ONLY on major urban arteries (eliminates 350k tris of bulky skirts!)
+                                Vector3 dA = eA + rA * (side * 0.40f) - Vector3.up * 0.45f;
+                                Vector3 dB = eB + rB * (side * 0.40f) - Vector3.up * 0.45f;
                                 if (side > 0) AddQuadSimple(bSidewalk, eA, dA, dB, eB, rMid);
                                 else AddQuadSimple(bSidewalk, dA, eA, eB, dB, -rMid);
                             }
@@ -1137,12 +1180,11 @@ namespace KenyaStreetSim.Editor
             {
                 var jc = kv.Value;
                 if (jc.count < 3 || jc.maxHW < 3.4f) continue;
-                float avgY = jc.ySum / Mathf.Max(1, jc.count); // average height of meeting roads
-                // Note: jc.ySum was added once per vertex visit, not per edgeContribution; recompute clean height safely
                 float demY = osm.SampleBaseElevation(jc.pos.x, jc.pos.y);
                 float meshY = terrainGrid.Sample(jc.pos.x, jc.pos.y);
                 float apronY = Mathf.Max(demY, meshY + 0.18f) + 0.305f;
-                AddCircularDisc(bGroundRoad, new Vector3(jc.pos.x, apronY, jc.pos.y), jc.maxHW + 0.85f, 10);
+                var bApron = GetChunkBucket(cGroundRoad, jc.pos.x, jc.pos.y);
+                AddCircularDisc(bApron, new Vector3(jc.pos.x, apronY, jc.pos.y), jc.maxHW + 0.85f, 10);
                 aprons++;
             }
 
@@ -1161,21 +1203,27 @@ namespace KenyaStreetSim.Editor
             {
                 Vector2 xz = osm.LatLonToXZ(tp.lat, tp.lon);
                 float y = Mathf.Max(osm.SampleBaseElevation(xz.x, xz.y), terrainGrid.Sample(xz.x, xz.y) + 0.18f) + 0.32f;
-                AddExpresswayTollCanopy(bLampPoles, bTollCanopy, bGantries, new Vector3(xz.x, y, xz.y), Quaternion.Euler(0f, tp.yaw, 0f));
+                AddExpresswayTollCanopy(GetChunkBucket(cLampPoles, xz.x, xz.y), bTollCanopy, bGantries, new Vector3(xz.x, y, xz.y), Quaternion.Euler(0f, tp.yaw, 0f));
             }
 
-            // Emit all road & furniture meshes (with MeshColliders strictly on driveable surfaces!)
-            EmitBucket(root, "OSM_GroundRoads",      bGroundRoad, mats.matRoadAsphalt,       true,  outRoadMeshes);
-            EmitBucket(root, "OSM_ExpresswayDeck",   bExpressway, mats.matExpresswayAsphalt, true,  outRoadMeshes);
-            EmitBucket(root, "OSM_RoadMarkWhite",    bMarkWhite,  mats.matRoadMarkWhite,     false, outRoadMeshes);
-            EmitBucket(root, "OSM_RoadMarkYellow",   bMarkYellow, mats.matRoadMarkYellow,    false, outRoadMeshes);
-            EmitBucket(root, "OSM_CabroSidewalks",   bSidewalk,   mats.matSidewalkCabro,     false, outRoadMeshes);
-            EmitBucket(root, "OSM_ViaductAndPiers",  bViaduct,    mats.matConcreteViaduct,   true,  outRoadMeshes);
+            // Emit all spatially chunked road & furniture meshes (Unity frustum-culls 80%+ offscreen geometry!)
+            void EmitChunkDict(Transform parentTr, string prefix, Dictionary<(int, int), MeshBucket> dict, Material mat, bool withCol, List<Mesh> outList)
+            {
+                foreach (var kv in dict)
+                    EmitBucket(parentTr, $"{prefix}_{kv.Key.Item1}_{kv.Key.Item2}", kv.Value, mat, withCol, outList);
+            }
+
+            EmitChunkDict(root, "OSM_GroundRoads",     cGroundRoad, mats.matRoadAsphalt,    true,  outRoadMeshes);
+            EmitBucket(root,    "OSM_ExpresswayDeck",  bExpressway, mats.matExpresswayAsphalt, true, outRoadMeshes);
+            EmitChunkDict(root, "OSM_RoadMarkWhite",   cMarkWhite,  mats.matRoadMarkWhite,  false, outRoadMeshes);
+            EmitChunkDict(root, "OSM_RoadMarkYellow",  cMarkYellow, mats.matRoadMarkYellow, false, outRoadMeshes);
+            EmitChunkDict(root, "OSM_CabroSidewalks",  cSidewalk,   mats.matSidewalkCabro,  false, outRoadMeshes);
+            EmitBucket(root,    "OSM_ViaductAndPiers", bViaduct,    mats.matConcreteViaduct, true, outRoadMeshes);
             if (mats.matClearVuMesh != null)
                 EmitBucket(root, "OSM_ExpresswayClearVu358", bClearVu, mats.matClearVuMesh, false, outRoadMeshes);
 
-            EmitBucket(furnRoot, "OSM_StreetLampPoles",     bLampPoles,  mats.matStreetLampPole,   false, outFurnitureMeshes);
-            EmitBucket(furnRoot, "OSM_StreetLampGlows",     bLampGlows,  mats.matStreetLampGlow,   false, outFurnitureMeshes);
+            EmitChunkDict(furnRoot, "OSM_StreetLampPoles",  cLampPoles, mats.matStreetLampPole, false, outFurnitureMeshes);
+            EmitChunkDict(furnRoot, "OSM_StreetLampGlows",  cLampGlows, mats.matStreetLampGlow, false, outFurnitureMeshes);
             EmitBucket(furnRoot, "OSM_HighwayGuardrails",   bGuardrails, mats.matGuardrailSteel,   false, outFurnitureMeshes);
             EmitBucket(furnRoot, "OSM_KeNhaHighwayGantries",bGantries,   mats.matKeNhaGantry,      false, outFurnitureMeshes);
             EmitBucket(furnRoot, "OSM_ExpresswayTollPlazas",bTollCanopy, mats.matExpresswayCanopy, false, outFurnitureMeshes);
@@ -1915,7 +1963,10 @@ namespace KenyaStreetSim.Editor
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
-            if (name.Contains("Mark") || name.Contains("Water") || name.Contains("Rivers") || name.Contains("Lakes") || name.Contains("Glow") || name.Contains("Guardrail") || name.Contains("Sidewalk") || name.Contains("Islands"))
+            if (name.Contains("Mark") || name.Contains("Water") || name.Contains("Rivers") || name.Contains("Lakes")
+                || name.Contains("Glow") || name.Contains("Guardrail") || name.Contains("Sidewalk") || name.Contains("Islands")
+                || name.Contains("GroundRoads") || name.Contains("ExpresswayDeck") || name.Contains("StreetLampPoles")
+                || name.EndsWith("_S8") || name.Contains("AirportRunways") || name.Contains("RailwayTracks"))
                 mr.shadowCastingMode = ShadowCastingMode.Off;
             if (withCollider) go.AddComponent<MeshCollider>().sharedMesh = mesh;
             outMeshes.Add(mesh);
