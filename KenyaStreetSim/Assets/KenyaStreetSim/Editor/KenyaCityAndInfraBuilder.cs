@@ -4,7 +4,9 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
+#pragma warning disable IDE0130
 namespace KenyaStreetSim.Editor
+#pragma warning restore IDE0130
 {
     /// <summary>
     /// Builds True Modern Kenyan Multi-Block Cities, Elevated Superhighway Flyovers, Galvanized Metallic
@@ -36,26 +38,25 @@ namespace KenyaStreetSim.Editor
 
             var texOfficeAlb = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Albedo.png");
             var texOfficeNrm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/KenyaOfficeFacade_4K_Normal.png");
-            var texConcAlb   = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Albedo.png");
-            var texConcNrm   = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Normal.png");
+            var texConcAlb = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Albedo.png");
+            var texConcNrm = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/Ultra4K/StationConcrete_4K_Normal.png");
 
-            Material matConcrete   = MakePbrMat("Infra_Concrete",    urpLit, new Color(0.84f, 0.83f, 0.80f), 0.24f, 0.05f, texConcAlb, texConcNrm, new Vector2(6f, 2f), 1.25f);
-            Material matKcbGreen   = MakeMat("Bank_KCB_Green",    urpLit, new Color(0.10f, 0.54f, 0.22f), 0.45f, 0.12f);
-            Material matEqMaroon   = MakeMat("Bank_Equity_Maroon",urpLit, new Color(0.56f, 0.14f, 0.10f), 0.45f, 0.12f);
-            Material matCoopGreen  = MakeMat("Bank_Coop_DeepGrn", urpLit, new Color(0.06f, 0.36f, 0.20f), 0.45f, 0.12f);
-            Material matNcbaBlue   = MakeMat("Bank_NCBA_Blue",    urpLit, new Color(0.10f, 0.26f, 0.56f), 0.45f, 0.15f);
-            Material matStoneWall  = MakePbrMat("City_OfficeCream",  urpLit, Color.white, 0.30f, 0.06f, texOfficeAlb, texOfficeNrm, new Vector2(2.5f, 2.5f), 1.30f);
-            Material matSignDark   = MakeMat("Infra_SignDark",    urpLit, new Color(0.10f, 0.14f, 0.20f), 0.38f, 0.20f);
-            Material matWarnYellow = MakeMat("Infra_SchoolYel",   urpLit, new Color(0.98f, 0.78f, 0.06f), 0.42f, 0.08f);
-            Material matRedStop    = MakeMat("Infra_StopRed",     urpLit, new Color(0.86f, 0.12f, 0.10f), 0.42f, 0.08f);
-            Material matHoloPlace  = MakeMat("Infra_HoloStub",    urpLit, new Color(1.00f, 0.38f, 0.08f), 0.50f, 0.0f);
-            Material matInGreen    = MakeMat("Infra_InGreen",     urpLit, new Color(0.10f, 0.58f, 0.28f), 0.42f, 0.10f);
+            Material matConcrete = MakePbrMat("Infra_Concrete", urpLit, new Color(0.84f, 0.83f, 0.80f), 0.24f, 0.05f, texConcAlb, texConcNrm, new Vector2(6f, 2f), 1.25f);
+            Material matKcbGreen = MakeMat("Bank_KCB_Green", urpLit, new Color(0.10f, 0.54f, 0.22f), 0.45f, 0.12f);
+            Material matEqMaroon = MakeMat("Bank_Equity_Maroon", urpLit, new Color(0.56f, 0.14f, 0.10f), 0.45f, 0.12f);
+            Material matCoopGreen = MakeMat("Bank_Coop_DeepGrn", urpLit, new Color(0.06f, 0.36f, 0.20f), 0.45f, 0.12f);
+            Material matNcbaBlue = MakeMat("Bank_NCBA_Blue", urpLit, new Color(0.10f, 0.26f, 0.56f), 0.45f, 0.15f);
+            Material matStoneWall = MakePbrMat("City_OfficeCream", urpLit, Color.white, 0.30f, 0.06f, texOfficeAlb, texOfficeNrm, new Vector2(2.5f, 2.5f), 1.30f);
+            Material matSignDark = MakeMat("Infra_SignDark", urpLit, new Color(0.10f, 0.14f, 0.20f), 0.38f, 0.20f);
+            Material matWarnYellow = MakeMat("Infra_SchoolYel", urpLit, new Color(0.98f, 0.78f, 0.06f), 0.42f, 0.08f);
+            Material matRedStop = MakeMat("Infra_StopRed", urpLit, new Color(0.86f, 0.12f, 0.10f), 0.42f, 0.08f);
+            Material matHoloPlace = MakeMat("Infra_HoloStub", urpLit, new Color(1.00f, 0.38f, 0.08f), 0.50f, 0.0f);
+            Material matInGreen = MakeMat("Infra_InGreen", urpLit, new Color(0.10f, 0.58f, 0.28f), 0.42f, 0.10f);
 
             var footbridgePrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Pedestrian_Footbridge.glb");
-            var hotelPrefab      = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Highway_Hotel_Eatery.glb");
-            var schoolPrefab     = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_School_Compound.glb");
-            var plazaPrefab      = AssetDatabase.LoadAssetAtPath<GameObject>($"{WorldKitFolder}/Kenya_Plaza_3Story.glb");
-            var policeOfficer    = Resources.Load<GameObject>("RealHumans/Kenya_Police_Officer_Rigged");
+            var hotelPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_Highway_Hotel_Eatery.glb");
+            var schoolPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{MegaPackFolder}/Kenya_School_Compound.glb");
+            var policeOfficer = Resources.Load<GameObject>("RealHumans/Kenya_Police_Officer_Rigged");
 
             // =========================================================================
             // 1. TRUE MULTI-BLOCK MODERN KENYAN CITIES + SUPERHIGHWAY FLYOVERS + FOOTBRIDGES!
@@ -111,7 +112,6 @@ namespace KenyaStreetSim.Editor
                     if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, crossArcs[ca], out Vector3 rPt, out Vector3 rFwd)) continue;
                     if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(rPt.x, rPt.z), 36f)) continue;
                     Vector3 rRight = Vector3.Cross(Vector3.up, rFwd).normalized;
-                    float mainYaw = Mathf.Atan2(rFwd.x, rFwd.z) * Mathf.Rad2Deg;
 
                     for (int side = -1; side <= 1; side += 2)
                     {
@@ -126,12 +126,11 @@ namespace KenyaStreetSim.Editor
 
                         BuildContinuingCitySideAvenue(
                             cityRoot, $"{hub.name}_Ave_{ca}_{(side < 0 ? "L" : "R")}",
-                            stubStart, sideDir, sideYaw, mainYaw,
-                            matTarmac, matWhiteLine, matYellowLine, matCurb, matGlassTower, matStoneWall, matSignDark, matRedStop, matHoloPlace,
+                            stubStart, sideYaw,
+                            matTarmac, matYellowLine, matCurb, matGlassTower, matStoneWall, matSignDark, matRedStop, matHoloPlace,
                             bankMats[(c + ca + (side > 0 ? 1 : 0)) % bankMats.Length],
                             bankNames[(c + ca + (side > 0 ? 1 : 0)) % bankNames.Length],
-                            mallNames[(c + ca) % mallNames.Length],
-                            plazaPrefab);
+                            mallNames[(c + ca) % mallNames.Length]);
                     }
                 }
             }
@@ -152,10 +151,10 @@ namespace KenyaStreetSim.Editor
             {
                 for (int hi = 0; hi < hotels.Length; hi++)
                 {
-                    var ht = hotels[hi];
-                    var hub = KenyaNetworkData.Hubs[ht.hubIdx];
+                    var (hubIdx, hotelTitle, arcTry, prefSide) = hotels[hi];
+                    var hub = KenyaNetworkData.Hubs[hubIdx];
                     BuildHighwayHotelStop(
-                        root, hub, ht.hotelTitle, ht.arcTry, ht.prefSide,
+                        root, hub, hotelTitle, arcTry, prefSide,
                         hotelPrefab, matTarmac, matWhiteLine, matInGreen, matSignDark,
                         peoplePrefabs, streetPointLights, hi);
                 }
@@ -180,12 +179,12 @@ namespace KenyaStreetSim.Editor
             {
                 for (int si = 0; si < schools.Length; si++)
                 {
-                    var sc = schools[si];
-                    var hub = KenyaNetworkData.Hubs[sc.hubIdx];
+                    var (hubIdx, schoolTitle, arcOffset) = schools[si];
+                    var hub = KenyaNetworkData.Hubs[hubIdx];
                     BuildKenyanSchoolZone(
-                        root, hub, sc.schoolTitle, sc.arcOffset,
+                        root, hub, schoolTitle, arcOffset,
                         schoolPrefab, policeOfficer, peoplePrefabs,
-                        matWarnYellow, matRedStop, matSteel, matSignDark, si);
+                        matWarnYellow, matRedStop, matSteel, si);
                 }
             }
 
@@ -222,8 +221,8 @@ namespace KenyaStreetSim.Editor
             arrOut.transform.localRotation = Quaternion.Euler(0f, -sx * 24f, 0f);
 
             // Reflective roadside "IN >" and "OUT >" signage posts!
-            BuildSmallDirectionalPost(slips, "Sign_IN",  new Vector3(sx * 12.2f, 0f, -18.5f), signYaw, inLabel,      matSignGreen, matSteel);
-            BuildSmallDirectionalPost(slips, "Sign_OUT", new Vector3(sx * 12.2f, 0f,  18.5f), signYaw, "OUT >\nEXIT", matSignGreen, matSteel);
+            BuildSmallDirectionalPost(slips, "Sign_IN", new Vector3(sx * 12.2f, 0f, -18.5f), signYaw, inLabel, matSignGreen, matSteel);
+            BuildSmallDirectionalPost(slips, "Sign_OUT", new Vector3(sx * 12.2f, 0f, 18.5f), signYaw, "OUT >\nEXIT", matSignGreen, matSteel);
         }
 
         private static void BuildSmallDirectionalPost(Transform parent, string name, Vector3 localPos, float yaw, string txt, Material matBoard, Material matSteel)
@@ -235,7 +234,7 @@ namespace KenyaStreetSim.Editor
             CreatePrimitiveCyl("Post", g, new Vector3(0f, 1.35f, 0f), new Vector3(0.11f, 1.35f, 0.11f), matSteel);
             CreatePrimitiveBox("Board", g, new Vector3(0f, 2.55f, 0f), new Vector3(1.65f, 0.95f, 0.10f), matBoard, false);
             CreateSignTMP("TxtF", g, txt, new Vector3(0f, 2.55f, -0.07f), new Vector2(1.55f, 0.85f), 2.4f, Color.white, Quaternion.identity);
-            CreateSignTMP("TxtB", g, txt, new Vector3(0f, 2.55f,  0.07f), new Vector2(1.55f, 0.85f), 2.4f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+            CreateSignTMP("TxtB", g, txt, new Vector3(0f, 2.55f, 0.07f), new Vector2(1.55f, 0.85f), 2.4f, Color.white, Quaternion.Euler(0f, 180f, 0f));
         }
 
         private static void BuildSuperhighwayFlyover(
@@ -256,14 +255,14 @@ namespace KenyaStreetSim.Editor
             const float deckW = 14.4f;
             const float deckY = 7.65f;
 
-            CreatePrimitiveBox("ViaductDeckSlab",   fly, new Vector3(0f, deckY, 0f),        new Vector3(deckLen, 1.05f, deckW),       matConcrete, true);
-            CreatePrimitiveBox("ViaductTarmac",     fly, new Vector3(0f, deckY + 0.56f, 0f),new Vector3(deckLen, 0.10f, deckW - 1.2f),matTarmac,   false);
-            CreatePrimitiveBox("ViaductMedian",     fly, new Vector3(0f, deckY + 0.88f, 0f),new Vector3(deckLen, 0.58f, 0.45f),       matConcrete, true);
-            CreatePrimitiveBox("ViaductCenterYel",  fly, new Vector3(0f, deckY + 0.62f, 0f),new Vector3(deckLen, 0.02f, 0.72f),       matYellow,   false);
+            CreatePrimitiveBox("ViaductDeckSlab", fly, new Vector3(0f, deckY, 0f), new Vector3(deckLen, 1.05f, deckW), matConcrete, true);
+            CreatePrimitiveBox("ViaductTarmac", fly, new Vector3(0f, deckY + 0.56f, 0f), new Vector3(deckLen, 0.10f, deckW - 1.2f), matTarmac, false);
+            CreatePrimitiveBox("ViaductMedian", fly, new Vector3(0f, deckY + 0.88f, 0f), new Vector3(deckLen, 0.58f, 0.45f), matConcrete, true);
+            CreatePrimitiveBox("ViaductCenterYel", fly, new Vector3(0f, deckY + 0.62f, 0f), new Vector3(deckLen, 0.02f, 0.72f), matYellow, false);
             for (int s = -1; s <= 1; s += 2)
             {
-                CreatePrimitiveBox($"JerseyRail_{s}",  fly, new Vector3(0f, deckY + 1.02f, s * (deckW * 0.5f - 0.32f)), new Vector3(deckLen, 0.96f, 0.44f), matConcrete, true);
-                CreatePrimitiveBox($"LaneDash_{s}",    fly, new Vector3(0f, deckY + 0.62f, s * 3.45f), new Vector3(deckLen, 0.02f, 0.16f), matWhite, false);
+                CreatePrimitiveBox($"JerseyRail_{s}", fly, new Vector3(0f, deckY + 1.02f, s * (deckW * 0.5f - 0.32f)), new Vector3(deckLen, 0.96f, 0.44f), matConcrete, true);
+                CreatePrimitiveBox($"LaneDash_{s}", fly, new Vector3(0f, deckY + 0.62f, s * 3.45f), new Vector3(deckLen, 0.02f, 0.16f), matWhite, false);
             }
 
             // Massive SOLID concrete twin piers planted strictly OUTSIDE the 6-lane boulevard below (±17.5m, ±44m, ±74m, ±102m)!
@@ -271,24 +270,24 @@ namespace KenyaStreetSim.Editor
             for (int i = 0; i < pierXs.Length; i++)
             {
                 float px = pierXs[i];
-                CreatePrimitiveBox($"PierCap_{i}",  fly, new Vector3(px, deckY - 0.88f, 0f), new Vector3(2.2f, 0.82f, deckW - 1.4f), matConcrete, true);
+                CreatePrimitiveBox($"PierCap_{i}", fly, new Vector3(px, deckY - 0.88f, 0f), new Vector3(2.2f, 0.82f, deckW - 1.4f), matConcrete, true);
                 var pA = CreatePrimitiveCyl($"PierColA_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, -4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
                 pA.AddComponent<CapsuleCollider>();
-                var pB = CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f,  4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+                var pB = CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, 4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
                 pB.AddComponent<CapsuleCollider>();
                 // Overhead highway streetlamp mast along flyover median
                 if (i % 2 == 0)
                 {
                     CreatePrimitiveCyl($"FlyLamp_{i}", fly, new Vector3(px, deckY + 4.4f, 0f), new Vector3(0.16f, 3.4f, 0.16f), matSteel);
-                    CreatePrimitiveBox($"FlyArm_{i}",  fly, new Vector3(px, deckY + 7.7f, 0f), new Vector3(0.16f, 0.16f, 3.6f), matSteel, false);
+                    CreatePrimitiveBox($"FlyArm_{i}", fly, new Vector3(px, deckY + 7.7f, 0f), new Vector3(0.16f, 0.16f, 3.6f), matSteel, false);
                 }
             }
 
             // Double-sided Modern Expressway Blue/Dark Sign Board mounted on the viaduct parapet!
             CreatePrimitiveBox("FlySignF", fly, new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
             CreateSignTMP("FlyTxtF", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.identity);
-            CreatePrimitiveBox("FlySignB", fly, new Vector3(0f, deckY + 0.05f,  (deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
-            CreateSignTMP("FlyTxtB", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f,  (deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+            CreatePrimitiveBox("FlySignB", fly, new Vector3(0f, deckY + 0.05f, (deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
+            CreateSignTMP("FlyTxtB", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f, (deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.Euler(0f, 180f, 0f));
 
             // Live animated cruising traffic vehicles driving ACROSS the elevated flyover deck overhead!
             // Wrap each prefab inside a clean parent GameObject so glTFast's internal prefab root rotation is preserved (ZERO backwards cars!).
@@ -361,7 +360,7 @@ namespace KenyaStreetSim.Editor
                     float startX = -10.4f + p * 5.2f;
                     float zOff = (p % 2 == 0) ? -0.52f : 0.52f;
                     Vector3 worldA = holder.TransformPoint(new Vector3(-11.2f, 6.26f, zOff));
-                    Vector3 worldB = holder.TransformPoint(new Vector3( 11.2f, 6.26f, zOff));
+                    Vector3 worldB = holder.TransformPoint(new Vector3(11.2f, 6.26f, zOff));
                     Vector3 startW = holder.TransformPoint(new Vector3(startX, 6.26f, zOff));
 
                     var pedGo = new GameObject($"FootbridgeWalker_{cityName}_{p}");
@@ -378,16 +377,16 @@ namespace KenyaStreetSim.Editor
                     pInst.transform.SetParent(pedGo.transform, false);
                     pInst.transform.localPosition = Vector3.zero;
                     pInst.transform.localRotation = Quaternion.identity;
-                    StripIcosphereAndWireRig(pInst, ai, p + cityName.GetHashCode());
+                    StripIcosphereAndWireRig(pInst, ai);
                 }
             }
         }
 
         private static void BuildContinuingCitySideAvenue(
-            Transform parent, string aveName, Vector3 startPt, Vector3 sideDir, float sideYaw, float mainYaw,
-            Material matTarmac, Material matWhite, Material matYellow, Material matCurb,
+            Transform parent, string aveName, Vector3 startPt, float sideYaw,
+            Material matTarmac, Material matYellow, Material matCurb,
             Material matGlassTower, Material matStoneWall, Material matSignDark, Material matRedStop, Material matHoloStub,
-            Material matBankBrand, string bankLabel, string mallLabel, GameObject plazaPrefab)
+            Material matBankBrand, string bankLabel, string mallLabel)
         {
             float baseY = KenyaNetworkData.GetElevationAt(startPt.x, startPt.z);
             var ave = new GameObject($"CitySideAvenue_{aveName}").transform;
@@ -396,10 +395,10 @@ namespace KenyaStreetSim.Editor
             ave.rotation = Quaternion.Euler(0f, sideYaw, 0f);
 
             // 115m-long continuing urban avenue (+Z local extends deeper into the city!)
-            CreatePrimitiveBox("SideAveTarmac",  ave, new Vector3(0f, 0.03f, 56f),  new Vector3(13.6f, 0.14f, 112f), matTarmac, true);
-            CreatePrimitiveBox("SideAveCenter",  ave, new Vector3(0f, 0.11f, 56f),  new Vector3(0.24f, 0.02f, 108f), matYellow, false);
-            CreatePrimitiveBox("SideAveCurbL",   ave, new Vector3(-7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
-            CreatePrimitiveBox("SideAveCurbR",   ave, new Vector3( 7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
+            CreatePrimitiveBox("SideAveTarmac", ave, new Vector3(0f, 0.03f, 56f), new Vector3(13.6f, 0.14f, 112f), matTarmac, true);
+            CreatePrimitiveBox("SideAveCenter", ave, new Vector3(0f, 0.11f, 56f), new Vector3(0.24f, 0.02f, 108f), matYellow, false);
+            CreatePrimitiveBox("SideAveCurbL", ave, new Vector3(-7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
+            CreatePrimitiveBox("SideAveCurbR", ave, new Vector3(7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
 
             // NFS-Style Glowing Animated ">>> ROAD CLOSED >>>" Barrier right at Z = 12m (city visibly continues 100m beyond!)
             var barrierCol = new GameObject("CitySideRoadClosedBarrier");
@@ -425,12 +424,12 @@ namespace KenyaStreetSim.Editor
             bank.SetParent(ave, false);
             bank.localPosition = new Vector3(-16.5f, 0f, 28f);
             bank.localRotation = Quaternion.Euler(0f, 90f, 0f);
-            CreatePrimitiveBox("BankTowerCore",  bank, new Vector3(0f, 7.5f, 0f),  new Vector3(18f, 15f, 13f), matStoneWall, true);
-            CreatePrimitiveBox("BankRoofParapet",bank, new Vector3(0f, 15.25f, 0f), new Vector3(18.5f, 0.65f, 13.5f), matSignDark, false);
-            CreatePrimitiveCyl("BankKentankRoof",bank, new Vector3(-5.2f, 16.4f, -3.5f), new Vector3(2.4f, 1.3f, 2.4f), matSignDark);
+            CreatePrimitiveBox("BankTowerCore", bank, new Vector3(0f, 7.5f, 0f), new Vector3(18f, 15f, 13f), matStoneWall, true);
+            CreatePrimitiveBox("BankRoofParapet", bank, new Vector3(0f, 15.25f, 0f), new Vector3(18.5f, 0.65f, 13.5f), matSignDark, false);
+            CreatePrimitiveCyl("BankKentankRoof", bank, new Vector3(-5.2f, 16.4f, -3.5f), new Vector3(2.4f, 1.3f, 2.4f), matSignDark);
             CreatePrimitiveBox("BankGlassFront", bank, new Vector3(0f, 7.2f, 6.56f), new Vector3(15.6f, 11.5f, 0.14f), matGlassTower, false);
-            CreatePrimitiveBox("BankBrandFascia",bank, new Vector3(0f, 14.2f, 6.62f), new Vector3(18.2f, 1.8f, 0.24f), matBankBrand, false);
-            CreatePrimitiveBox("BankAtmCanopy",  bank, new Vector3(0f, 3.6f, 7.6f), new Vector3(14.0f, 0.38f, 2.4f), matBankBrand, false);
+            CreatePrimitiveBox("BankBrandFascia", bank, new Vector3(0f, 14.2f, 6.62f), new Vector3(18.2f, 1.8f, 0.24f), matBankBrand, false);
+            CreatePrimitiveBox("BankAtmCanopy", bank, new Vector3(0f, 3.6f, 7.6f), new Vector3(14.0f, 0.38f, 2.4f), matBankBrand, false);
             CreateSignTMP("BankSignTxt", bank, bankLabel, new Vector3(0f, 14.2f, 6.80f), new Vector2(17.2f, 1.5f), 4.6f, Color.white, Quaternion.Euler(0f, 180f, 0f));
 
             // Modern Shopping Mall & High-Rise Glass Office Tower on Right Side (Z = 34m & Z = 72m)!
@@ -438,20 +437,20 @@ namespace KenyaStreetSim.Editor
             mall.SetParent(ave, false);
             mall.localPosition = new Vector3(17.5f, 0f, 34f);
             mall.localRotation = Quaternion.Euler(0f, -90f, 0f);
-            CreatePrimitiveBox("MallPodium",     mall, new Vector3(0f, 6.5f, 0f), new Vector3(22f, 13f, 15f), matStoneWall, true);
-            CreatePrimitiveBox("MallRoofParapet",mall, new Vector3(0f, 13.3f, 0f), new Vector3(22.5f, 0.65f, 15.5f), matSignDark, false);
-            CreatePrimitiveBox("MallGlassCurtain",mall, new Vector3(0f, 6.5f, 7.56f), new Vector3(19.5f, 10.5f, 0.14f), matGlassTower, false);
-            CreatePrimitiveBox("MallSignBand",   mall, new Vector3(0f, 12.6f, 7.62f), new Vector3(22.2f, 1.5f, 0.24f), matSignDark, false);
+            CreatePrimitiveBox("MallPodium", mall, new Vector3(0f, 6.5f, 0f), new Vector3(22f, 13f, 15f), matStoneWall, true);
+            CreatePrimitiveBox("MallRoofParapet", mall, new Vector3(0f, 13.3f, 0f), new Vector3(22.5f, 0.65f, 15.5f), matSignDark, false);
+            CreatePrimitiveBox("MallGlassCurtain", mall, new Vector3(0f, 6.5f, 7.56f), new Vector3(19.5f, 10.5f, 0.14f), matGlassTower, false);
+            CreatePrimitiveBox("MallSignBand", mall, new Vector3(0f, 12.6f, 7.62f), new Vector3(22.2f, 1.5f, 0.24f), matSignDark, false);
             CreateSignTMP("MallSignTxt", mall, mallLabel, new Vector3(0f, 12.6f, 7.80f), new Vector2(21f, 1.3f), 4.6f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f));
 
             // Deep skyline office towers continuing along the side avenue (Z = 68m & Z = 96m -> makes cities feel HUGE & modern!)
             CreatePrimitiveBox("CityTowerL1", ave, new Vector3(-18f, 17f, 68f), new Vector3(15f, 34f, 15f), matGlassTower, false);
             CreatePrimitiveBox("CityTowerL1Cap", ave, new Vector3(-18f, 34.4f, 68f), new Vector3(15.6f, 1.0f, 15.6f), matSignDark, false);
-            CreatePrimitiveBox("CityTowerR1", ave, new Vector3( 19f, 22f, 74f), new Vector3(16f, 44f, 15f), matGlassTower, false);
-            CreatePrimitiveBox("CityTowerR1Cap", ave, new Vector3( 19f, 44.5f, 74f), new Vector3(16.6f, 1.2f, 15.6f), matSignDark, false);
+            CreatePrimitiveBox("CityTowerR1", ave, new Vector3(19f, 22f, 74f), new Vector3(16f, 44f, 15f), matGlassTower, false);
+            CreatePrimitiveBox("CityTowerR1Cap", ave, new Vector3(19f, 44.5f, 74f), new Vector3(16.6f, 1.2f, 15.6f), matSignDark, false);
             CreatePrimitiveBox("CityTowerL2", ave, new Vector3(-17f, 12f, 98f), new Vector3(16f, 24f, 14f), matStoneWall, false);
             CreatePrimitiveBox("CityTowerL2Cap", ave, new Vector3(-17f, 24.4f, 98f), new Vector3(16.6f, 0.8f, 14.6f), matSignDark, false);
-            CreatePrimitiveBox("CityTowerR2", ave, new Vector3( 18f, 15f, 102f),new Vector3(14f, 30f, 14f), matGlassTower, false);
+            CreatePrimitiveBox("CityTowerR2", ave, new Vector3(18f, 15f, 102f), new Vector3(14f, 30f, 14f), matGlassTower, false);
         }
 
         private static void BuildHighwayHotelStop(
@@ -495,17 +494,17 @@ namespace KenyaStreetSim.Editor
                 // Outdoor tiled dining verandah, 5 wooden tables & benches, shade umbrellas, brick Nyama Choma BBQ grill,
                 // painted white Coach Parking Bay markings, potted coastal palms & warm hanging eatery lanterns!
                 Shader urpLitH = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
-                Material matPatio    = MakeMat("Hotel_PatioTile",     urpLitH, new Color(0.62f, 0.56f, 0.48f), 0.28f, 0.04f);
-                Material matTimber   = MakeMat("Hotel_TimberTable",   urpLitH, new Color(0.42f, 0.26f, 0.14f), 0.34f, 0.04f);
-                Material matBrick    = MakeMat("Hotel_GrillBrick",    urpLitH, new Color(0.56f, 0.25f, 0.18f), 0.18f, 0.02f);
-                Material matEmber    = MakeMat("Hotel_GrillEmber",    urpLitH, new Color(0.95f, 0.32f, 0.06f), 0.40f, 0.00f);
+                Material matPatio = MakeMat("Hotel_PatioTile", urpLitH, new Color(0.62f, 0.56f, 0.48f), 0.28f, 0.04f);
+                Material matTimber = MakeMat("Hotel_TimberTable", urpLitH, new Color(0.42f, 0.26f, 0.14f), 0.34f, 0.04f);
+                Material matBrick = MakeMat("Hotel_GrillBrick", urpLitH, new Color(0.56f, 0.25f, 0.18f), 0.18f, 0.02f);
+                Material matEmber = MakeMat("Hotel_GrillEmber", urpLitH, new Color(0.95f, 0.32f, 0.06f), 0.40f, 0.00f);
                 matEmber.EnableKeyword("_EMISSION");
                 matEmber.SetColor("_EmissionColor", new Color(1.0f, 0.34f, 0.05f) * 3.0f);
                 Material matUmbGreen = MakeMat("Hotel_UmbrellaGreen", urpLitH, new Color(0.14f, 0.44f, 0.24f), 0.20f, 0.02f);
                 Material matUmbOchre = MakeMat("Hotel_UmbrellaOchre", urpLitH, new Color(0.76f, 0.52f, 0.16f), 0.20f, 0.02f);
                 Material matUmbTerra = MakeMat("Hotel_UmbrellaTerra", urpLitH, new Color(0.66f, 0.24f, 0.16f), 0.20f, 0.02f);
-                Material matPlateW   = MakeMat("Hotel_DiningPlate",   urpLitH, new Color(0.92f, 0.91f, 0.88f), 0.65f, 0.05f);
-                Material matLantern  = MakeMat("Hotel_LanternGlow",   urpLitH, new Color(1.00f, 0.88f, 0.60f), 0.70f, 0.00f);
+                Material matPlateW = MakeMat("Hotel_DiningPlate", urpLitH, new Color(0.92f, 0.91f, 0.88f), 0.65f, 0.05f);
+                Material matLantern = MakeMat("Hotel_LanternGlow", urpLitH, new Color(1.00f, 0.88f, 0.60f), 0.70f, 0.00f);
                 matLantern.EnableKeyword("_EMISSION");
                 matLantern.SetColor("_EmissionColor", new Color(1.0f, 0.82f, 0.45f) * 2.2f);
                 Material[] umbMats = { matUmbGreen, matUmbOchre, matUmbTerra };
@@ -516,9 +515,9 @@ namespace KenyaStreetSim.Editor
                 CreatePrimitiveBox("DiningPatioFloor", courtyard, new Vector3(3.6f, 0.16f, 0f), new Vector3(4.6f, 0.28f, 20.4f), matPatio, true);
 
                 // Painted white coach parking bay stripes on the forecourt apron (-X)
-                CreatePrimitiveBox("CoachBayLineFront", courtyard, new Vector3(-3.6f, 0.06f,  8.2f), new Vector3(4.6f, 0.02f, 0.18f), matWhite, false);
-                CreatePrimitiveBox("CoachBayLineRear",  courtyard, new Vector3(-3.6f, 0.06f, -8.2f), new Vector3(4.6f, 0.02f, 0.18f), matWhite, false);
-                CreatePrimitiveBox("CoachBayLineInner", courtyard, new Vector3(-1.3f, 0.06f,  0.0f), new Vector3(0.18f, 0.02f, 16.4f), matWhite, false);
+                CreatePrimitiveBox("CoachBayLineFront", courtyard, new Vector3(-3.6f, 0.06f, 8.2f), new Vector3(4.6f, 0.02f, 0.18f), matWhite, false);
+                CreatePrimitiveBox("CoachBayLineRear", courtyard, new Vector3(-3.6f, 0.06f, -8.2f), new Vector3(4.6f, 0.02f, 0.18f), matWhite, false);
+                CreatePrimitiveBox("CoachBayLineInner", courtyard, new Vector3(-1.3f, 0.06f, 0.0f), new Vector3(0.18f, 0.02f, 16.4f), matWhite, false);
 
                 // 5 Outdoor Wooden Dining Tables + Benches + Shade Umbrellas + Plates & Tea Mugs!
                 for (int ti = 0; ti < 5; ti++)
@@ -529,17 +528,17 @@ namespace KenyaStreetSim.Editor
                     tbl.SetParent(courtyard, false);
                     tbl.localPosition = new Vector3(tx, 0.30f, tz);
 
-                    CreatePrimitiveBox("TableTop",    tbl, new Vector3(0f, 0.78f, 0f), new Vector3(1.15f, 0.07f, 1.55f), matTimber, true);
-                    CreatePrimitiveBox("TableLegL",   tbl, new Vector3(0f, 0.39f, -0.55f), new Vector3(0.82f, 0.76f, 0.09f), matTimber, false);
-                    CreatePrimitiveBox("TableLegR",   tbl, new Vector3(0f, 0.39f,  0.55f), new Vector3(0.82f, 0.76f, 0.09f), matTimber, false);
-                    CreatePrimitiveBox("BenchL",      tbl, new Vector3(-0.84f, 0.44f, 0f), new Vector3(0.34f, 0.07f, 1.48f), matTimber, false);
-                    CreatePrimitiveBox("BenchR",      tbl, new Vector3( 0.84f, 0.44f, 0f), new Vector3(0.34f, 0.07f, 1.48f), matTimber, false);
+                    CreatePrimitiveBox("TableTop", tbl, new Vector3(0f, 0.78f, 0f), new Vector3(1.15f, 0.07f, 1.55f), matTimber, true);
+                    CreatePrimitiveBox("TableLegL", tbl, new Vector3(0f, 0.39f, -0.55f), new Vector3(0.82f, 0.76f, 0.09f), matTimber, false);
+                    CreatePrimitiveBox("TableLegR", tbl, new Vector3(0f, 0.39f, 0.55f), new Vector3(0.82f, 0.76f, 0.09f), matTimber, false);
+                    CreatePrimitiveBox("BenchL", tbl, new Vector3(-0.84f, 0.44f, 0f), new Vector3(0.34f, 0.07f, 1.48f), matTimber, false);
+                    CreatePrimitiveBox("BenchR", tbl, new Vector3(0.84f, 0.44f, 0f), new Vector3(0.34f, 0.07f, 1.48f), matTimber, false);
                     // Dining plates + Kenyan chai cups on table
-                    CreatePrimitiveCyl("PlateA",      tbl, new Vector3(-0.22f, 0.83f, -0.32f), new Vector3(0.24f, 0.015f, 0.24f), matPlateW);
-                    CreatePrimitiveCyl("PlateB",      tbl, new Vector3( 0.22f, 0.83f,  0.30f), new Vector3(0.24f, 0.015f, 0.24f), matPlateW);
+                    CreatePrimitiveCyl("PlateA", tbl, new Vector3(-0.22f, 0.83f, -0.32f), new Vector3(0.24f, 0.015f, 0.24f), matPlateW);
+                    CreatePrimitiveCyl("PlateB", tbl, new Vector3(0.22f, 0.83f, 0.30f), new Vector3(0.24f, 0.015f, 0.24f), matPlateW);
                     // Center shade umbrella pole + pitched shade canopy
-                    CreatePrimitiveCyl("UmbPole",     tbl, new Vector3(0f, 1.38f, 0f), new Vector3(0.06f, 1.32f, 0.06f), matSignDark);
-                    CreatePrimitiveCyl("UmbCanopy",   tbl, new Vector3(0f, 2.52f, 0f), new Vector3(2.25f, 0.14f, 2.25f), umbMats[(seed + ti) % umbMats.Length]);
+                    CreatePrimitiveCyl("UmbPole", tbl, new Vector3(0f, 1.38f, 0f), new Vector3(0.06f, 1.32f, 0.06f), matSignDark);
+                    CreatePrimitiveCyl("UmbCanopy", tbl, new Vector3(0f, 2.52f, 0f), new Vector3(2.25f, 0.14f, 2.25f), umbMats[(seed + ti) % umbMats.Length]);
                     // Warm hanging eatery lantern under canopy
                     CreatePrimitiveBox("LanternBulb", tbl, new Vector3(0f, 2.34f, 0f), new Vector3(0.14f, 0.16f, 0.14f), matLantern, false);
                 }
@@ -548,10 +547,10 @@ namespace KenyaStreetSim.Editor
                 var grill = new GameObject("NyamaChomaGrillHearth").transform;
                 grill.SetParent(courtyard, false);
                 grill.localPosition = new Vector3(3.8f, 0.30f, -9.6f);
-                CreatePrimitiveBox("GrillBrickBase",  grill, new Vector3(0f, 0.52f, 0f), new Vector3(1.65f, 1.04f, 2.25f), matBrick, true);
-                CreatePrimitiveBox("GrillCharcoal",   grill, new Vector3(0f, 1.06f, 0f), new Vector3(1.30f, 0.08f, 1.85f), matEmber, false);
-                CreatePrimitiveBox("GrillHoodRoof",   grill, new Vector3(0f, 2.35f, 0f), new Vector3(1.85f, 0.18f, 2.45f), matSignDark, false);
-                CreatePrimitiveCyl("GrillChimney",    grill, new Vector3(0.45f, 3.35f, 0f), new Vector3(0.32f, 1.15f, 0.32f), matBrick);
+                CreatePrimitiveBox("GrillBrickBase", grill, new Vector3(0f, 0.52f, 0f), new Vector3(1.65f, 1.04f, 2.25f), matBrick, true);
+                CreatePrimitiveBox("GrillCharcoal", grill, new Vector3(0f, 1.06f, 0f), new Vector3(1.30f, 0.08f, 1.85f), matEmber, false);
+                CreatePrimitiveBox("GrillHoodRoof", grill, new Vector3(0f, 2.35f, 0f), new Vector3(1.85f, 0.18f, 2.45f), matSignDark, false);
+                CreatePrimitiveCyl("GrillChimney", grill, new Vector3(0.45f, 3.35f, 0f), new Vector3(0.32f, 1.15f, 0.32f), matBrick);
                 CreateSignTMP("GrillBanner", grill, "NYAMA CHOMA • PILAU • CHAI", new Vector3(-0.96f, 2.35f, 0f), new Vector2(2.3f, 0.42f), 1.45f, Palette.UiAccentAmber, Quaternion.Euler(0f, 90f, 0f));
 
                 // Paved IN & OUT Coach Parking Slip-Lanes into Hotel Forecourt!
@@ -594,7 +593,7 @@ namespace KenyaStreetSim.Editor
                         pInst.transform.SetParent(gGo.transform, false);
                         pInst.transform.localPosition = Vector3.zero;
                         pInst.transform.localRotation = Quaternion.identity;
-                        Transform rightArm = StripIcosphereAndFindRightArm(pInst, seed + gi);
+                        Transform rightArm = StripIcosphereAndFindRightArm(pInst);
                         arms.Add(rightArm);
                         roots.Add(gGo.transform);
                     }
@@ -608,10 +607,10 @@ namespace KenyaStreetSim.Editor
         private static void BuildKenyanSchoolZone(
             Transform parent, KenyaNetworkData.TownHub hub, string schoolTitle, float arcOffset,
             GameObject schoolPrefab, GameObject policeOfficerPrefab, List<GameObject> peoplePrefabs,
-            Material matWarnYellow, Material matRedStop, Material matSteel, Material matSignDark, int seed)
+            Material matWarnYellow, Material matRedStop, Material matSteel, int seed)
         {
             float[] arcTries = { arcOffset, -arcOffset, arcOffset + 90f, -arcOffset - 90f, arcOffset + 170f, -arcOffset - 170f };
-            Vector3 rPt = Vector3.zero, rFwd = Vector3.forward;
+            Vector3 rPt = Vector3.zero;
             float roadYaw = 0f, roadHW = 7.4f;
             bool foundSite = false;
 
@@ -625,7 +624,7 @@ namespace KenyaStreetSim.Editor
                 Vector3 schoolCenter = candPt + candRight * (candHW + 15.5f);
                 if (KenyaNetworkData.IsFootprintClearOfAllRoads(schoolCenter, 9.5f, 14.5f, candYaw, 2.0f))
                 {
-                    rPt = candPt; rFwd = candFwd; roadYaw = candYaw; roadHW = candHW;
+                    rPt = candPt; roadYaw = candYaw; roadHW = candHW;
                     foundSite = true;
                 }
             }
@@ -685,7 +684,7 @@ namespace KenyaStreetSim.Editor
                 gInst.transform.SetParent(guardGo.transform, false);
                 gInst.transform.localPosition = Vector3.zero;
                 gInst.transform.localRotation = Quaternion.identity;
-                Transform rArm = StripIcosphereAndFindRightArm(gInst, seed + 55);
+                Transform rArm = StripIcosphereAndFindRightArm(gInst);
                 szComp.guardRightArm = rArm;
 
                 // Attach iconic Red "STOP • KIDS" Crossing Lollipop Paddle upright in the Guard's right hand!
@@ -696,7 +695,7 @@ namespace KenyaStreetSim.Editor
                 var disc = CreatePrimitiveCyl("StopDisc", lollipop, new Vector3(0f, 1.25f, 0f), new Vector3(0.50f, 0.04f, 0.50f), matRedStop);
                 disc.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
                 CreateSignTMP("StopTxtF", lollipop, "STOP\nKIDS", new Vector3(0f, 1.25f, -0.05f), new Vector2(0.46f, 0.42f), 1.45f, Color.white, Quaternion.identity);
-                CreateSignTMP("StopTxtB", lollipop, "STOP\nKIDS", new Vector3(0f, 1.25f,  0.05f), new Vector2(0.46f, 0.42f), 1.45f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+                CreateSignTMP("StopTxtB", lollipop, "STOP\nKIDS", new Vector3(0f, 1.25f, 0.05f), new Vector2(0.46f, 0.42f), 1.45f, Color.white, Quaternion.Euler(0f, 180f, 0f));
             }
 
             // 3 HIGH-VISIBILITY UNIFORMED KENYAN SCHOOLCHILDREN (Bright Yellow/Sky-Blue Uniforms + Bright Red/Orange Backpacks!)
@@ -704,9 +703,9 @@ namespace KenyaStreetSim.Editor
             if (peoplePrefabs != null && peoplePrefabs.Count > 0)
             {
                 Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
-                var matKidPackRed    = MakeMat("SchoolBackpackRed",    litSh, Palette.Hex("#E82820"), 0.35f, 0.0f);
+                var matKidPackRed = MakeMat("SchoolBackpackRed", litSh, Palette.Hex("#E82820"), 0.35f, 0.0f);
                 var matKidPackOrange = MakeMat("SchoolBackpackOrange", litSh, Palette.Hex("#FF8812"), 0.35f, 0.0f);
-                var matKidUniformYel = MakeMat("SchoolUniformYellow",  litSh, Palette.Hex("#FFD428"), 0.25f, 0.0f);
+                var matKidUniformYel = MakeMat("SchoolUniformYellow", litSh, Palette.Hex("#FFD428"), 0.25f, 0.0f);
 
                 var kids = new Transform[3];
                 for (int k = 0; k < 3; k++)
@@ -722,18 +721,18 @@ namespace KenyaStreetSim.Editor
                     kInst.transform.SetParent(kGo.transform, false);
                     kInst.transform.localPosition = Vector3.zero;
                     kInst.transform.localRotation = Quaternion.identity;
-                    StripIcosphereAndFindRightArm(kInst, seed + k);
+                    StripIcosphereAndFindRightArm(kInst);
 
                     // Bright high-contrast Kenyan Primary School Sweater + Red/Orange School Backpack so kids pop clearly!
                     CreatePrimitiveBox("SchoolSweaterVest", kGo.transform, new Vector3(0f, 1.06f, 0.02f), new Vector3(0.36f, 0.44f, 0.24f), matKidUniformYel, false);
-                    CreatePrimitiveBox("SchoolBackpack",    kGo.transform, new Vector3(0f, 1.08f, -0.18f), new Vector3(0.30f, 0.38f, 0.16f), k % 2 == 0 ? matKidPackRed : matKidPackOrange, false);
+                    CreatePrimitiveBox("SchoolBackpack", kGo.transform, new Vector3(0f, 1.08f, -0.18f), new Vector3(0.30f, 0.38f, 0.16f), k % 2 == 0 ? matKidPackRed : matKidPackOrange, false);
                     kids[k] = kGo.transform;
                 }
                 szComp.schoolKids = kids;
             }
         }
 
-        private static void StripIcosphereAndWireRig(GameObject inst, KenyaPedestrianAI ai, int seed)
+        private static void StripIcosphereAndWireRig(GameObject inst, KenyaPedestrianAI ai)
         {
             foreach (var t in inst.GetComponentsInChildren<Transform>(true))
             {
@@ -760,7 +759,7 @@ namespace KenyaStreetSim.Editor
             ai.bodyPivot = inst.transform;
         }
 
-        private static Transform StripIcosphereAndFindRightArm(GameObject inst, int seed)
+        private static Transform StripIcosphereAndFindRightArm(GameObject inst)
         {
             Transform lArm = null, rArm = null, lFore = null, rFore = null;
             foreach (var t in inst.GetComponentsInChildren<Transform>(true))
@@ -775,10 +774,10 @@ namespace KenyaStreetSim.Editor
                 else if (t.name == "LowerArm.R") rFore = t;
             }
             // Drop T-pose arms cleanly down along sides into a natural relaxed standing posture!
-            RelaxBoneWorldDelta(inst.transform, lArm,  75f,  4f, 0f);
-            RelaxBoneWorldDelta(inst.transform, rArm, -75f,  4f, 0f);
-            RelaxBoneWorldDelta(inst.transform, lFore,  0f, -14f, 0f);
-            RelaxBoneWorldDelta(inst.transform, rFore,  0f, -14f, 0f);
+            RelaxBoneWorldDelta(inst.transform, lArm, 75f, 4f, 0f);
+            RelaxBoneWorldDelta(inst.transform, rArm, -75f, 4f, 0f);
+            RelaxBoneWorldDelta(inst.transform, lFore, 0f, -14f, 0f);
+            RelaxBoneWorldDelta(inst.transform, rFore, 0f, -14f, 0f);
             return rArm;
         }
 
@@ -837,12 +836,12 @@ namespace KenyaStreetSim.Editor
         {
             Shader urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
             Material matWhiteBody = MakeMat("NtsaPoliceWhite", urpLit, new Color(0.93f, 0.94f, 0.95f), 0.72f, 0.14f);
-            Material matNavyTrim  = MakeMat("NtsaPoliceNavy",  urpLit, new Color(0.08f, 0.18f, 0.42f), 0.55f, 0.25f);
-            Material matConeOrg   = MakeMat("NtsaConeOrange",  urpLit, new Color(0.98f, 0.42f, 0.04f), 0.35f, 0.02f);
-            Material matBeacRed   = MakeMat("NtsaBeaconRed",   urpLit, new Color(1.0f, 0.12f, 0.08f), 0.80f, 0.0f);
+            Material matNavyTrim = MakeMat("NtsaPoliceNavy", urpLit, new Color(0.08f, 0.18f, 0.42f), 0.55f, 0.25f);
+            Material matConeOrg = MakeMat("NtsaConeOrange", urpLit, new Color(0.98f, 0.42f, 0.04f), 0.35f, 0.02f);
+            Material matBeacRed = MakeMat("NtsaBeaconRed", urpLit, new Color(1.0f, 0.12f, 0.08f), 0.80f, 0.0f);
             matBeacRed.EnableKeyword("_EMISSION");
             matBeacRed.SetColor("_EmissionColor", new Color(1.0f, 0.12f, 0.08f) * 3.8f);
-            Material matBeacBlue  = MakeMat("NtsaBeaconBlue",  urpLit, new Color(0.10f, 0.42f, 1.0f), 0.80f, 0.0f);
+            Material matBeacBlue = MakeMat("NtsaBeaconBlue", urpLit, new Color(0.10f, 0.42f, 1.0f), 0.80f, 0.0f);
             matBeacBlue.EnableKeyword("_EMISSION");
             matBeacBlue.SetColor("_EmissionColor", new Color(0.10f, 0.42f, 1.0f) * 3.8f);
 
@@ -861,10 +860,10 @@ namespace KenyaStreetSim.Editor
 
             for (int i = 0; i < sites.Length; i++)
             {
-                var s = sites[i];
-                if (s.hubIdx < 0 || s.hubIdx >= KenyaNetworkData.Hubs.Length) continue;
-                var hub = KenyaNetworkData.Hubs[s.hubIdx];
-                if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, s.arcOff, out Vector3 rPt, out Vector3 rFwd)) continue;
+                var (hubIdx, arcOff, label, limitKmh) = sites[i];
+                if (hubIdx < 0 || hubIdx >= KenyaNetworkData.Hubs.Length) continue;
+                var hub = KenyaNetworkData.Hubs[hubIdx];
+                if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, arcOff, out Vector3 rPt, out Vector3 rFwd)) continue;
                 if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(rPt.x, rPt.z), 48f)) continue;
 
                 Vector3 rRight = Vector3.Cross(Vector3.up, rFwd).normalized;
@@ -891,8 +890,8 @@ namespace KenyaStreetSim.Editor
                 cpGo.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
 
                 var cp = cpGo.AddComponent<KenyaNtsaCheckpoint>();
-                cp.checkpointName = s.label;
-                cp.speedLimitKmh = s.limitKmh;
+                cp.checkpointName = label;
+                cp.speedLimitKmh = limitKmh;
 
                 // Parked Kenyan Police 4x4 Patrol Cruiser (compact solid silhouette + flashing red/blue lightbar!)
                 var cruiser = new GameObject("KenyaPoliceNtsaCruiser").transform;
@@ -901,11 +900,11 @@ namespace KenyaStreetSim.Editor
                 cruiser.localRotation = Quaternion.Euler(0f, -14f, 0f);
                 CreatePrimitiveBox("BodyLo", cruiser, new Vector3(0f, 0.85f, 0f), new Vector3(2.0f, 0.82f, 4.6f), matWhiteBody, true);
                 CreatePrimitiveBox("Stripe", cruiser, new Vector3(0f, 0.90f, 0f), new Vector3(2.04f, 0.22f, 4.64f), matNavyTrim, false);
-                CreatePrimitiveBox("Cabin",  cruiser, new Vector3(0f, 1.56f, -0.35f), new Vector3(1.82f, 0.72f, 2.55f), matWhiteBody, false);
-                CreatePrimitiveBox("Glass",  cruiser, new Vector3(0f, 1.58f, -0.35f), new Vector3(1.86f, 0.50f, 2.38f), matSignDark, false);
-                var bRed  = CreatePrimitiveBox("LightbarRed",  cruiser, new Vector3(-0.34f, 2.02f, -0.20f), new Vector3(0.58f, 0.16f, 0.24f), matBeacRed, false);
-                var bBlue = CreatePrimitiveBox("LightbarBlue", cruiser, new Vector3( 0.34f, 2.02f, -0.20f), new Vector3(0.58f, 0.16f, 0.24f), matBeacBlue, false);
-                cp.beaconRed  = bRed.GetComponent<Renderer>();
+                CreatePrimitiveBox("Cabin", cruiser, new Vector3(0f, 1.56f, -0.35f), new Vector3(1.82f, 0.72f, 2.55f), matWhiteBody, false);
+                CreatePrimitiveBox("Glass", cruiser, new Vector3(0f, 1.58f, -0.35f), new Vector3(1.86f, 0.50f, 2.38f), matSignDark, false);
+                var bRed = CreatePrimitiveBox("LightbarRed", cruiser, new Vector3(-0.34f, 2.02f, -0.20f), new Vector3(0.58f, 0.16f, 0.24f), matBeacRed, false);
+                var bBlue = CreatePrimitiveBox("LightbarBlue", cruiser, new Vector3(0.34f, 2.02f, -0.20f), new Vector3(0.58f, 0.16f, 0.24f), matBeacBlue, false);
+                cp.beaconRed = bRed.GetComponent<Renderer>();
                 cp.beaconBlue = bBlue.GetComponent<Renderer>();
 
                 // Shoulder reflective cones & speed radar tripod (off tarmac!)
@@ -922,7 +921,7 @@ namespace KenyaStreetSim.Editor
                     off.transform.SetParent(cpGo.transform, false);
                     off.transform.localPosition = new Vector3(-0.95f, 0.02f, 2.6f);
                     off.transform.localRotation = Quaternion.Euler(0f, -80f, 0f);
-                    StripIcosphereAndFindRightArm(off, i + 7);
+                    StripIcosphereAndFindRightArm(off);
                 }
 
                 // High-Visibility Reflective Roadside Sign: "NTSA SPEED CHECK • MAX 80 KM/H"
@@ -930,11 +929,11 @@ namespace KenyaStreetSim.Editor
                 signPost.SetParent(cpGo.transform, false);
                 signPost.localPosition = new Vector3(0.2f, 0f, -14f);
                 CreatePrimitiveCyl("PostL", signPost, new Vector3(-0.9f, 1.55f, 0f), new Vector3(0.10f, 1.55f, 0.10f), matSteel);
-                CreatePrimitiveCyl("PostR", signPost, new Vector3( 0.9f, 1.55f, 0f), new Vector3(0.10f, 1.55f, 0.10f), matSteel);
+                CreatePrimitiveCyl("PostR", signPost, new Vector3(0.9f, 1.55f, 0f), new Vector3(0.10f, 1.55f, 0.10f), matSteel);
                 CreatePrimitiveBox("Board", signPost, new Vector3(0f, 2.65f, 0f), new Vector3(2.4f, 1.35f, 0.10f), matWarnYellow, false);
                 CreatePrimitiveBox("LimitBadge", signPost, new Vector3(0f, 2.38f, -0.07f), new Vector3(0.92f, 0.56f, 0.04f), matRedStop, false);
-                CreateSignTMP("SignTxtF", signPost, $"NTSA SPEED CHECK\nMAX {s.limitKmh:0} KM/H", new Vector3(0f, 2.68f, -0.10f), new Vector2(2.25f, 1.25f), 2.2f, Color.black, Quaternion.identity);
-                CreateSignTMP("SignTxtB", signPost, $"NTSA SPEED CHECK\nMAX {s.limitKmh:0} KM/H", new Vector3(0f, 2.68f,  0.10f), new Vector2(2.25f, 1.25f), 2.2f, Color.black, Quaternion.Euler(0f, 180f, 0f));
+                CreateSignTMP("SignTxtF", signPost, $"NTSA SPEED CHECK\nMAX {limitKmh:0} KM/H", new Vector3(0f, 2.68f, -0.10f), new Vector2(2.25f, 1.25f), 2.2f, Color.black, Quaternion.identity);
+                CreateSignTMP("SignTxtB", signPost, $"NTSA SPEED CHECK\nMAX {limitKmh:0} KM/H", new Vector3(0f, 2.68f, 0.10f), new Vector2(2.25f, 1.25f), 2.2f, Color.black, Quaternion.Euler(0f, 180f, 0f));
             }
         }
 
