@@ -1,0 +1,9 @@
+<Project>
+  <!-- Auto-imported by Unity's generated SDK-style .csproj files (never overwritten by Unity project sync). -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);IDE0017;IDE0028;IDE0029;IDE0031;IDE0042;IDE0057;IDE0059;IDE0060;IDE0066;IDE0090;IDE0130;IDE0270</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory).editorconfig')">
+    <EditorConfigFiles Include="$(MSBuildThisFileDirectory).editorconfig" />
+  </ItemGroup>
+</Project>
