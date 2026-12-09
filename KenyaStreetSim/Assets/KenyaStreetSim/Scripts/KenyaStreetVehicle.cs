@@ -92,6 +92,7 @@ namespace KenyaStreetSim
         public float FuelPedal01 { get; private set; }
         public float ExternalFuelPedal01 { get; private set; }
         public float ExternalBrakePedal01 { get; private set; }
+        public float ExternalSteerInput { get; private set; }
         public bool ParkingBrakeOn { get; private set; }
         public float AirPressureBar { get; private set; } = 8.6f;
         public float TurboBoostBar { get; private set; }
@@ -669,6 +670,7 @@ namespace KenyaStreetSim
 
         public void SetExternalFuelPedal(float value01) => ExternalFuelPedal01 = Mathf.Clamp01(value01);
         public void SetExternalBrakePedal(float value01) => ExternalBrakePedal01 = Mathf.Clamp01(value01);
+        public void SetExternalSteer(float value) => ExternalSteerInput = Mathf.Clamp(value, -1f, 1f);
 
         public void ToggleParkingBrake() => SetParkingBrake(!ParkingBrakeOn, silent: false);
 
@@ -745,6 +747,7 @@ namespace KenyaStreetSim
             FuelPedal01 = 0f;
             ExternalFuelPedal01 = 0f;
             ExternalBrakePedal01 = 0f;
+            ExternalSteerInput = 0f;
             brakeToStopLatched = false;
             wantsReverseFromStop = false;
             wasBrakingPedal = false;
@@ -847,6 +850,8 @@ namespace KenyaStreetSim
             float rawFuel = Mathf.Clamp01(Mathf.Max(accel > 0f ? accel : 0f, ExternalFuelPedal01));
             float rawBrakeKey = accel < 0f ? -accel : 0f;
             bool dedicatedBrake = handbrake || ExternalBrakePedal01 > 0.05f;
+            if (Mathf.Abs(steer) < 0.02f && Mathf.Abs(ExternalSteerInput) > 0.001f)
+                steer = ExternalSteerInput;
 
             // Engine OFF / Cranking safety: gas pedal will NOT move the bus until you switch ignition ON ([U])!
             if (!EngineRunning)

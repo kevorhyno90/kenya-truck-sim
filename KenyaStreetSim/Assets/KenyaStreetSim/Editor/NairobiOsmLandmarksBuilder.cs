@@ -115,8 +115,8 @@ namespace KenyaStreetSim.Editor
             // 2. BRITAM TOWER (Upper Hill — 200 m twisting faceted glass prism-to-wedge obelisk!)
             // ------------------------------------------------------------------
             {
-                Vector3 c = At(-1.29985f, 36.81305f);
-                bArchives.AddBox(c + new Vector3(0f, 4f, 0f), new Vector3(44f, 8f, 38f));
+                Vector3 c = AtClearOfRoads(-1.29985f, 36.81305f, 20f);
+                bArchives.AddBox(c + new Vector3(0f, 1f, 0f), new Vector3(44f, 14f, 38f));
                 int tiers = 16;
                 float totalH = 160f;
                 float tierH = totalH / tiers;
@@ -127,7 +127,7 @@ namespace KenyaStreetSim.Editor
                     float d = Mathf.Lerp(24f, 4.8f, t); // Tapers dramatically into Britam's knife-edge upper silhouette!
                     float twist = Mathf.Lerp(0f, 38f, t);
                     Vector3 p = c + new Vector3(0f, 8f + (i + 0.5f) * tierH, 0f);
-                    bBritam.AddBox(p, new Vector3(w, tierH + 0.15f, d), Quaternion.Euler(0f, twist, 0f));
+                    bBritam.AddBox(p, new Vector3(w, tierH + 0.15f, d), Quaternion.Euler(0f, twist, 0f), 0.08f);
                 }
                 // Iconic 38m steel mast spire
                 bMetal.AddCylinder(c + new Vector3(0f, 168f, 0f), 0.45f, 36f, 8);
@@ -137,19 +137,19 @@ namespace KenyaStreetSim.Editor
             // 3. UAP OLD MUTUAL TOWER & PRISM TOWER (Upper Hill Skyline)
             // ------------------------------------------------------------------
             {
-                Vector3 uap = At(-1.29935f, 36.81525f);
-                bArchives.AddBox(uap + new Vector3(0f, 4f, 0f), new Vector3(38f, 8f, 32f));
-                bGlass.AddBox(uap + new Vector3(0f, 76f, 0f), new Vector3(26f, 136f, 22f), Quaternion.Euler(0f, 12f, 0f));
-                bBritam.AddBox(uap + new Vector3(0f, 148f, 0f), new Vector3(20f, 14f, 16f), Quaternion.Euler(0f, 12f, 0f));
+                Vector3 uap = AtClearOfRoads(-1.29935f, 36.81525f, 18f);
+                bArchives.AddBox(uap + new Vector3(0f, 1f, 0f), new Vector3(38f, 14f, 32f));
+                bGlass.AddBox(uap + new Vector3(0f, 76f, 0f), new Vector3(26f, 136f, 22f), Quaternion.Euler(0f, 12f, 0f), 0.08f);
+                bBritam.AddBox(uap + new Vector3(0f, 148f, 0f), new Vector3(20f, 14f, 16f), Quaternion.Euler(0f, 12f, 0f), 0.08f);
                 bMetal.AddCylinder(uap + new Vector3(0f, 155f, 0f), 0.35f, 16f, 8);
 
-                // Prism Tower: unmistakable stacked rotated glass cubes!
-                Vector3 pr = At(-1.29740f, 36.81480f);
-                bArchives.AddBox(pr + new Vector3(0f, 3f, 0f), new Vector3(30f, 6f, 30f));
+                // Prism Tower: unmistakable stacked rotated glass cubes (anchored -6m into Upper Hill slope!)
+                Vector3 pr = AtClearOfRoads(-1.29740f, 36.81480f, 16f);
+                bArchives.AddBox(pr + new Vector3(0f, 0f, 0f), new Vector3(30f, 12f, 30f));
                 for (int k = 0; k < 6; k++)
                 {
                     float y = 6f + (k + 0.5f) * 18.5f;
-                    bBritam.AddBox(pr + new Vector3(0f, y, 0f), new Vector3(19f, 17.8f, 19f), Quaternion.Euler(0f, k * 24f, 0f));
+                    bBritam.AddBox(pr + new Vector3(0f, y, 0f), new Vector3(19f, 17.8f, 19f), Quaternion.Euler(0f, k * 24f, 0f), 0.08f);
                     bKicc.AddBox(pr + new Vector3(0f, y - 8.8f, 0f), new Vector3(19.6f, 1.0f, 19.6f), Quaternion.Euler(0f, k * 24f, 0f));
                 }
             }

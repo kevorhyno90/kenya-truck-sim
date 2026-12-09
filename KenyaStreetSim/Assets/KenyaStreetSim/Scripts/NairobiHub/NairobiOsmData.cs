@@ -431,10 +431,10 @@ namespace KenyaStreetSim.NairobiHub
         /// <summary>Finds nearest real OSM road for live HUD Street Name, Lane Name, Reset Pose & GPS.</summary>
         public bool QueryNearestRoad(Vector3 worldPos, out OsmRoad bestRoad, out Vector3 snappedPos, out Vector3 tangent, out float lateralOffset, out float distMeters)
         {
-            return QueryNearestRoadFiltered(worldPos, 9, false, null, out bestRoad, out snappedPos, out tangent, out lateralOffset, out distMeters);
+            return QueryNearestRoadFiltered(worldPos, 9, false, null, out bestRoad, out snappedPos, out tangent, out lateralOffset, out distMeters, excludeElevated: false);
         }
 
-        /// <summary>Filtered real OSM road query (e.g., wide arterials only, elevated Expressway only, or matching street name).</summary>
+        /// <summary>Filtered real OSM road query (e.g., wide arterials only, elevated Expressway only, ground-only, or matching street name).</summary>
         public bool QueryNearestRoadFiltered(
             Vector3 worldPos,
             int maxRoadClass,
@@ -444,7 +444,8 @@ namespace KenyaStreetSim.NairobiHub
             out Vector3 snappedPos,
             out Vector3 tangent,
             out float lateralOffset,
-            out float distMeters)
+            out float distMeters,
+            bool excludeElevated = false)
         {
             bestRoad = default;
             snappedPos = worldPos;
@@ -455,7 +456,7 @@ namespace KenyaStreetSim.NairobiHub
 
             int c0 = Mathf.Clamp(Mathf.FloorToInt((worldPos.x - xMin) / CellSize), 0, gridCols - 1);
             int r0 = Mathf.Clamp(Mathf.FloorToInt((worldPos.z - zMin) / CellSize), 0, gridRows - 1);
-            Vector2 p = new Vector2(worldPos.x, worldPos.z);
+            Vector2 p = new(worldPos.x, worldPos.z);
             float bestScore = float.MaxValue;
             bool found = false;
             int searchRad = requireElevated || !string.IsNullOrEmpty(preferNameContains) ? 2 : 1;
@@ -474,9 +475,12 @@ namespace KenyaStreetSim.NairobiHub
                     {
                         var rd = roads[list[i]];
                         if (rd.roadClass > maxRoadClass) continue;
-                        bool isExpMain = (rd.flags & RoadFlags.Expressway) != 0 && rd.roadClass == 0 && ((rd.flags & RoadFlags.Bridge) != 0 || rd.layer >= 1);
-                        bool isElev = isExpMain || ((rd.roadClass == 2 || rd.roadClass == 4) && rd.layer >= 1);
+                        bool isExp = (rd.flags & RoadFlags.Expressway) != 0;
+                        bool isBr = (rd.flags & RoadFlags.Bridge) != 0;
+                        bool isExpMain = isExp && rd.roadClass == 0 && (isBr || rd.layer >= 1);
+                        bool isElev = isExpMain || ((rd.roadClass == 2 || rd.roadClass == 4) && (rd.layer >= 1 || isBr)) || rd.layer >= 1;
                         if (requireElevated && !isExpMain) continue;
+                        if (excludeElevated && (isElev || isExp || rd.roadClass == 1 || (rd.roadClass == 3 && isBr))) continue;
 
                         bool nameMatch = !string.IsNullOrEmpty(preferNameContains)
                                       && !string.IsNullOrEmpty(rd.name)

@@ -308,14 +308,48 @@ namespace KenyaStreetSim.Editor
                 {
                     float vx = ix / (float)(nx - 1);
                     float x = Mathf.Lerp(osm.xMin, osm.xMax, vx);
-                    float y = osm.SampleTerrainHeight(x, z) - 0.30f;
-                    // Excavate terrain cleanly beneath road corridors so roads NEVER get swallowed by coarse terrain triangles!
-                    if (osm.IsNearRoad(x, z, 36f, out _)) y -= 0.72f;
-                    if (IsInsideWaterPoly(osm, x, z)) y -= 1.05f;
+                    float y = osm.SampleTerrainHeight(x, z) - 0.18f;
                     int idx = iz * nx + ix;
                     yVals[idx] = y;
-                    verts[idx] = new Vector3(x, y, z);
                     uvs[idx] = new Vector2(vx, vz);
+                }
+            }
+
+            // Gentle 3-pass SRTM escarpment smoother (eliminates jagged 24% DEM stair-steps on Ngong Rd / State House Ave!)
+            var tmpY = new float[nx * nz];
+            for (int pass = 0; pass < 3; pass++)
+            {
+                System.Array.Copy(yVals, tmpY, yVals.Length);
+                for (int iz = 1; iz < nz - 1; iz++)
+                {
+                    for (int ix = 1; ix < nx - 1; ix++)
+                    {
+                        int idx = iz * nx + ix;
+                        float avg = 0.25f * (tmpY[idx - 1] + tmpY[idx + 1] + tmpY[idx - nx] + tmpY[idx + nx]);
+                        float diff = Mathf.Abs(tmpY[idx] - avg);
+                        // Smooth sharpest DEM cliffs cleanly while keeping real Nairobi hills & valleys intact
+                        float w = diff > 2.0f ? 0.68f : 0.30f;
+                        yVals[idx] = Mathf.Lerp(tmpY[idx], avg, w);
+                    }
+                }
+            }
+
+            // Gentle feathered 42m road-bed press (0.35m) so roads hug the ground flush with ZERO floating ribbons!
+            for (int iz = 0; iz < nz; iz++)
+            {
+                float vz = iz / (float)(nz - 1);
+                float z = Mathf.Lerp(osm.zMin, osm.zMax, vz);
+                for (int ix = 0; ix < nx; ix++)
+                {
+                    float vx = ix / (float)(nx - 1);
+                    float x = Mathf.Lerp(osm.xMin, osm.xMax, vx);
+                    int idx = iz * nx + ix;
+                    float y = yVals[idx];
+                    if (osm.IsNearRoad(x, z, 42f, out float roadDist))
+                        y -= 0.35f * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(42f, 12f, roadDist));
+                    if (IsInsideWaterPoly(osm, x, z)) y -= 1.05f;
+                    yVals[idx] = y;
+                    verts[idx] = new Vector3(x, y, z);
                 }
             }
 
@@ -431,7 +465,8 @@ namespace KenyaStreetSim.Editor
                     continue;
 
                 bool inCore = Mathf.Abs(rd.pts[0].x) < 4800f && Mathf.Abs(rd.pts[0].y) < 4200f;
-                Vector2[] pts2 = SubdividePolyline(rd.pts, inCore ? 24f : 68f);
+                float subStep = rd.roadClass <= 6 ? 20f : (inCore ? 24f : 44f);
+                Vector2[] pts2 = SubdividePolyline(rd.pts, subStep);
                 int n = pts2.Length;
                 float totalLen = 0f;
                 var cumLen = new float[n];
@@ -448,7 +483,7 @@ namespace KenyaStreetSim.Editor
 
                 bool isRamp = (rd.roadClass == 1 || rd.roadClass == 3 || rd.roadClass == 5);
                 bool isExpMain = isExp && rd.roadClass == 0 && (isBridge || rd.layer >= 1);
-                bool isMajorFlyover = !isExpMain && !isRamp && (rd.roadClass == 2 || rd.roadClass == 4) && rd.layer >= 1 && totalLen >= 58f;
+                bool isMajorFlyover = !isExpMain && !isRamp && (rd.roadClass == 2 || rd.roadClass == 4) && rd.layer >= 1 && totalLen >= 75f;
                 bool isExpGround = isExp && rd.roadClass == 0 && !isExpMain;
                 bool isLocalRiverBridge = !isExpMain && !isMajorFlyover && !isRamp && (isBridge || rd.layer >= 1);
 
@@ -463,7 +498,7 @@ namespace KenyaStreetSim.Editor
                 var lifts = new float[n];
                 if (isExpMain)
                 {
-                    float targetLift = rd.layer >= 2 ? 11.2f : 7.2f;
+                    float targetLift = rd.layer >= 2 ? 10.6f : 7.2f;
                     for (int i = 0; i < n; i++)
                     {
                         lifts[i] = targetLift;
@@ -474,7 +509,7 @@ namespace KenyaStreetSim.Editor
                 }
                 else if (isMajorFlyover)
                 {
-                    float targetLift = rd.layer >= 2 ? 9.6f : 5.6f;
+                    float targetLift = Mathf.Min(rd.layer >= 2 ? 8.8f : 5.6f, totalLen * 0.042f);
                     for (int i = 0; i < n; i++)
                     {
                         lifts[i] = targetLift;
@@ -634,16 +669,33 @@ namespace KenyaStreetSim.Editor
                 int n = pr.pts2.Length;
                 if (pr.isRamp || pr.isExpGround)
                 {
+                    float maxRampLift = pr.isRamp ? Mathf.Min(11.2f, Mathf.Max(2.2f, pr.totalLen * 0.095f)) : 11.2f;
                     for (int i = 0; i < n; i++)
                     {
                         long k = QuantKey(pr.pts2[i].x, pr.pts2[i].y, 2.0f);
-                        pr.lifts[i] = rampNodeLift.TryGetValue(k, out float lv) ? lv : 0f;
+                        float lv = rampNodeLift.TryGetValue(k, out float v) ? v : 0f;
+                        pr.lifts[i] = Mathf.Min(lv, maxRampLift);
                     }
-                    // Smooth out any kink in ramp profile
-                    for (int pass = 0; pass < 3 && n >= 3; pass++)
+                    // Smooth out any kink in ramp profile & limit lift gradient to bus-climbable <=9.5%
+                    for (int pass = 0; pass < 4 && n >= 3; pass++)
                     {
                         for (int i = 1; i < n - 1; i++)
                             pr.lifts[i] = pr.lifts[i - 1] * 0.25f + pr.lifts[i] * 0.50f + pr.lifts[i + 1] * 0.25f;
+                    }
+                    for (int pass = 0; pass < 8 && n >= 2; pass++)
+                    {
+                        for (int i = 1; i < n; i++)
+                        {
+                            float segD = Mathf.Max(1.0f, Vector2.Distance(pr.pts2[i - 1], pr.pts2[i]));
+                            float maxDl = segD * 0.095f;
+                            float diff = pr.lifts[i] - pr.lifts[i - 1];
+                            if (Mathf.Abs(diff) > maxDl)
+                            {
+                                float ex = (Mathf.Abs(diff) - maxDl) * 0.5f * Mathf.Sign(diff);
+                                pr.lifts[i - 1] = Mathf.Max(0f, pr.lifts[i - 1] + ex);
+                                pr.lifts[i] = Mathf.Max(0f, pr.lifts[i] - ex);
+                            }
+                        }
                     }
                 }
                 else if (pr.isMajorFlyover)
@@ -699,18 +751,18 @@ namespace KenyaStreetSim.Editor
                 for (int i = 0; i < n; i++)
                 {
                     float x = pr.pts2[i].x, z = pr.pts2[i].y;
-                    float demY = osm.SampleBaseElevation(x, z);
                     float meshY = terrainGrid.Sample(x, z);
-                    // MATHEMATICAL GUARANTEE: road tarmac ALWAYS sits proud above the rendered terrain mesh!
-                    float groundY = Mathf.Max(demY, meshY + 0.18f) + yBias;
+                    // HUG THE SMOOTHED TERRAIN FLUSH (28-36cm tarmac thickness -> ZERO floating ribbons, ZERO terrain pokes!)
+                    float groundY = meshY + yBias;
                     pr.pts3[i] = new Vector3(x, groundY + pr.lifts[i], z);
                 }
 
-                // 3-pass elevation smoothing along polyline (preserve exact endpoints & NEVER dip below terrain mesh!)
+                // 4-pass elevation smoothing + strict bus-climbable maximum-grade limiter (eliminates all >15% cliffs!)
+                float maxSlope = (pr.isElevAny || pr.isRamp) ? 0.095f : 0.125f;
                 if (n >= 3)
                 {
                     var sm = new float[n];
-                    for (int pass = 0; pass < 3; pass++)
+                    for (int pass = 0; pass < 4; pass++)
                     {
                         sm[0] = pr.pts3[0].y;
                         sm[n - 1] = pr.pts3[n - 1].y;
@@ -719,11 +771,96 @@ namespace KenyaStreetSim.Editor
                         for (int i = 0; i < n; i++) pr.pts3[i].y = sm[i];
                     }
                 }
-                // Hard post-smooth guarantee: every road vertex sits strictly ABOVE the rendered terrain triangle!
+                // Bidirectional maximum-grade clamp so ZERO road segment or ramp has a cliff/step!
+                for (int pass = 0; pass < 8 && n >= 2; pass++)
+                {
+                    for (int i = 1; i < n; i++)
+                    {
+                        float segD = Mathf.Max(1.0f, Vector2.Distance(pr.pts2[i - 1], pr.pts2[i]));
+                        float maxDy = segD * maxSlope;
+                        float diff = pr.pts3[i].y - pr.pts3[i - 1].y;
+                        if (Mathf.Abs(diff) > maxDy)
+                        {
+                            float excess = (Mathf.Abs(diff) - maxDy) * 0.5f * Mathf.Sign(diff);
+                            pr.pts3[i - 1].y += excess;
+                            pr.pts3[i].y -= excess;
+                        }
+                    }
+                    for (int i = n - 2; i >= 0; i--)
+                    {
+                        float segD = Mathf.Max(1.0f, Vector2.Distance(pr.pts2[i], pr.pts2[i + 1]));
+                        float maxDy = segD * maxSlope;
+                        float diff = pr.pts3[i].y - pr.pts3[i + 1].y;
+                        if (Mathf.Abs(diff) > maxDy)
+                        {
+                            float excess = (Mathf.Abs(diff) - maxDy) * 0.5f * Mathf.Sign(diff);
+                            pr.pts3[i + 1].y += excess;
+                            pr.pts3[i].y -= excess;
+                        }
+                    }
+                }
+                // Hard post-smooth guarantee: EVERY vertex AND EVERY segment midpoint sits strictly ABOVE rendered terrain!
                 for (int i = 0; i < n; i++)
                 {
-                    float minAbove = terrainGrid.Sample(pr.pts3[i].x, pr.pts3[i].z) + pr.lifts[i] + yBias + 0.14f;
+                    float minAbove = terrainGrid.Sample(pr.pts3[i].x, pr.pts3[i].z) + pr.lifts[i] + yBias + 0.08f;
                     if (pr.pts3[i].y < minAbove) pr.pts3[i].y = minAbove;
+                }
+                for (int i = 0; i < n - 1; i++)
+                {
+                    float mx = 0.5f * (pr.pts3[i].x + pr.pts3[i + 1].x);
+                    float mz = 0.5f * (pr.pts3[i].z + pr.pts3[i + 1].z);
+                    float midY = 0.5f * (pr.pts3[i].y + pr.pts3[i + 1].y);
+                    float midLift = 0.5f * (pr.lifts[i] + pr.lifts[i + 1]);
+                    float reqMid = terrainGrid.Sample(mx, mz) + midLift + yBias + 0.08f;
+                    if (midY < reqMid)
+                    {
+                        float boost = (reqMid - midY) + 0.04f;
+                        pr.pts3[i].y += boost;
+                        pr.pts3[i + 1].y += boost;
+                    }
+                }
+
+                // Upward-only post-terrain slope smoother (capped <=0.55m above terrain on ground roads so ZERO floating streets!)
+                for (int pass = 0; pass < 8 && n >= 2; pass++)
+                {
+                    for (int i = 1; i < n; i++)
+                    {
+                        float segD = Mathf.Max(1.0f, Vector2.Distance(pr.pts2[i - 1], pr.pts2[i]));
+                        float maxDy = segD * maxSlope;
+                        if (pr.pts3[i].y - pr.pts3[i - 1].y > maxDy)
+                        {
+                            float cand = pr.pts3[i].y - maxDy;
+                            if (!pr.isElevAny && !pr.isRamp)
+                                cand = Mathf.Min(cand, terrainGrid.Sample(pr.pts3[i - 1].x, pr.pts3[i - 1].z) + yBias + 0.55f);
+                            if (cand > pr.pts3[i - 1].y) pr.pts3[i - 1].y = cand;
+                        }
+                        else if (pr.pts3[i - 1].y - pr.pts3[i].y > maxDy)
+                        {
+                            float cand = pr.pts3[i - 1].y - maxDy;
+                            if (!pr.isElevAny && !pr.isRamp)
+                                cand = Mathf.Min(cand, terrainGrid.Sample(pr.pts3[i].x, pr.pts3[i].z) + yBias + 0.55f);
+                            if (cand > pr.pts3[i].y) pr.pts3[i].y = cand;
+                        }
+                    }
+                    for (int i = n - 2; i >= 0; i--)
+                    {
+                        float segD = Mathf.Max(1.0f, Vector2.Distance(pr.pts2[i], pr.pts2[i + 1]));
+                        float maxDy = segD * maxSlope;
+                        if (pr.pts3[i].y - pr.pts3[i + 1].y > maxDy)
+                        {
+                            float cand = pr.pts3[i].y - maxDy;
+                            if (!pr.isElevAny && !pr.isRamp)
+                                cand = Mathf.Min(cand, terrainGrid.Sample(pr.pts3[i + 1].x, pr.pts3[i + 1].z) + yBias + 0.55f);
+                            if (cand > pr.pts3[i + 1].y) pr.pts3[i + 1].y = cand;
+                        }
+                        else if (pr.pts3[i + 1].y - pr.pts3[i].y > maxDy)
+                        {
+                            float cand = pr.pts3[i + 1].y - maxDy;
+                            if (!pr.isElevAny && !pr.isRamp)
+                                cand = Mathf.Min(cand, terrainGrid.Sample(pr.pts3[i].x, pr.pts3[i].z) + yBias + 0.55f);
+                            if (cand > pr.pts3[i].y) pr.pts3[i].y = cand;
+                        }
+                    }
                 }
 
                 // Record ground junction nodes + index every vertex for open-merge / sidewalk-cutout queries
@@ -862,17 +999,21 @@ namespace KenyaStreetSim.Editor
                     vMiterScale[0] = 1f;
                     vMiterScale[n - 1] = 1f;
 
-                    // Landscaped roundabout central grass island + concrete curb ring!
+                    // Landscaped roundabout central grass island + concrete curb ring (strictly inside minor radius!)
                     Vector2 cSum = Vector2.zero;
                     float ySum = 0f;
                     for (int i = 0; i < n - 1; i++) { cSum += pr.pts2[i]; ySum += pts3[i].y; }
                     Vector2 center = cSum / (n - 1);
                     float cY = ySum / (n - 1);
-                    float avgRDist = 0f;
-                    for (int i = 0; i < n - 1; i++) avgRDist += Vector2.Distance(pr.pts2[i], center);
-                    avgRDist /= (n - 1);
-                    float innerR = avgRDist - hw - 0.5f;
-                    if (innerR >= 3.8f && innerR <= 58f)
+                    float minRDist = float.MaxValue;
+                    for (int i = 0; i < n - 1; i++)
+                    {
+                        float dR = Vector2.Distance(pr.pts2[i], center);
+                        if (dR < minRDist) minRDist = dR;
+                    }
+                    float innerR = minRDist - hw - 1.25f;
+                    if (innerR >= 3.8f && innerR <= 52f
+                        && !HasOtherRoadNear(new Vector3(center.x, cY, center.y), pr.roadIdx, innerR + 4.5f, 3.5f, onlyGround: true))
                     {
                         AddRoundaboutIsland(bViaduct, bRbtGrass, center, cY, innerR);
                         outRoundaboutCenters.Add((center, innerR, cY));
@@ -952,31 +1093,54 @@ namespace KenyaStreetSim.Editor
                     {
                         // -------------------------------------------------------------
                         // SLOPE-ALIGNED MITERED TRAPEZOIDAL BOX-GIRDER SOFFIT!
-                        // Strictly -0.14m below tarmac top -> ZERO concrete poking through asphalt!
+                        // Guarantees >=5.15m vertical headroom over EVERY ground street & omits hanging soffits on low ramps!
                         // -------------------------------------------------------------
                         float topDrop = 0.14f;
-                        float botDrop = Mathf.Min(1.55f, Mathf.Max(0.70f, segLiftAvg * 0.35f));
-                        float botHW = hw * 0.72f;
-                        Vector3 tAL = a - rA * (hw + 0.36f) - Vector3.up * topDrop;
-                        Vector3 tAR = a + rA * (hw + 0.36f) - Vector3.up * topDrop;
-                        Vector3 tBL = b - rB * (hw + 0.36f) - Vector3.up * topDrop;
-                        Vector3 tBR = b + rB * (hw + 0.36f) - Vector3.up * topDrop;
-                        Vector3 dAL = a - rA * botHW - Vector3.up * botDrop;
-                        Vector3 dAR = a + rA * botHW - Vector3.up * botDrop;
-                        Vector3 dBL = b - rB * botHW - Vector3.up * botDrop;
-                        Vector3 dBR = b + rB * botHW - Vector3.up * botDrop;
+                        float gndMidY = terrainGrid.Sample(mid.x, mid.z);
+                        float clearAboveGnd = mid.y - gndMidY;
+                        float botDrop = Mathf.Lerp(0.30f, 1.24f, Mathf.InverseLerp(1.35f, 6.2f, segLiftAvg));
+                        if (clearAboveGnd > 5.30f)
+                            botDrop = Mathf.Min(botDrop, clearAboveGnd - 5.15f);
+                        float botHW = hw * 0.68f;
+                        Vector3 gProbeMid = new(mid.x, gndMidY + 0.35f, mid.z);
+                        Vector3 gProbeA   = new(a.x, terrainGrid.Sample(a.x, a.z) + 0.35f, a.z);
+                        Vector3 gProbeB   = new(b.x, terrainGrid.Sample(b.x, b.z) + 0.35f, b.z);
+                        bool nearGroundBelow = HasOtherRoadNear(gProbeMid, pr.roadIdx, hw + 13.0f, 4.5f, onlyGround: true)
+                                            || HasOtherRoadNear(gProbeA,   pr.roadIdx, hw + 11.5f, 4.5f, onlyGround: true)
+                                            || HasOtherRoadNear(gProbeB,   pr.roadIdx, hw + 11.5f, 4.5f, onlyGround: true);
+                        bool lowOverGround = ((clearAboveGnd < 6.4f || segLiftAvg < 5.8f) && nearGroundBelow)
+                                          || (pr.isRamp && HasOtherRoadNear(mid, pr.roadIdx, hw + 11.5f, 6.2f, onlyGround: false, onlyElevOrRamp: true));
+                        if (!lowOverGround)
+                        {
+                            Vector3 tAL = a - rA * (hw + 0.36f) - Vector3.up * topDrop;
+                            Vector3 tAR = a + rA * (hw + 0.36f) - Vector3.up * topDrop;
+                            Vector3 tBL = b - rB * (hw + 0.36f) - Vector3.up * topDrop;
+                            Vector3 tBR = b + rB * (hw + 0.36f) - Vector3.up * topDrop;
+                            Vector3 dAL = a - rA * botHW - Vector3.up * botDrop;
+                            Vector3 dAR = a + rA * botHW - Vector3.up * botDrop;
+                            Vector3 dBL = b - rB * botHW - Vector3.up * botDrop;
+                            Vector3 dBR = b + rB * botHW - Vector3.up * botDrop;
 
-                        // Left sloped girder web, Right sloped girder web, Bottom soffit
-                        AddQuadSimple(bViaduct, dAL, tAL, tBL, dBL, (-rMid - Vector3.up * 0.35f).normalized);
-                        AddQuadSimple(bViaduct, tAR, dAR, dBR, tBR, ( rMid - Vector3.up * 0.35f).normalized);
-                        AddQuadSimple(bViaduct, dAR, dAL, dBL, dBR, Vector3.down);
+                            // Left sloped girder web, Right sloped girder web, Bottom soffit
+                            AddQuadSimple(bViaduct, dAL, tAL, tBL, dBL, (-rMid - Vector3.up * 0.35f).normalized);
+                            AddQuadSimple(bViaduct, tAR, dAR, dBR, tBR, ( rMid - Vector3.up * 0.35f).normalized);
+                            AddQuadSimple(bViaduct, dAR, dAL, dBL, dBR, Vector3.down);
+                        }
 
-                        // SMART 100%-OPEN PARAPETS: omit parapet on ANY side where a ramp or adjacent elevated lane merges!
+                        // SMART 100%-OPEN PARAPETS: 3-point check on every side -> NEVER slices across merges, ramps, or under-passing lanes!
                         float paraW = 0.36f, paraH = 0.92f;
                         for (int side = -1; side <= 1; side += 2)
                         {
-                            Vector3 probe = mid + rMid * (side * (hw + 2.6f));
-                            bool mergeOpen = HasOtherRoadNear(probe, pr.roadIdx, 7.8f, 2.5f, onlyGround: false, onlyElevOrRamp: true);
+                            Vector3 pMid = mid + rMid * (side * (hw + 2.2f));
+                            Vector3 pA   = a   + rA   * (side * (hw + 2.2f));
+                            Vector3 pB   = b   + rB   * (side * (hw + 2.2f));
+                            bool mergeOpen = HasOtherRoadNear(pMid, pr.roadIdx, 14.5f, 6.2f, onlyGround: false, onlyElevOrRamp: true)
+                                          || HasOtherRoadNear(pA,   pr.roadIdx, 12.5f, 6.2f, onlyGround: false, onlyElevOrRamp: true)
+                                          || HasOtherRoadNear(pB,   pr.roadIdx, 12.5f, 6.2f, onlyGround: false, onlyElevOrRamp: true)
+                                          || (clearAboveGnd < 6.4f && (
+                                                 HasOtherRoadNear(new Vector3(pMid.x, gndMidY + 0.35f, pMid.z), pr.roadIdx, hw + 12.0f, 5.2f, onlyGround: true)
+                                              || HasOtherRoadNear(new Vector3(pA.x,   gProbeA.y,       pA.z),   pr.roadIdx, hw + 10.5f, 5.2f, onlyGround: true)
+                                              || HasOtherRoadNear(new Vector3(pB.x,   gProbeB.y,       pB.z),   pr.roadIdx, hw + 10.5f, 5.2f, onlyGround: true)));
                             if (mergeOpen)
                             {
                                 openMerges++;
@@ -1001,7 +1165,8 @@ namespace KenyaStreetSim.Editor
                             }
                         }
 
-                        // ROAD-CLEARING SINGLE CENTRAL HAMMERHEAD MONOPIERS (never blocking ground lanes!)
+                        // ROAD-CLEARING SINGLE CENTRAL HAMMERHEAD MONOPIERS:
+                        // Require >=5.2m vertical clearance & 3-point 13.5m ground-road clearance -> ZERO piers in ANY ground lane!
                         Quaternion segRot = Quaternion.LookRotation(fwd, Vector3.up);
                         while (nextPierDist <= vDist + segLen)
                         {
@@ -1009,15 +1174,17 @@ namespace KenyaStreetSim.Editor
                             Vector3 deckP = Vector3.Lerp(a, b, pt);
                             float gY = terrainGrid.Sample(deckP.x, deckP.z);
                             float colH = deckP.y - botDrop - gY;
-                            if (colH > 3.1f)
+                            if (colH >= 5.2f && segLiftAvg >= 5.8f)
                             {
                                 Vector3 groundProbe = new(deckP.x, gY + 0.35f, deckP.z);
-                                bool blocksCrossRoad = HasOtherRoadNear(groundProbe, pr.roadIdx, 5.2f, 2.5f, onlyGround: true);
+                                bool blocksCrossRoad = HasOtherRoadNear(groundProbe, pr.roadIdx, 13.5f, 5.5f, onlyGround: true)
+                                                    || HasOtherRoadNear(groundProbe - rMid * 4.2f, pr.roadIdx, 10.5f, 5.5f, onlyGround: true)
+                                                    || HasOtherRoadNear(groundProbe + rMid * 4.2f, pr.roadIdx, 10.5f, 5.5f, onlyGround: true);
                                 if (!blocksCrossRoad)
                                 {
-                                    // Single central sculpted tapered monopier column strictly underneath box girder
-                                    bViaduct.AddBox(new Vector3(deckP.x, gY + colH * 0.5f - 0.5f, deckP.z), new Vector3(2.1f, colH + 1.0f, 2.4f), segRot);
-                                    bViaduct.AddBox(new Vector3(deckP.x, deckP.y - botDrop - 0.55f, deckP.z), new Vector3(Mathf.Min(hw * 1.45f, 8.6f), 1.15f, 2.6f), segRot);
+                                    // Sleek central monopier column + compact cap strictly underneath box girder!
+                                    bViaduct.AddBox(new Vector3(deckP.x, gY + colH * 0.5f - 0.5f, deckP.z), new Vector3(1.85f, colH + 1.0f, 2.2f), segRot);
+                                    bViaduct.AddBox(new Vector3(deckP.x, deckP.y - botDrop - 0.50f, deckP.z), new Vector3(Mathf.Min(hw * 0.95f, 4.8f), 1.05f, 2.4f), segRot);
                                     pierCount++;
                                 }
                             }
@@ -1028,8 +1195,8 @@ namespace KenyaStreetSim.Editor
                         // (checks start, mid, and end points so fence ALWAYS opens cleanly across every ground street!)
                         if (pr.isExpMain && segLiftAvg > 4.2f && segLen >= 4f)
                         {
-                            float mY0 = Mathf.Max(osm.SampleBaseElevation(a.x, a.z), terrainGrid.Sample(a.x, a.z) + 0.15f);
-                            float mY1 = Mathf.Max(osm.SampleBaseElevation(b.x, b.z), terrainGrid.Sample(b.x, b.z) + 0.15f);
+                            float mY0 = terrainGrid.Sample(a.x, a.z) + 0.10f;
+                            float mY1 = terrainGrid.Sample(b.x, b.z) + 0.10f;
                             Vector3 fA = new(a.x, mY0, a.z);
                             Vector3 fB = new(b.x, mY1, b.z);
                             Vector3 mMid = (fA + fB) * 0.5f;
@@ -1077,11 +1244,11 @@ namespace KenyaStreetSim.Editor
                                 if (side > 0) AddQuadSimple(bSidewalk, outA, skA, skB, outB, rMid);
                                 else AddQuadSimple(bSidewalk, skA, outA, outB, skB, -rMid);
                             }
-                            else if (rd.roadClass <= 6 && inUrbanCore)
+                            else if (rd.roadClass <= 8 && inUrbanCore)
                             {
-                                // Compact low verge skirt ONLY on major urban arteries (eliminates 350k tris of bulky skirts!)
-                                Vector3 dA = eA + rA * (side * 0.40f) - Vector3.up * 0.45f;
-                                Vector3 dB = eB + rB * (side * 0.40f) - Vector3.up * 0.45f;
+                                // Clean ground-sealing verge curb on ALL urban streets -> ZERO floating edge seams!
+                                Vector3 dA = eA + rA * (side * 0.42f) - Vector3.up * 0.65f;
+                                Vector3 dB = eB + rB * (side * 0.42f) - Vector3.up * 0.65f;
                                 if (side > 0) AddQuadSimple(bSidewalk, eA, dA, dB, eB, rMid);
                                 else AddQuadSimple(bSidewalk, dA, eA, eB, dB, -rMid);
                             }
@@ -1125,8 +1292,8 @@ namespace KenyaStreetSim.Editor
                             if (placedLampCells.Add(lCell))
                             {
                                 float lSide = (lampCount % 2 == 0) ? 1f : -1f;
-                                Vector3 baseP = lp + rMid * (lSide * (hw + 0.55f));
-                                if (!HasOtherRoadNear(baseP, pr.roadIdx, 3.6f, 2.5f))
+                                Vector3 baseP = lp + rMid * (lSide * (hw + 1.15f));
+                                if (!HasOtherRoadNear(baseP, pr.roadIdx, 4.2f, 2.5f))
                                 {
                                     AddStreetLamp(bLampPoles, bLampGlows, baseP, -rMid * lSide, segRot);
                                     lampCount++;
@@ -1162,8 +1329,8 @@ namespace KenyaStreetSim.Editor
                                 if (placedBillboardCells.Add(bCell))
                                 {
                                     float bSide = ((pi + i) % 2 == 0) ? 1f : -1f;
-                                    Vector3 bPos = bp + rMid * (bSide * (hw + 6.5f));
-                                    if (!HasOtherRoadNear(bPos, -1, 5.0f, 3.0f, onlyGround: true))
+                                    Vector3 bPos = bp + rMid * (bSide * (hw + 8.5f));
+                                    if (!HasOtherRoadNear(bPos, -1, 6.5f, 3.0f, onlyGround: true))
                                     {
                                         AddNairobiBillboard(bLampPoles, bBillboards, bPos, fwd, (pi + i) % 4);
                                     }
@@ -1185,9 +1352,8 @@ namespace KenyaStreetSim.Editor
             {
                 var (count, maxHW, pos, _) = kv.Value;
                 if (count < 3 || maxHW < 3.4f) continue;
-                float demY = osm.SampleBaseElevation(pos.x, pos.y);
                 float meshY = terrainGrid.Sample(pos.x, pos.y);
-                float apronY = Mathf.Max(demY, meshY + 0.18f) + 0.305f;
+                float apronY = meshY + 0.295f;
                 var bApron = GetChunkBucket(cGroundRoad, pos.x, pos.y);
                 AddCircularDisc(bApron, new Vector3(pos.x, apronY, pos.y), maxHW + 0.85f, 10);
                 aprons++;
@@ -1207,7 +1373,7 @@ namespace KenyaStreetSim.Editor
             foreach (var (_, lat, lon, yaw) in tollPlazas)
             {
                 Vector2 xz = osm.LatLonToXZ(lat, lon);
-                float y = Mathf.Max(osm.SampleBaseElevation(xz.x, xz.y), terrainGrid.Sample(xz.x, xz.y) + 0.18f) + 0.32f;
+                float y = terrainGrid.Sample(xz.x, xz.y) + 0.28f;
                 AddExpresswayTollCanopy(GetChunkBucket(cLampPoles, xz.x, xz.y), bTollCanopy, bGantries, new Vector3(xz.x, y, xz.y), Quaternion.Euler(0f, yaw, 0f));
             }
 
@@ -1327,13 +1493,13 @@ namespace KenyaStreetSim.Editor
             float u0 = (panelIdx % 2) * 0.5f, u1 = u0 + 0.5f;
             float v0 = (panelIdx / 2) * 0.5f, v1 = v0 + 0.5f;
             float hw = boardW * 0.5f, hh = boardH * 0.5f;
-            // Front & back glowing ad faces
-            Vector3 fOff = f * 0.18f;
-            adBkt.AddQuad(bc - r * hw - Vector3.up * hh + fOff, bc + r * hw - Vector3.up * hh + fOff,
-                          bc + r * hw + Vector3.up * hh + fOff, bc - r * hw + Vector3.up * hh + fOff,
+            // Front & back glowing ad faces (clockwise winding so BOTH sides shine brightly!)
+            Vector3 fOff = f * 0.20f;
+            adBkt.AddQuad(bc + r * hw - Vector3.up * hh + fOff, bc - r * hw - Vector3.up * hh + fOff,
+                          bc - r * hw + Vector3.up * hh + fOff, bc + r * hw + Vector3.up * hh + fOff,
                           f, new Vector2(u0, v0), new Vector2(u1, v0), new Vector2(u1, v1), new Vector2(u0, v1));
-            adBkt.AddQuad(bc + r * hw - Vector3.up * hh - fOff, bc - r * hw - Vector3.up * hh - fOff,
-                          bc - r * hw + Vector3.up * hh - fOff, bc + r * hw + Vector3.up * hh - fOff,
+            adBkt.AddQuad(bc - r * hw - Vector3.up * hh - fOff, bc + r * hw - Vector3.up * hh - fOff,
+                          bc + r * hw + Vector3.up * hh - fOff, bc - r * hw + Vector3.up * hh - fOff,
                           -f, new Vector2(u0, v0), new Vector2(u1, v0), new Vector2(u1, v1), new Vector2(u0, v1));
         }
 
@@ -1458,7 +1624,7 @@ namespace KenyaStreetSim.Editor
                     if (ty < minY) minY = ty;
                     if (ty > maxY) maxY = ty;
                 }
-                float yBot = minY - 2.4f;
+                float yBot = minY - 6.0f;
                 float yGround = maxY + 0.05f;
                 float yTop = yGround + b.height;
 

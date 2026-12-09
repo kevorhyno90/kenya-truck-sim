@@ -75,7 +75,7 @@ namespace KenyaStreetSim.Editor
                 matParkWater         = BakeWaterMaterial("NairobiOSM_ParkWater", new Color(0.07f, 0.23f, 0.28f), new Color(0.14f, 0.33f, 0.32f), new Color(0.62f, 0.78f, 0.92f), 0.22f, 0.42f),
                 matRiverWater        = BakeWaterMaterial("NairobiOSM_RiverWater", new Color(0.13f, 0.21f, 0.17f), new Color(0.21f, 0.27f, 0.20f), new Color(0.54f, 0.68f, 0.76f), 0.38f, 0.85f),
                 matKiccConcrete      = BakeCc0Material("NairobiOSM_KiccConcrete", "Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Plaster_Albedo.jpg", "Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Plaster_Normal.jpg", new Color(0.84f, 0.75f, 0.63f), 0.22f, 0.0f, 0.50f),
-                matBritamGlass       = BakeSimpleLit("NairobiOSM_BritamGlass", new Color(0.12f, 0.28f, 0.42f), 0.92f, 0.52f),
+                matBritamGlass       = BakeGlassTowerMaterial(darkBronze: false),
                 matAfyaGreen         = BakeSimpleLit("NairobiOSM_AfyaGreen", new Color(0.08f, 0.44f, 0.26f), 0.42f, 0.10f),
                 matArchivesStone     = BakeCc0Material("NairobiOSM_ArchivesStone", "Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Plaster_Albedo.jpg", "Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Plaster_Normal.jpg", new Color(0.88f, 0.84f, 0.74f), 0.18f, 0.0f, 0.40f),
                 matRailBrick         = BakeCc0Material("NairobiOSM_RailBrick", "Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_KenyaStoneWall_Albedo.jpg", "Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_KenyaStoneWall_Normal.jpg", new Color(0.68f, 0.46f, 0.36f), 0.16f, 0.0f, 0.60f),

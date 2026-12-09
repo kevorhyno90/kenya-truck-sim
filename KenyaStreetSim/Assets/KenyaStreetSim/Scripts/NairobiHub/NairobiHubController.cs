@@ -163,7 +163,7 @@ namespace KenyaStreetSim.NairobiHub
             var startPreset = Layout.jumpPresets.Count > 0 ? Layout.jumpPresets[0] : null;
             Vector3 spawnPos = startPreset != null ? startPreset.position : new Vector3(0f, 0.55f, 0f);
             float spawnYaw = startPreset != null ? startPreset.yawDeg : 315f;
-            ActivateVehicle(0, spawnPos, spawnYaw);
+            ActivateVehicle(0, spawnPos, spawnYaw, startPreset != null && startPreset.isElevated);
 
             BuildHud();
             BuildFullNairobiMapOverlay();
@@ -297,39 +297,76 @@ namespace KenyaStreetSim.NairobiHub
             }
         }
 
-        private static Vector3 SnapPoseToActualTarmac(Vector3 desiredPos)
+        private static Vector3 SnapPoseToActualTarmac(Vector3 desiredPos, bool preferElevated)
         {
-            // Raycast directly downward from +3.5m above desiredPos to rest wheels cleanly on exact road/Expressway MeshCollider!
-            Vector3 origin = desiredPos + Vector3.up * 3.5f;
-            var hits = Physics.RaycastAll(origin, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
-            float bestDist = float.MaxValue;
+            // Raycast downward from high above desiredPos and strictly separate ground streets vs elevated Expressway/flyovers!
+            float baseH = NairobiHubLayoutData.SampleNairobiBaseElevation(desiredPos.x, desiredPos.z);
+            Vector3 origin = new Vector3(desiredPos.x, Mathf.Max(desiredPos.y + 8f, baseH + 22f), desiredPos.z);
+            var hits = Physics.RaycastAll(origin, Vector3.down, 36f, ~0, QueryTriggerInteraction.Ignore);
+
+            float bestScore = float.MaxValue;
             float bestY = desiredPos.y;
-            bool foundRoad = false;
+            bool foundStrict = false;
+            float fallbackDist = float.MaxValue;
+            float fallbackY = desiredPos.y;
+            bool foundFallback = false;
+
             for (int i = 0; i < hits.Length; i++)
             {
                 var col = hits[i].collider;
                 if (col == null) continue;
                 string cn = col.name;
-                bool isRoad = cn.Contains("GroundRoads") || cn.Contains("ExpresswayDeck") || cn.Contains("Runways");
-                if (isRoad)
+                bool isGroundRoad = cn.Contains("GroundRoads") || cn.Contains("Runways");
+                bool isExpDeck = cn.Contains("ExpresswayDeck");
+                if (!isGroundRoad && !isExpDeck) continue;
+
+                float hitY = hits[i].point.y;
+                float aboveBase = hitY - baseH;
+
+                // Track fallback closest to desiredPos in case no strict match exists at exact XZ
+                float dRaw = Mathf.Abs(hitY - (desiredPos.y - 0.52f));
+                if (!foundFallback || dRaw < fallbackDist)
                 {
-                    float d = Mathf.Abs(hits[i].point.y - (desiredPos.y - 0.55f));
-                    if (!foundRoad || d < bestDist)
+                    foundFallback = true;
+                    fallbackDist = dRaw;
+                    fallbackY = hitY + 0.52f;
+                }
+
+                if (preferElevated)
+                {
+                    if (!isExpDeck && aboveBase < 4.5f) continue;
+                    // Prefer highest Expressway deck when jumping to elevated tier
+                    float sc = (isExpDeck ? 0f : 5f) - hitY * 0.25f + Mathf.Abs(hitY - (desiredPos.y - 0.52f)) * 0.5f;
+                    if (!foundStrict || sc < bestScore)
                     {
-                        foundRoad = true;
-                        bestDist = d;
-                        bestY = hits[i].point.y + 0.52f;
+                        foundStrict = true;
+                        bestScore = sc;
+                        bestY = hitY + 0.52f;
+                    }
+                }
+                else
+                {
+                    // Ground presets strictly reject overhead Expressway decks & high crossing flyovers (> +3.0m above terrain)!
+                    if (isExpDeck || aboveBase > 3.0f) continue;
+                    float sc = Mathf.Abs(hitY - (baseH + 0.35f));
+                    if (!foundStrict || sc < bestScore)
+                    {
+                        foundStrict = true;
+                        bestScore = sc;
+                        bestY = hitY + 0.52f;
                     }
                 }
             }
-            return new Vector3(desiredPos.x, bestY, desiredPos.z);
+            return new Vector3(desiredPos.x, foundStrict ? bestY : (foundFallback ? fallbackY : desiredPos.y), desiredPos.z);
         }
 
-        public void ActivateVehicle(int index, Vector3 worldPos, float yawDeg)
+        public void ActivateVehicle(int index, Vector3 worldPos, float yawDeg, bool? preferElevated = null)
         {
             if (fleet == null || fleet.Length == 0) return;
             ActiveVehicleIndex = ((index % fleet.Length) + fleet.Length) % fleet.Length;
-            Vector3 safePos = SnapPoseToActualTarmac(worldPos);
+            float baseH = NairobiHubLayoutData.SampleNairobiBaseElevation(worldPos.x, worldPos.z);
+            bool wantElev = preferElevated ?? ((worldPos.y - baseH) > 4.2f);
+            Vector3 safePos = SnapPoseToActualTarmac(worldPos, wantElev);
 
             for (int i = 0; i < fleet.Length; i++)
             {
@@ -356,7 +393,7 @@ namespace KenyaStreetSim.NairobiHub
             var veh = ActiveVehicle;
             if (veh == null) return;
 
-            Vector3 safePos = SnapPoseToActualTarmac(preset.position);
+            Vector3 safePos = SnapPoseToActualTarmac(preset.position, preset.isElevated);
             veh.ResetToPose(safePos, Quaternion.Euler(0f, preset.yawDeg, 0f));
             streetCamera?.SnapToTarget();
             KenyaStreetAudio.Instance?.PlayUiClick();

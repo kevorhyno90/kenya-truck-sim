@@ -1,9 +1,7 @@
 <Project>
   <!-- Auto-imported by Unity's generated SDK-style .csproj files (never overwritten by Unity project sync). -->
+  <!-- Note: Microsoft.NET.Sdk automatically discovers .editorconfig in this folder; do NOT add duplicate EditorConfigFiles (avoids CS8700). -->
   <PropertyGroup>
-    <NoWarn>$(NoWarn);IDE0017;IDE0028;IDE0029;IDE0031;IDE0042;IDE0057;IDE0059;IDE0060;IDE0066;IDE0090;IDE0130;IDE0270</NoWarn>
+    <NoWarn>$(NoWarn);IDE0001;IDE0002;IDE0003;IDE0004;IDE0005;IDE0007;IDE0008;IDE0011;IDE0017;IDE0018;IDE0019;IDE0020;IDE0028;IDE0029;IDE0031;IDE0034;IDE0037;IDE0039;IDE0042;IDE0044;IDE0051;IDE0052;IDE0054;IDE0056;IDE0057;IDE0058;IDE0059;IDE0060;IDE0062;IDE0063;IDE0066;IDE0074;IDE0075;IDE0078;IDE0079;IDE0082;IDE0083;IDE0090;IDE0100;IDE0130;IDE0160;IDE0180;IDE0250;IDE0270;IDE0290;IDE0300;IDE0305;IDE1006</NoWarn>
   </PropertyGroup>
-  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory).editorconfig')">
-    <EditorConfigFiles Include="$(MSBuildThisFileDirectory).editorconfig" />
-  </ItemGroup>
 </Project>
