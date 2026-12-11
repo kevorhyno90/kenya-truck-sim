@@ -1,0 +1,465 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace KenyaStreetSim.Editor
+{
+    /// <summary>
+    /// One-click Editor Builder for the custom 8K Blender ENA Coach Marcopolo Paradiso G7 1200 (KDL 166V, 6x2).
+    /// Wires:
+    ///   - Full-size 2.60m x 13.95m x 3.80m Class-A smoothed GLB with built-in 3D luxury wrap-around cockpit & 34-seat VIP cabin
+    ///   - 6x2 WheelColliders (2 front steer + 4 dual middle drive + 2 rear tag) with realistic 13.8t coach physics
+    ///   - Live steering wheel, Speed/RPM needles, pedals, park brake, passenger door [O], driver door [U], all 6 luggage bays [L], wipers [K]
+    ///   - 4-mode ETS2 Camera Rig [C / 1-4] starting directly inside the wide RHD ETS2 Driver Cockpit!
+    ///   - Saves Prefab: Assets/KenyaStreetSim/Prefabs/ENA_Coach_MarcopoloG7_Drivable.prefab
+    ///   - Saves Playable Test Scene: Assets/KenyaStreetSim/Scenes/ENA_Coach_G7_TestDrive.unity
+    /// </summary>
+    public static class EnaCoachG7Builder
+    {
+        public const string GlbPath = "Assets/KenyaStreetSim/ImportedModels/OwnedFleet/ENA_Coach_MarcopoloG7_KDL166V.glb";
+        public const string PrefabPath = "Assets/KenyaStreetSim/Prefabs/ENA_Coach_MarcopoloG7_Drivable.prefab";
+        public const string TemplateScenePath = "Assets/KenyaStreetSim/Scenes/MarcopoloG8_TestDrive.unity";
+        public const string TestScenePath = "Assets/KenyaStreetSim/Scenes/ENA_Coach_G7_TestDrive.unity";
+        public const string ExtractedMatDir = "Assets/KenyaStreetSim/Materials/EnaCoachG7";
+
+        [MenuItem("Kenya Street Sim/Build Drivable ENA Coach Marcopolo G7 (KDL 166V)")]
+        public static string BuildAll()
+        {
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            var modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(GlbPath);
+            if (modelAsset == null)
+            {
+                throw new System.Exception($"ENA Coach GLB not found at {GlbPath}. Export it from Blender first.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(PrefabPath));
+            Directory.CreateDirectory(ExtractedMatDir);
+
+            // Load living 1,800m Kenyan Highway corridor (tarmac, Rift hills, traffic, footbridges, stages, dukas, trees!)
+            UnityEngine.SceneManagement.Scene scene;
+            if (File.Exists(TemplateScenePath))
+            {
+                scene = EditorSceneManager.OpenScene(TemplateScenePath, OpenSceneMode.Single);
+                // Remove old Marcopolo G8 DD bus cleanly (we keep the highway & traffic untouched!)
+                var oldBus = GameObject.Find("Marcopolo_G8_1800_DD_Drivable");
+                if (oldBus != null) Object.DestroyImmediate(oldBus);
+                var oldEna = GameObject.Find("ENA_Coach_MarcopoloG7_Drivable");
+                if (oldEna != null) Object.DestroyImmediate(oldEna);
+            }
+            else
+            {
+                scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            }
+
+            // Build the drivable ENA Coach Marcopolo G7 (KDL 166V)
+            var busRoot = BuildDrivableEnaCoach(modelAsset);
+            // Kenyan Left-Hand Traffic: start cleanly in Left (-X = -4.2m) lane facing +Z!
+            busRoot.transform.position = new Vector3(-4.2f, 0.04f, 0f);
+            busRoot.transform.rotation = Quaternion.identity;
+
+            // Re-bind oncoming & ahead highway traffic manager to our new ENA Coach!
+            var trafficMgr = Object.FindAnyObjectByType<MarcopoloHighwayTraffic>();
+            if (trafficMgr != null) trafficMgr.playerBus = busRoot.transform;
+
+            // Save standalone drivable prefab
+            PrefabUtility.SaveAsPrefabAssetAndConnect(busRoot, PrefabPath, InteractionMode.AutomatedAction);
+
+            // Configure sunlit Kenyan highland lighting & Main Camera starting directly in ETS2 Driver Cockpit POV!
+            var mainCam = Camera.main;
+            if (mainCam == null)
+            {
+                var camGo = new GameObject("Main Camera");
+                camGo.tag = "MainCamera";
+                mainCam = camGo.AddComponent<Camera>();
+                camGo.AddComponent<AudioListener>();
+                camGo.AddComponent<UniversalAdditionalCameraData>();
+            }
+            // Remove legacy G8 camera script so EnaCoachG7RigController controls our 4-mode ETS2 camera cleanly!
+            var oldCamScript = mainCam.GetComponent<MarcopoloTestDriveCamera>();
+            if (oldCamScript != null) Object.DestroyImmediate(oldCamScript);
+
+            mainCam.nearClipPlane = 0.05f;
+            mainCam.farClipPlane = 1500f;
+            mainCam.fieldOfView = 66f;
+            mainCam.allowHDR = true;
+
+            var rig = busRoot.GetComponent<EnaCoachG7RigController>();
+            if (rig != null && rig.cockpitCameraAnchor != null)
+            {
+                mainCam.transform.SetPositionAndRotation(rig.cockpitCameraAnchor.position, rig.cockpitCameraAnchor.rotation);
+            }
+
+            // Boost directional sunlight warmth & clarity for crisp outdoor clearcoat highlights
+            var sun = Object.FindAnyObjectByType<Light>();
+            if (sun != null && sun.type == LightType.Directional)
+            {
+                sun.intensity = 2.1f;
+                sun.color = new Color(1.0f, 0.975f, 0.93f);
+                sun.transform.rotation = Quaternion.Euler(44f, -34f, 0f);
+            }
+
+            EditorSceneManager.SaveScene(scene, TestScenePath);
+            AssetDatabase.SaveAssets();
+
+            Bounds fb = MeasureBounds(busRoot);
+            string summary = $"OK: Built {PrefabPath} & {TestScenePath} | Unity Bounds: W={fb.size.x:F2}m L={fb.size.z:F2}m H={fb.size.y:F2}m";
+            Debug.Log($"[EnaCoachG7Builder] {summary}");
+            return summary;
+        }
+
+        public static GameObject BuildDrivableEnaCoach(GameObject modelAsset)
+        {
+            var root = new GameObject("ENA_Coach_MarcopoloG7_Drivable");
+
+            var rb = root.AddComponent<Rigidbody>();
+            rb.mass = 13800f;
+            rb.linearDamping = 0.035f;
+            rb.angularDamping = 0.35f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+
+            var ctrl = root.AddComponent<MarcopoloBusController>();
+            ctrl.busRigidbody = rb;
+            ctrl.motorTorque = 24000f;
+            ctrl.brakeTorque = 42000f;
+            ctrl.maxSteerAngle = 33f;
+            ctrl.highSpeedSteerAngle = 11f;
+            ctrl.maxSpeedKmh = 120f;
+            ctrl.antiRollStiffness = 28000f;
+            ctrl.centerOfMassOffset = new Vector3(0f, -0.35f, 0.15f);
+
+            var rig = root.AddComponent<EnaCoachG7RigController>();
+            rig.bus = ctrl;
+
+            // Instantiate & unpack clean glTFast model hierarchy
+            var modelInst = (GameObject)PrefabUtility.InstantiatePrefab(modelAsset);
+            modelInst.name = "ENA_Coach_G7_Model";
+            modelInst.transform.SetParent(root.transform, false);
+            if (PrefabUtility.IsPartOfPrefabInstance(modelInst))
+                PrefabUtility.UnpackPrefabInstance(modelInst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+
+            // Verify orientation: Front (+Z) & wheel bottoms cleanly touching Y = 0!
+            Bounds rawBounds = MeasureBounds(modelInst);
+            if (rawBounds.size.x > rawBounds.size.z * 1.15f)
+            {
+                modelInst.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
+                rawBounds = MeasureBounds(modelInst);
+            }
+            // Check whether steering wheel is on Right (+X) or Left (-X) — if SteeringWheel_Pivot is on -X (meaning bus faces -Z), rotate 180 deg!
+            Transform swCheck = FindDeep(modelInst.transform, "SteeringWheel_Pivot");
+            if (swCheck != null)
+            {
+                Vector3 swLocal = root.transform.InverseTransformPoint(swCheck.position);
+                if (swLocal.z < 0f)
+                {
+                    modelInst.transform.localRotation *= Quaternion.Euler(0f, 180f, 0f);
+                    rawBounds = MeasureBounds(modelInst);
+                }
+            }
+
+            modelInst.transform.localPosition = new Vector3(
+                -rawBounds.center.x,
+                -rawBounds.min.y,
+                -rawBounds.center.z
+            );
+
+            Bounds aligned = MeasureBounds(modelInst);
+            var bodyCol = root.AddComponent<BoxCollider>();
+            bodyCol.center = new Vector3(0f, aligned.size.y * 0.54f, 0f);
+            bodyCol.size = new Vector3(
+                Mathf.Clamp(aligned.size.x * 0.90f, 2.35f, 2.65f),
+                Mathf.Clamp(aligned.size.y * 0.72f, 2.6f, 3.2f),
+                Mathf.Clamp(aligned.size.z * 0.95f, 13.0f, 14.2f)
+            );
+
+            // Upgrade URP glass, clearcoat paint, chrome, sunstrip & emissive dashboard materials cleanly!
+            UpgradeUrpCoachMaterials(modelInst);
+
+            // Wire 6x2 WheelColliders (Axle1 Steer FL/FR, Axle2 Dual Drive RL1/RR1, Axle3 Single Tag RL2/RR2)
+            var wcParent = new GameObject("WheelColliders").transform;
+            wcParent.SetParent(root.transform, false);
+            var visParent = new GameObject("WheelVisualPivots").transform;
+            visParent.SetParent(root.transform, false);
+
+            var wheelMap = new Dictionary<string, Transform>();
+            foreach (var t in modelInst.GetComponentsInChildren<Transform>(true))
+            {
+                string n = t.name;
+                if (n == "Wheel_FL" || n == "Wheel_FR" || n == "Wheel_RL1" || n == "Wheel_RR1" || n == "Wheel_RL2" || n == "Wheel_RR2")
+                {
+                    if (!wheelMap.ContainsKey(n)) wheelMap[n] = t;
+                }
+            }
+
+            // Note: In glTF -> Unity X-negation, Blender's Wheel_FL (+X) is Unity's Left (-X), Wheel_FR (-X) is Unity's Right (+X) -> matches FL/FR directly!
+            BindWheel(root.transform, wcParent, visParent, wheelMap, "Wheel_FL",  true,  out ctrl.wc_FL1, out ctrl.vis_FL1);
+            BindWheel(root.transform, wcParent, visParent, wheelMap, "Wheel_FR",  true,  out ctrl.wc_FR1, out ctrl.vis_FR1);
+            BindWheel(root.transform, wcParent, visParent, wheelMap, "Wheel_RL1", false, out ctrl.wc_RL1, out ctrl.vis_RL1);
+            BindWheel(root.transform, wcParent, visParent, wheelMap, "Wheel_RR1", false, out ctrl.wc_RR1, out ctrl.vis_RR1);
+            BindWheel(root.transform, wcParent, visParent, wheelMap, "Wheel_RL2", false, out ctrl.wc_RL2, out ctrl.vis_RL2);
+            BindWheel(root.transform, wcParent, visParent, wheelMap, "Wheel_RR2", false, out ctrl.wc_RR2, out ctrl.vis_RR2);
+
+            // Wire Built-in 3D Luxury Cockpit, Doors, Luggage Bays & Wipers to EnaCoachG7RigController!
+            rig.steeringWheelPivot  = FindDeep(modelInst.transform, "SteeringWheel_Pivot");
+            rig.speedNeedlePivot    = FindDeep(modelInst.transform, "Needle_Speedo");
+            rig.rpmNeedlePivot      = FindDeep(modelInst.transform, "Needle_RPM");
+            rig.parkBrakeLeverPivot = FindDeep(modelInst.transform, "ParkBrake_Lever_Pivot");
+            rig.pedalAccelerator    = FindDeep(modelInst.transform, "Pedal_Accelerator");
+            rig.pedalBrake          = FindDeep(modelInst.transform, "Pedal_Brake");
+            rig.wiperLeft           = FindDeep(modelInst.transform, "Wiper_L");
+            rig.wiperRight          = FindDeep(modelInst.transform, "Wiper_R");
+            rig.passengerDoorPivot  = FindDeep(modelInst.transform, "Door_Passenger_Pivot");
+            rig.driverDoorPivot     = FindDeep(modelInst.transform, "Door_Driver_Pivot");
+
+            rig.luggageRightPivots = new[]
+            {
+                FindDeep(modelInst.transform, "LuggageDoor_R1_Pivot"),
+                FindDeep(modelInst.transform, "LuggageDoor_R2_Pivot"),
+                FindDeep(modelInst.transform, "LuggageDoor_R3_Pivot"),
+            };
+            rig.luggageLeftPivots = new[]
+            {
+                FindDeep(modelInst.transform, "LuggageDoor_L1_Pivot"),
+                FindDeep(modelInst.transform, "LuggageDoor_L2_Pivot"),
+                FindDeep(modelInst.transform, "LuggageDoor_L3_Pivot"),
+            };
+
+            // Real Headlight SpotLight Beams
+            var beamL = CreateHeadlightSpot(root.transform, "HeadlightBeam_L", new Vector3(-0.85f, 0.96f, aligned.max.z + 0.08f));
+            var beamR = CreateHeadlightSpot(root.transform, "HeadlightBeam_R", new Vector3( 0.85f, 0.96f, aligned.max.z + 0.08f));
+            ctrl.headlightBeams = new[] { beamL, beamR };
+
+            // Exact ETS2 RHD Cockpit Camera Anchor derived directly from SteeringWheel_Pivot!
+            var cockpitAnchor = new GameObject("CockpitCameraAnchor").transform;
+            cockpitAnchor.SetParent(root.transform, false);
+            if (rig.steeringWheelPivot != null)
+            {
+                Vector3 swLoc = root.transform.InverseTransformPoint(rig.steeringWheelPivot.position);
+                // Commanding ETS2 driver eye: centered behind walnut steering wheel, +0.46m above wheel hub, 0.56m back!
+                cockpitAnchor.localPosition = new Vector3(swLoc.x, swLoc.y + 0.46f, swLoc.z - 0.56f);
+                cockpitAnchor.localRotation = Quaternion.Euler(7.5f, 0f, 0f);
+            }
+            else
+            {
+                cockpitAnchor.localPosition = new Vector3(0.69f, 1.92f, 5.05f);
+                cockpitAnchor.localRotation = Quaternion.Euler(7.5f, 0f, 0f);
+            }
+            rig.cockpitCameraAnchor = cockpitAnchor;
+
+            // Executive 2+1 Cabin Camera Anchor (down center crimson-carpet aisle looking forward at Bus TVs!)
+            var cabinAnchor = new GameObject("CabinCameraAnchor").transform;
+            cabinAnchor.SetParent(root.transform, false);
+            cabinAnchor.localPosition = new Vector3(0f, 2.34f, -2.2f);
+            cabinAnchor.localRotation = Quaternion.Euler(4f, 0f, 0f);
+            rig.cabinCameraAnchor = cabinAnchor;
+
+            // Real-Photo Front-Right 3/4 Showcase Anchor!
+            var frontAnchor = new GameObject("FrontShowcaseAnchor").transform;
+            frontAnchor.SetParent(root.transform, false);
+            frontAnchor.localPosition = new Vector3(9.6f, 1.85f, 12.8f);
+            frontAnchor.LookAt(root.transform.TransformPoint(new Vector3(0f, 1.88f, 0.8f)));
+            rig.frontShowcaseAnchor = frontAnchor;
+
+            // Attach 5-layer Real Field-Recorded Turbo Coach Audio Engine!
+            var audioDrv = root.AddComponent<VolvoBusAudioDriver>();
+            audioDrv.bus = ctrl;
+
+            return root;
+        }
+
+        private static void UpgradeUrpCoachMaterials(GameObject modelInst)
+        {
+            var clonedMats = new Dictionary<Material, Material>();
+            foreach (var rend in modelInst.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = rend.sharedMaterials;
+                bool changed = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var orig = mats[i];
+                    if (orig == null) continue;
+                    if (!clonedMats.TryGetValue(orig, out var mat))
+                    {
+                        mat = Object.Instantiate(orig);
+                        string safeName = orig.name.Replace("/", "_").Replace(":", "_");
+                        string assetPath = $"{ExtractedMatDir}/{safeName}.mat";
+                        if (AssetDatabase.LoadAssetAtPath<Material>(assetPath) != null)
+                            AssetDatabase.DeleteAsset(assetPath);
+
+                        TuneMaterialForUrp(mat, safeName);
+                        AssetDatabase.CreateAsset(mat, assetPath);
+                        clonedMats[orig] = mat;
+                    }
+                    mats[i] = mat;
+                    changed = true;
+                }
+                if (changed) rend.sharedMaterials = mats;
+            }
+        }
+
+        private static void TuneMaterialForUrp(Material mat, string name)
+        {
+            string nl = name.ToLowerInvariant();
+
+            // 1. Crystal-Clear Windshield Glass (crystal-clear driving sightline from inside, glossy reflection outside!)
+            if (nl.Contains("windshield_clearglass") || nl.Contains("clearpoly_glass"))
+            {
+                ConfigureTransparentGlass(mat, new Color(0.10f, 0.24f, 0.38f, 0.16f), 0.96f, 3000);
+            }
+            // 2. Deep Midnight-Sapphire Side & Door Tinted Coach Glass
+            else if (nl.Contains("side_tintedglass") || nl.Contains("door_tintedglass"))
+            {
+                float alpha = nl.Contains("door") ? 0.36f : 0.56f;
+                ConfigureTransparentGlass(mat, new Color(0.03f, 0.11f, 0.24f, alpha), 0.96f, 3000);
+            }
+            else if (nl.Contains("rear_tinted_glass"))
+            {
+                ConfigureTransparentGlass(mat, new Color(0.02f, 0.08f, 0.18f, 0.78f), 0.96f, 3000);
+            }
+            // 3. Crisp Front Golden-Yellow ENA Coach Sunstrip (renders cleanly ABOVE windshield glass!)
+            else if (nl.Contains("sunstrip"))
+            {
+                mat.renderQueue = 3060;
+                if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.08f);
+                if (mat.HasProperty("_EmissiveFactor")) mat.SetColor("_EmissiveFactor", new Color(0.28f, 0.24f, 0.04f));
+            }
+            // 4. Wet-Gloss Automotive Pearl-White & Flank Clearcoat
+            else if (nl.Contains("pearlwhite") || nl.Contains("flankdoors") || nl.Contains("fieryorange"))
+            {
+                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.12f);
+                if (mat.HasProperty("_MetallicFactor")) mat.SetFloat("_MetallicFactor", 0.06f);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.88f);
+            }
+            // 5. Blazing Mirror-Chrome Alcoa Rims, Hub, Lug Nuts & Headlight Reflectors
+            else if (nl.Contains("mirrorchrome") || nl.Contains("machined_chrome"))
+            {
+                if (mat.HasProperty("_MetallicFactor")) mat.SetFloat("_MetallicFactor", 0.98f);
+                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.07f);
+                if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.98f);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.93f);
+            }
+            // 6. Glowing Backlit Dashboard Gauges, Screens, Bus TVs & LEDs
+            else if (nl.Contains("cluster") || nl.Contains("multimedia") || nl.Contains("cctv")
+                  || nl.Contains("amber_switch") || nl.Contains("right_panel") || nl.Contains("bustv"))
+            {
+                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.14f);
+            }
+        }
+
+        private static void ConfigureTransparentGlass(Material mat, Color rgba, float smoothness, int queue)
+        {
+            var urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            if (urpLit != null)
+            {
+                mat.shader = urpLit;
+                mat.SetFloat("_Surface", 1f); // Transparent
+                mat.SetFloat("_Blend", 0f);   // Alpha
+                mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                mat.SetFloat("_ZWrite", 0f);
+                mat.SetFloat("_Cull", (float)CullMode.Off); // Visible from BOTH outside and inside cabin!
+                mat.SetColor("_BaseColor", rgba);
+                mat.SetFloat("_Metallic", 0.12f);
+                mat.SetFloat("_Smoothness", smoothness);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.renderQueue = queue;
+            }
+        }
+
+        private static void BindWheel(
+            Transform busRoot, Transform wcParent, Transform visParent,
+            Dictionary<string, Transform> wheelMap, string wheelName, bool isSteer,
+            out WheelCollider wcOut, out Transform visPivotOut)
+        {
+            wcOut = null;
+            visPivotOut = null;
+            if (!wheelMap.TryGetValue(wheelName, out Transform wheelMesh) || wheelMesh == null)
+            {
+                Debug.LogWarning($"[EnaCoachG7Builder] Wheel mesh '{wheelName}' not found in GLB!");
+                return;
+            }
+
+            Bounds wb = MeasureBounds(wheelMesh.gameObject);
+            Vector3 localCenter = busRoot.InverseTransformPoint(wb.center);
+            float radius = Mathf.Clamp(wb.extents.y, 0.48f, 0.56f);
+
+            // Clean world-aligned visual pivot centered dead-on the wheel axle!
+            var visPivot = new GameObject($"VisPivot_{wheelName}").transform;
+            visPivot.SetParent(visParent, false);
+            visPivot.localPosition = localCenter;
+            visPivot.localRotation = Quaternion.identity;
+            wheelMesh.SetParent(visPivot, worldPositionStays: true);
+            visPivotOut = visPivot;
+
+            // Matching 6x2 Coach Air-Ride WheelCollider!
+            var wcGo = new GameObject($"WC_{wheelName}");
+            wcGo.transform.SetParent(wcParent, false);
+            wcGo.transform.localPosition = new Vector3(localCenter.x, localCenter.y + 0.08f, localCenter.z);
+            var wc = wcGo.AddComponent<WheelCollider>();
+            wc.mass = 95f;
+            wc.radius = radius;
+            wc.suspensionDistance = 0.24f;
+            wc.wheelDampingRate = 0.04f;
+            wc.forceAppPointDistance = 0.25f;
+
+            var spring = wc.suspensionSpring;
+            spring.spring = isSteer ? 165000f : 195000f;
+            spring.damper = 16500f;
+            spring.targetPosition = 0.52f;
+            wc.suspensionSpring = spring;
+
+            var fwd = wc.forwardFriction;
+            fwd.stiffness = 1.65f;
+            wc.forwardFriction = fwd;
+
+            var side = wc.sidewaysFriction;
+            side.stiffness = isSteer ? 1.85f : 1.75f;
+            wc.sidewaysFriction = side;
+
+            wcOut = wc;
+        }
+
+        private static Light CreateHeadlightSpot(Transform parent, string name, Vector3 localPos)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(7f, 0f, 0f);
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.range = 95f;
+            l.spotAngle = 62f;
+            l.intensity = 1400f;
+            l.color = new Color(0.95f, 0.97f, 1.0f);
+            return l;
+        }
+
+        private static Transform FindDeep(Transform root, string targetName)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t.name == targetName) return t;
+            }
+            return null;
+        }
+
+        private static Bounds MeasureBounds(GameObject go)
+        {
+            var rends = go.GetComponentsInChildren<Renderer>(true);
+            bool has = false;
+            Bounds b = new Bounds(go.transform.position, Vector3.zero);
+            foreach (var r in rends)
+            {
+                if (r == null) continue;
+                if (!has) { b = r.bounds; has = true; }
+                else b.Encapsulate(r.bounds);
+            }
+            return b;
+        }
+    }
+}
