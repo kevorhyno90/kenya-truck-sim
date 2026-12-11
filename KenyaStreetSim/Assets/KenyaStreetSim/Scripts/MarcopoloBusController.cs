@@ -3,7 +3,9 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 #endif
 
+#pragma warning disable IDE0130 // Unity projects omit the leading Assets/Scripts folder prefix from namespaces
 namespace KenyaStreetSim
+#pragma warning restore IDE0130
 {
     /// <summary>
     /// Drivable 8x2 Marcopolo Paradiso 1800 DD Bus Controller (Unity 6 + New Input System)
@@ -26,21 +28,26 @@ namespace KenyaStreetSim
     {
         [Header("Physics & Driving")]
         public Rigidbody busRigidbody;
+        public bool ets2CoachPhysicsMode = false;
         public float motorTorque = 24000f;
         public float brakeTorque = 42000f;
         public float maxSteerAngle = 32f;
         public float highSpeedSteerAngle = 11f;
         public float maxSpeedKmh = 120f;
         public float antiRollStiffness = 28000f;
-        public Vector3 centerOfMassOffset = new Vector3(0f, -0.35f, 0.10f);
+        public Vector3 centerOfMassOffset = new(0f, -0.35f, 0.10f);
 
         private float smoothedSteer = 0f;
+        private float rawSteerInput = 0f;
         private float throttleInput = 0f;
         private float fuelPedal01 = 0f;
         private float brakePressure01 = 0f;
         private bool isBraking = false;
         private bool brakeToStopLatched = false;
         private bool wantsReverseFromStop = false;
+        private int currentAutoGear = 1;
+        private float gearShiftPauseTimer = 0f;
+        private bool signalTurnCommitted = false;
 
         [Header("8x2 Wheel Colliders (4 Front Steer, 4 Rear Drive)")]
         public WheelCollider wc_FL1;
@@ -407,14 +414,42 @@ namespace KenyaStreetSim
             }
 
             float fuelTarget = (spaceBrake || parkingBrakeOn || (rawFuel > 0.05f && fwdMs < -0.4f)) ? 0f : rawFuel;
-            fuelPedal01 = Mathf.MoveTowards(fuelPedal01, fuelTarget, (fuelTarget > fuelPedal01 ? 3.2f : 5.5f) * fdt);
+            float fuelUpRate = ets2CoachPhysicsMode ? 1.55f : 3.2f;
+            float fuelDownRate = ets2CoachPhysicsMode ? 3.8f : 5.5f;
+            fuelPedal01 = Mathf.MoveTowards(fuelPedal01, fuelTarget, (fuelTarget > fuelPedal01 ? fuelUpRate : fuelDownRate) * fdt);
             throttleInput = wantsReverseFromStop ? -rawBrakeKey : fuelPedal01;
 
-            // Smooth steering + speed-sensitive steering reduction so highway lane changes never roll the coach
+            // Smooth ETS2 progressive hydraulic power steering (silky near center for effortless 100 km/h lane-keeping!)
             float speed01 = Mathf.Clamp01(speedKmh / Mathf.Max(40f, maxSpeedKmh));
-            float steerRate = Mathf.Abs(rawSteer) > 0.05f ? Mathf.Lerp(4.2f, 2.2f, speed01) : 6.5f;
-            smoothedSteer = Mathf.MoveTowards(smoothedSteer, rawSteer, steerRate * fdt);
-            float allowedSteer = Mathf.Lerp(maxSteerAngle, highSpeedSteerAngle, speed01);
+            if (ets2CoachPhysicsMode)
+            {
+                float turnInRate = Mathf.Lerp(1.65f, 0.88f, speed01);
+                float returnRate = Mathf.Lerp(2.20f, 3.40f, speed01);
+                float rate = Mathf.Abs(rawSteer) > 0.05f ? turnInRate : returnRate;
+                rawSteerInput = Mathf.MoveTowards(rawSteerInput, rawSteer, rate * fdt);
+                // Non-linear ETS2 cubic sensitivity curve: ultra-fine precision on highway, full lock in terminals!
+                float absS = Mathf.Abs(rawSteerInput);
+                smoothedSteer = Mathf.Sign(rawSteerInput) * (0.42f * absS + 0.58f * absS * absS);
+
+                // Authentic ETS2 auto-canceling turn signals when steering straightens after a turn!
+                if (indicatorState == -1 || indicatorState == 1)
+                {
+                    if ((indicatorState == 1 && smoothedSteer > 0.28f) || (indicatorState == -1 && smoothedSteer < -0.28f))
+                        signalTurnCommitted = true;
+                    else if (signalTurnCommitted && Mathf.Abs(smoothedSteer) < 0.07f)
+                    {
+                        indicatorState = 0;
+                        signalTurnCommitted = false;
+                    }
+                }
+                else signalTurnCommitted = false;
+            }
+            else
+            {
+                float steerRate = Mathf.Abs(rawSteer) > 0.05f ? Mathf.Lerp(4.2f, 2.2f, speed01) : 6.5f;
+                smoothedSteer = Mathf.MoveTowards(smoothedSteer, rawSteer, steerRate * fdt);
+            }
+            float allowedSteer = Mathf.Lerp(maxSteerAngle, highSpeedSteerAngle, ets2CoachPhysicsMode ? Mathf.Pow(speed01, 0.72f) : speed01);
 
             // Twin-Axle Steering (2nd front axle turns at 55% of 1st axle)
             float steer1 = smoothedSteer * allowedSteer;
@@ -436,6 +471,8 @@ namespace KenyaStreetSim
 
             float smoothBrakeCurve = Mathf.SmoothStep(0f, 1f, brakePressure01);
 
+            if (gearShiftPauseTimer > 0f) gearShiftPauseTimer = Mathf.Max(0f, gearShiftPauseTimer - fdt);
+
             float torque = 0f;
             if (engineRunning && !isCranking && !parkingBrakeOn && !isBraking)
             {
@@ -451,12 +488,36 @@ namespace KenyaStreetSim
                 }
                 else if (fuelPedal01 > 0.02f && speedKmh < maxSpeedKmh)
                 {
-                    float dieselCurve = Mathf.Lerp(0.42f, 1.0f, fuelPedal01);
-                    torque = fuelPedal01 * dieselCurve * motorTorque;
+                    if (ets2CoachPhysicsMode)
+                    {
+                        // Authentic Scania DC13 410hp 8-Speed Opticruise Gearbox with gear-ratio torque curve & 0.28s shift clutch pause!
+                        int desiredGear = 8;
+                        for (int g = 1; g <= 8; g++)
+                        {
+                            if (speedKmh <= GearMaxKmh[g] - 1.5f) { desiredGear = g; break; }
+                        }
+                        if (desiredGear != currentAutoGear && speedKmh > 6f)
+                        {
+                            if (desiredGear > currentAutoGear) gearShiftPauseTimer = 0.28f; // Realistic Opticruise upshift clutch dip!
+                            currentAutoGear = desiredGear;
+                        }
+                        else if (speedKmh < 4f) currentAutoGear = 1;
+
+                        // Authentic diesel torque multiplier per gear (strong smooth pull in D1-D3, long highway legs in D6-D8)
+                        float[] gearTorqueMult = { 0f, 1.42f, 1.26f, 1.12f, 0.98f, 0.86f, 0.76f, 0.68f, 0.60f };
+                        float clutchFactor = gearShiftPauseTimer > 0f ? 0.14f : 1.0f;
+                        float dieselCurve = Mathf.Lerp(0.48f, 1.0f, Mathf.SmoothStep(0f, 1f, fuelPedal01));
+                        torque = fuelPedal01 * dieselCurve * gearTorqueMult[Mathf.Clamp(currentAutoGear, 1, 8)] * motorTorque * clutchFactor;
+                    }
+                    else
+                    {
+                        float dieselCurve = Mathf.Lerp(0.42f, 1.0f, fuelPedal01);
+                        torque = fuelPedal01 * dieselCurve * motorTorque;
+                    }
                 }
                 else if (wantsReverseFromStop && rawBrakeKey > 0.02f && speedKmh < 26f)
                 {
-                    torque = -rawBrakeKey * (motorTorque * 0.58f);
+                    torque = -rawBrakeKey * (motorTorque * 0.52f);
                 }
             }
 
@@ -479,13 +540,15 @@ namespace KenyaStreetSim
             ApplyBrake(wc_RL1, brake); ApplyBrake(wc_RR1, brake);
             ApplyBrake(wc_RL2, brake); ApplyBrake(wc_RR2, brake);
 
-            // Gentle realistic gradual coasting when gas pedal is released (never grabs abruptly!)
+            // Gentle realistic gradual coasting when gas pedal is released (true 14.5-ton highway momentum glide!)
             if (busRigidbody != null && !isBraking && !parkingBrakeOn && torque == 0f && speedKmh > 0.9f)
             {
                 Vector3 vel = busRigidbody.linearVelocity;
-                Vector3 horiz = new Vector3(vel.x, 0f, vel.z);
+                Vector3 horiz = new(vel.x, 0f, vel.z);
                 float spMs = horiz.magnitude;
-                float decel = 0.24f + 0.00075f * spMs * spMs;
+                float decel = ets2CoachPhysicsMode
+                    ? (0.11f + 0.00032f * spMs * spMs)
+                    : (0.24f + 0.00075f * spMs * spMs);
                 Vector3 nextH = Vector3.MoveTowards(horiz, Vector3.zero, decel * fdt);
                 busRigidbody.linearVelocity = new Vector3(nextH.x, vel.y, nextH.z);
             }
@@ -494,7 +557,7 @@ namespace KenyaStreetSim
             if (busRigidbody != null && torque == 0f && ((isBraking && speedKmh < 5.5f) || speedKmh < 0.7f))
             {
                 Vector3 vel = busRigidbody.linearVelocity;
-                Vector3 horiz = new Vector3(vel.x, 0f, vel.z);
+                Vector3 horiz = new(vel.x, 0f, vel.z);
                 float dampRate = isBraking ? Mathf.Lerp(2.8f, 6.2f, smoothBrakeCurve) : 2.2f;
                 Vector3 damped = Vector3.MoveTowards(horiz, Vector3.zero, dampRate * fdt);
                 busRigidbody.linearVelocity = new Vector3(damped.x, vel.y, damped.z);
@@ -535,7 +598,7 @@ namespace KenyaStreetSim
             float speedKmh = CurrentSpeedKmh;
             float fwdMs = ForwardSpeedMs;
 
-            int gear = 0;
+            int gear;
             if (parkingBrakeOn || (speedKmh < 0.8f && Mathf.Abs(throttleInput) < 0.05f))
             {
                 gearLabel = parkingBrakeOn ? "P" : "N";
@@ -556,7 +619,7 @@ namespace KenyaStreetSim
                 gearLabel = "D" + gear;
             }
 
-            float targetRpm = 680f;
+            float targetRpm;
             if (gear > 0)
             {
                 float gMin = GearMaxKmh[gear - 1] * 0.62f;

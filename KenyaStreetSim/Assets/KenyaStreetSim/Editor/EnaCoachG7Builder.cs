@@ -85,7 +85,7 @@ namespace KenyaStreetSim.Editor
 
             mainCam.nearClipPlane = 0.05f;
             mainCam.farClipPlane = 1500f;
-            mainCam.fieldOfView = 66f;
+            mainCam.fieldOfView = 74f;
             mainCam.allowHDR = true;
 
             var rig = busRoot.GetComponent<EnaCoachG7RigController>();
@@ -117,20 +117,22 @@ namespace KenyaStreetSim.Editor
             var root = new GameObject("ENA_Coach_MarcopoloG7_Drivable");
 
             var rb = root.AddComponent<Rigidbody>();
-            rb.mass = 13800f;
-            rb.linearDamping = 0.035f;
-            rb.angularDamping = 0.35f;
+            rb.mass = 14200f;
+            rb.linearDamping = 0.045f;
+            rb.angularDamping = 0.45f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
+            // Real Scania K410 / Marcopolo Paradiso G7 6x2 ETS2-standard heavy diesel coach dynamics
             var ctrl = root.AddComponent<MarcopoloBusController>();
             ctrl.busRigidbody = rb;
-            ctrl.motorTorque = 24000f;
-            ctrl.brakeTorque = 42000f;
-            ctrl.maxSteerAngle = 33f;
-            ctrl.highSpeedSteerAngle = 11f;
-            ctrl.maxSpeedKmh = 120f;
-            ctrl.antiRollStiffness = 28000f;
-            ctrl.centerOfMassOffset = new Vector3(0f, -0.35f, 0.15f);
+            ctrl.ets2CoachPhysicsMode = true;  // True 8-speed Opticruise shifts, cubic ETS2 steering & highway glide!
+            ctrl.motorTorque = 6400f;          // Weighty authentic 410 hp diesel pull
+            ctrl.brakeTorque = 28000f;         // Smooth progressive pneumatic air brakes
+            ctrl.maxSteerAngle = 38f;          // Authentic tight coach turning circle at low speed
+            ctrl.highSpeedSteerAngle = 6.8f;   // Laser-steady ETS2 highway lane tracking at 100 km/h
+            ctrl.maxSpeedKmh = 115f;
+            ctrl.antiRollStiffness = 17500f;   // Plush realistic pneumatic coach body lean through turns
+            ctrl.centerOfMassOffset = new Vector3(0f, 0.25f, 0.15f);
 
             var rig = root.AddComponent<EnaCoachG7RigController>();
             rig.bus = ctrl;
@@ -217,15 +219,15 @@ namespace KenyaStreetSim.Editor
 
             rig.luggageRightPivots = new[]
             {
-                FindDeep(modelInst.transform, "LuggageDoor_R1_Pivot"),
-                FindDeep(modelInst.transform, "LuggageDoor_R2_Pivot"),
-                FindDeep(modelInst.transform, "LuggageDoor_R3_Pivot"),
+                FindDeep(modelInst.transform, "LuggagePivot_R1"),
+                FindDeep(modelInst.transform, "LuggagePivot_R2"),
+                FindDeep(modelInst.transform, "LuggagePivot_R3"),
             };
             rig.luggageLeftPivots = new[]
             {
-                FindDeep(modelInst.transform, "LuggageDoor_L1_Pivot"),
-                FindDeep(modelInst.transform, "LuggageDoor_L2_Pivot"),
-                FindDeep(modelInst.transform, "LuggageDoor_L3_Pivot"),
+                FindDeep(modelInst.transform, "LuggagePivot_L1"),
+                FindDeep(modelInst.transform, "LuggagePivot_L2"),
+                FindDeep(modelInst.transform, "LuggagePivot_L3"),
             };
 
             // Real Headlight SpotLight Beams
@@ -233,20 +235,21 @@ namespace KenyaStreetSim.Editor
             var beamR = CreateHeadlightSpot(root.transform, "HeadlightBeam_R", new Vector3( 0.85f, 0.96f, aligned.max.z + 0.08f));
             ctrl.headlightBeams = new[] { beamL, beamR };
 
-            // Exact ETS2 RHD Cockpit Camera Anchor derived directly from SteeringWheel_Pivot!
+            // Exact ETS2 Full-Dashboard RHD Cockpit Camera Anchor derived directly from SteeringWheel_Pivot!
+            // Seated back in the captain's chair so the FULL walnut Scania wheel, all 16 amber switches,
+            // 10" live GPS map, glowing gauges, right panel, 7" live CCTV & highway road are all clearly visible!
             var cockpitAnchor = new GameObject("CockpitCameraAnchor").transform;
             cockpitAnchor.SetParent(root.transform, false);
             if (rig.steeringWheelPivot != null)
             {
                 Vector3 swLoc = root.transform.InverseTransformPoint(rig.steeringWheelPivot.position);
-                // Commanding ETS2 driver eye: centered behind walnut steering wheel, +0.46m above wheel hub, 0.56m back!
-                cockpitAnchor.localPosition = new Vector3(swLoc.x, swLoc.y + 0.46f, swLoc.z - 0.56f);
-                cockpitAnchor.localRotation = Quaternion.Euler(7.5f, 0f, 0f);
+                cockpitAnchor.localPosition = new Vector3(swLoc.x - 0.02f, swLoc.y + 0.44f, swLoc.z - 0.72f);
+                cockpitAnchor.localRotation = Quaternion.Euler(13.5f, 0f, 0f);
             }
             else
             {
-                cockpitAnchor.localPosition = new Vector3(0.69f, 1.92f, 5.05f);
-                cockpitAnchor.localRotation = Quaternion.Euler(7.5f, 0f, 0f);
+                cockpitAnchor.localPosition = new Vector3(0.67f, 1.87f, 4.81f);
+                cockpitAnchor.localRotation = Quaternion.Euler(11.5f, 0f, 0f);
             }
             rig.cockpitCameraAnchor = cockpitAnchor;
 
@@ -257,11 +260,11 @@ namespace KenyaStreetSim.Editor
             cabinAnchor.localRotation = Quaternion.Euler(4f, 0f, 0f);
             rig.cabinCameraAnchor = cabinAnchor;
 
-            // Real-Photo Front-Right 3/4 Showcase Anchor!
+            // Real-Photo Front-Right 3/4 Showcase Anchor (cleanly inside oncoming lane clearance so traffic doesn't block view!)
             var frontAnchor = new GameObject("FrontShowcaseAnchor").transform;
             frontAnchor.SetParent(root.transform, false);
-            frontAnchor.localPosition = new Vector3(9.6f, 1.85f, 12.8f);
-            frontAnchor.LookAt(root.transform.TransformPoint(new Vector3(0f, 1.88f, 0.8f)));
+            frontAnchor.localPosition = new Vector3(5.8f, 1.95f, 11.4f);
+            frontAnchor.LookAt(root.transform.TransformPoint(new Vector3(0f, 1.85f, 0.2f)));
             rig.frontShowcaseAnchor = frontAnchor;
 
             // Attach 5-layer Real Field-Recorded Turbo Coach Audio Engine!
@@ -320,13 +323,31 @@ namespace KenyaStreetSim.Editor
             {
                 ConfigureTransparentGlass(mat, new Color(0.02f, 0.08f, 0.18f, 0.78f), 0.96f, 3000);
             }
-            // 3. Crisp Front Golden-Yellow ENA Coach Sunstrip (renders cleanly ABOVE windshield glass!)
+            // 3. Crisp Front Golden-Yellow ENA Coach Sunstrip (convert cleanly to URP Lit Transparent preserving embedded texture!)
             else if (nl.Contains("sunstrip"))
             {
-                mat.renderQueue = 3060;
-                if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
-                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.08f);
-                if (mat.HasProperty("_EmissiveFactor")) mat.SetColor("_EmissiveFactor", new Color(0.28f, 0.24f, 0.04f));
+                Texture sunTex = mat.HasProperty("baseColorTexture") ? mat.GetTexture("baseColorTexture")
+                               : (mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : mat.mainTexture);
+                var urpLit = Shader.Find("Universal Render Pipeline/Lit");
+                if (urpLit != null && sunTex != null)
+                {
+                    mat.shader = urpLit;
+                    mat.SetFloat("_Surface", 1f);
+                    mat.SetFloat("_Blend", 0f);
+                    mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                    mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                    mat.SetFloat("_ZWrite", 0f);
+                    mat.SetFloat("_Cull", (float)CullMode.Off);
+                    mat.SetTexture("_BaseMap", sunTex);
+                    mat.SetColor("_BaseColor", Color.white);
+                    mat.SetFloat("_Metallic", 0.02f);
+                    mat.SetFloat("_Smoothness", 0.88f);
+                    mat.SetTexture("_EmissionMap", sunTex);
+                    mat.SetColor("_EmissionColor", new Color(0.32f, 0.32f, 0.32f));
+                    mat.EnableKeyword("_EMISSION");
+                    mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    mat.renderQueue = 3060;
+                }
             }
             // 4. Wet-Gloss Automotive Pearl-White & Flank Clearcoat
             else if (nl.Contains("pearlwhite") || nl.Contains("flankdoors") || nl.Contains("fieryorange"))
@@ -396,29 +417,29 @@ namespace KenyaStreetSim.Editor
             wheelMesh.SetParent(visPivot, worldPositionStays: true);
             visPivotOut = visPivot;
 
-            // Matching 6x2 Coach Air-Ride WheelCollider!
+            // Plush Real Marcopolo G7 6x2 Pneumatic Air-Ride WheelCollider Suspension!
             var wcGo = new GameObject($"WC_{wheelName}");
             wcGo.transform.SetParent(wcParent, false);
-            wcGo.transform.localPosition = new Vector3(localCenter.x, localCenter.y + 0.08f, localCenter.z);
+            wcGo.transform.localPosition = new Vector3(localCenter.x, localCenter.y + 0.09f, localCenter.z);
             var wc = wcGo.AddComponent<WheelCollider>();
-            wc.mass = 95f;
+            wc.mass = 110f;
             wc.radius = radius;
-            wc.suspensionDistance = 0.24f;
-            wc.wheelDampingRate = 0.04f;
-            wc.forceAppPointDistance = 0.25f;
+            wc.suspensionDistance = 0.28f;
+            wc.wheelDampingRate = 0.06f;
+            wc.forceAppPointDistance = 0.28f;
 
             var spring = wc.suspensionSpring;
-            spring.spring = isSteer ? 165000f : 195000f;
-            spring.damper = 16500f;
-            spring.targetPosition = 0.52f;
+            spring.spring = isSteer ? 118000f : 132000f;
+            spring.damper = 13500f;
+            spring.targetPosition = 0.48f;
             wc.suspensionSpring = spring;
 
             var fwd = wc.forwardFriction;
-            fwd.stiffness = 1.65f;
+            fwd.stiffness = 1.55f;
             wc.forwardFriction = fwd;
 
             var side = wc.sidewaysFriction;
-            side.stiffness = isSteer ? 1.85f : 1.75f;
+            side.stiffness = isSteer ? 1.80f : 1.70f;
             wc.sidewaysFriction = side;
 
             wcOut = wc;
