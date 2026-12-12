@@ -3,3 +3,9 @@ root = true
 [*.cs]
 # Unity projects intentionally omit Assets/<Project>/Scripts folder prefixes from namespaces
 dotnet_diagnostic.IDE0130.severity = none
+
+# '?.' and '??' bypass UnityEngine.Object's overloaded null check (destroyed objects look non-null),
+# so explicit '!= null' checks are required for Unity objects.
+dotnet_diagnostic.IDE0029.severity = none
+dotnet_diagnostic.IDE0031.severity = none
+dotnet_diagnostic.IDE0270.severity = none

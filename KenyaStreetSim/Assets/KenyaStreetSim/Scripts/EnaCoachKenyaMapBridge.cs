@@ -40,6 +40,8 @@ namespace KenyaStreetSim
         {
             public MeshRenderer mr;
             public Vector2 posXZ;
+            public float onSqr;
+            public float offSqr;
             public bool lastOn;
         }
         private struct CullableForest
@@ -67,7 +69,6 @@ namespace KenyaStreetSim
         private readonly List<TrafficRenderEntry> trafficEntries = new(200);
         private readonly List<(int idx, float d2)> trafficSortBuf = new(200);
         private readonly List<CullableSkinned> skinnedEntries = new(320);
-        private readonly List<KenyaPedestrianAI> pedAgents = new(80);
         private bool[] trafficKeepFlags = new bool[256];
         private int propCullCursor;
         private bool trafficPostStartReindexed;
@@ -400,7 +401,7 @@ namespace KenyaStreetSim
                     if (mr == null) continue;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     Vector3 c = mr.bounds.center;
-                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), lastOn = mr.enabled });
+                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 230f * 230f, offSqr = 270f * 270f, lastOn = mr.enabled });
                 }
             }
 
@@ -417,8 +418,9 @@ namespace KenyaStreetSim
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     if (mr.transform.parent != null && mr.transform.parent.name.IndexOf("Marcopolo_Real_1800_DD", System.StringComparison.OrdinalIgnoreCase) >= 0)
                     {
+                        // Ultra-heavy decorative station coaches (16.5k tris per part!) only render within ~90 m
                         Vector3 c = mr.bounds.center;
-                        worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), lastOn = mr.enabled });
+                        worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 90f * 90f, offSqr = 110f * 110f, lastOn = mr.enabled });
                     }
                 }
             }
@@ -437,40 +439,68 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 3. Index all 176 AI traffic vehicles (11.7M tris total!) so only the nearest 12 within 210m render their meshes
-            var trafficRoot = GameObject.Find("Kenya_Highway_LHT_Traffic");
-            if (trafficRoot != null)
+            // 3. Index all 176 AI traffic vehicles (11.7M tris total!) so only the nearest few render their meshes
+            ReindexTrafficRenderers();
+
+            // 4. Index pedestrians / crossing guards / officers (233 SkinnedMeshRenderers, ~350k tris skinned on CPU!)
+            skinnedEntries.Clear();
+            var smrs = FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include);
+            for (int i = 0; i < smrs.Length; i++)
             {
-                for (int i = 0; i < trafficRoot.transform.childCount; i++)
-                {
-                    Transform ch = trafficRoot.transform.GetChild(i);
-                    var mrs = ch.GetComponentsInChildren<MeshRenderer>(true);
-                    for (int k = 0; k < mrs.Length; k++)
-                    {
-                        if (mrs[k] != null) mrs[k].shadowCastingMode = ShadowCastingMode.Off;
-                    }
-                    trafficEntries.Add(new TrafficRenderEntry { root = ch, renderers = mrs, lastOn = true });
-                }
+                var s = smrs[i];
+                if (s == null || s.transform.IsChildOf(transform)) continue;
+                s.shadowCastingMode = ShadowCastingMode.Off;
+                s.updateWhenOffscreen = false;
+                skinnedEntries.Add(new CullableSkinned { smr = s, root = s.rootBone != null ? s.rootBone : s.transform, lastOn = s.enabled });
             }
+        }
+
+        private void ReindexTrafficRenderers()
+        {
+            trafficEntries.Clear();
+            var trafficRoot = GameObject.Find("Kenya_Highway_LHT_Traffic");
+            if (trafficRoot == null) return;
+            for (int i = 0; i < trafficRoot.transform.childCount; i++)
+            {
+                Transform ch = trafficRoot.transform.GetChild(i);
+                var mrs = ch.GetComponentsInChildren<MeshRenderer>(true);
+                long tris = 0;
+                for (int k = 0; k < mrs.Length; k++)
+                {
+                    if (mrs[k] == null) continue;
+                    mrs[k].shadowCastingMode = ShadowCastingMode.Off;
+                    var mf = mrs[k].GetComponent<MeshFilter>();
+                    if (mf != null && mf.sharedMesh != null) tris += mf.sharedMesh.GetIndexCount(0) / 3;
+                }
+                trafficEntries.Add(new TrafficRenderEntry { root = ch, renderers = mrs, isUltraHeavy = tris > 60000, lastOn = true });
+            }
+            if (trafficKeepFlags.Length < trafficEntries.Count) trafficKeepFlags = new bool[trafficEntries.Count + 32];
         }
 
         private void UpdateHighFpsCulling(bool forceAll)
         {
             if (bus == null) return;
-            Vector3 p = bus.transform.position;
-            Vector2 pXZ = new(p.x, p.z);
+            UpdateWorldPropsTimeSliced(worldPropMrs.Count, forceAll);
+            UpdateTrafficAndSkinnedCulling(forceAll);
+        }
 
-            // 1. World guardrails / props (enable <= 260m, disable > 300m)
-            const float propOnSqr = 260f * 260f;
-            const float propOffSqr = 300f * 300f;
-            for (int i = 0; i < worldPropMrs.Count; i++)
+        /// <summary>Checks a rolling slice of world props per frame so culling never causes periodic burst hitches.</summary>
+        private void UpdateWorldPropsTimeSliced(int budget, bool forceAll = false)
+        {
+            int n = worldPropMrs.Count;
+            if (n == 0 || bus == null) return;
+            Vector3 p = bus.transform.position;
+            int count = Mathf.Min(budget, n);
+            for (int k = 0; k < count; k++)
             {
+                if (propCullCursor >= n) propCullCursor = 0;
+                int i = propCullCursor++;
                 var e = worldPropMrs[i];
                 if (e.mr == null) continue;
-                float dx = e.posXZ.x - pXZ.x;
-                float dz = e.posXZ.y - pXZ.y;
+                float dx = e.posXZ.x - p.x;
+                float dz = e.posXZ.y - p.z;
                 float d2 = dx * dx + dz * dz;
-                bool want = d2 <= (e.lastOn ? propOffSqr : propOnSqr);
+                bool want = d2 <= (e.lastOn ? e.offSqr : e.onSqr);
                 if (forceAll || want != e.lastOn)
                 {
                     e.mr.enabled = want;
@@ -478,15 +508,20 @@ namespace KenyaStreetSim
                     worldPropMrs[i] = e;
                 }
             }
+        }
 
-            // 2. Forest batches (bounds distance <= 340m)
-            const float forestDistSqr = 340f * 340f;
+        private void UpdateTrafficAndSkinnedCulling(bool forceAll)
+        {
+            if (bus == null) return;
+            Vector3 p = bus.transform.position;
+
+            // 1. Forest tiles (bounds distance <= 300m)
+            const float forestDistSqr = 300f * 300f;
             for (int i = 0; i < forestMrs.Count; i++)
             {
                 var f = forestMrs[i];
                 if (f.mr == null) continue;
-                float d2 = f.bounds.SqrDistance(p);
-                bool want = d2 <= forestDistSqr;
+                bool want = f.bounds.SqrDistance(p) <= forestDistSqr;
                 if (forceAll || want != f.lastOn)
                 {
                     f.mr.enabled = want;
@@ -495,32 +530,31 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 3. AI Traffic visual pool: render ONLY the nearest 10 active vehicles within 195m!
-            const float trafficDistSqr = 195f * 195f;
-            const int maxVisibleTraffic = 10;
+            // 2. AI Traffic visual pool: nearest 8 within 180m; ultra-heavy (>60k tri) models only within 85m!
+            const float trafficDistSqr = 180f * 180f;
+            const float heavyDistSqr = 85f * 85f;
+            const int maxVisibleTraffic = 8;
             trafficSortBuf.Clear();
             for (int i = 0; i < trafficEntries.Count; i++)
             {
                 var te = trafficEntries[i];
-                if (te.root == null) continue;
+                trafficKeepFlags[i] = false;
+                if (te.root == null || !te.root.gameObject.activeInHierarchy) continue;
                 Vector3 tp = te.root.position;
                 float dx = tp.x - p.x;
                 float dz = tp.z - p.z;
                 float d2 = dx * dx + dz * dz;
-                if (d2 <= trafficDistSqr)
+                if (d2 <= (te.isUltraHeavy ? heavyDistSqr : trafficDistSqr))
                     trafficSortBuf.Add((i, d2));
             }
             trafficSortBuf.Sort((a, b) => a.d2.CompareTo(b.d2));
-
-            // Mark selected nearest indices
-            var keepSet = new HashSet<int>();
             int keepCount = Mathf.Min(maxVisibleTraffic, trafficSortBuf.Count);
-            for (int k = 0; k < keepCount; k++) keepSet.Add(trafficSortBuf[k].idx);
+            for (int k = 0; k < keepCount; k++) trafficKeepFlags[trafficSortBuf[k].idx] = true;
 
             for (int i = 0; i < trafficEntries.Count; i++)
             {
                 var te = trafficEntries[i];
-                bool want = keepSet.Contains(i);
+                bool want = trafficKeepFlags[i];
                 if (forceAll || want != te.lastOn)
                 {
                     for (int m = 0; m < te.renderers.Length; m++)
@@ -529,18 +563,24 @@ namespace KenyaStreetSim
                     trafficEntries[i] = te;
                 }
             }
-        }
 
-        private static void SanitizeLegacySignGlyphs()
-        {
-            var tmps = FindObjectsByType<TMPro.TMP_Text>(FindObjectsInactive.Include);
-            for (int i = 0; i < tmps.Length; i++)
+            // 3. Skinned pedestrians/officers: only skin & draw within 75 m (huge CPU skinning saving!)
+            const float skinOnSqr = 75f * 75f;
+            const float skinOffSqr = 90f * 90f;
+            for (int i = 0; i < skinnedEntries.Count; i++)
             {
-                var t = tmps[i];
-                if (t == null || string.IsNullOrEmpty(t.text)) continue;
-                if (t.text.IndexOf('\u25B8') >= 0 || t.text.IndexOf('\u2026') >= 0)
+                var s = skinnedEntries[i];
+                if (s.smr == null || s.root == null) continue;
+                Vector3 sp = s.root.position;
+                float dx = sp.x - p.x;
+                float dz = sp.z - p.z;
+                float d2 = dx * dx + dz * dz;
+                bool want = d2 <= (s.lastOn ? skinOffSqr : skinOnSqr);
+                if (forceAll || want != s.lastOn)
                 {
-                    t.text = t.text.Replace('\u25B8', '>').Replace("\u2026", "...");
+                    s.smr.enabled = want;
+                    s.lastOn = want;
+                    skinnedEntries[i] = s;
                 }
             }
         }
