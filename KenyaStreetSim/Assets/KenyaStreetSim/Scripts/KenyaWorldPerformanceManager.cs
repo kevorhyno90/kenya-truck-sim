@@ -2,7 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
+#pragma warning disable IDE0130 // Unity projects omit the leading Assets/Scripts folder prefix from namespaces
 namespace KenyaStreetSim
+#pragma warning restore IDE0130
 {
     /// <summary>
     /// ETS2-grade runtime streaming & frame-pacing manager for the 41-Town National Kenya Highway Map.
@@ -39,8 +41,8 @@ namespace KenyaStreetSim
             public bool baseEnabled;
         }
 
-        private readonly List<SpatialChunk> chunks = new List<SpatialChunk>(256);
-        private readonly List<ManagedLight> pointLights = new List<ManagedLight>(64);
+        private readonly List<SpatialChunk> chunks = new(256);
+        private readonly List<ManagedLight> pointLights = new(64);
         private float nextStreamTime;
         private bool initialized;
 
@@ -283,8 +285,11 @@ namespace KenyaStreetSim
                 refPos = Camera.main.transform.position;
             }
 
-            Vector2 refXZ = new Vector2(refPos.x, refPos.z);
+            Vector2 refXZ = new(refPos.x, refPos.z);
             int activeCount = 0;
+            // Budget at most 1 chunk SetActive toggle per streaming tick during driving to prevent multi-hundred-ms hangs!
+            int togglesThisTick = 0;
+            const int maxTogglesPerTick = 1;
 
             for (int i = 0; i < chunks.Count; i++)
             {
@@ -306,14 +311,27 @@ namespace KenyaStreetSim
                     shouldBeActive = d2 <= threshold;
                 }
 
-                if (shouldBeActive) activeCount++;
-
-                if (forceImmediate || c.isActive != shouldBeActive)
+                if (forceImmediate)
                 {
-                    c.go.SetActive(shouldBeActive);
+                    if (c.go.activeSelf != shouldBeActive)
+                    {
+                        c.go.SetActive(shouldBeActive);
+                    }
                     c.isActive = shouldBeActive;
                     chunks[i] = c;
                 }
+                else if (c.isActive != shouldBeActive)
+                {
+                    if (togglesThisTick < maxTogglesPerTick)
+                    {
+                        c.go.SetActive(shouldBeActive);
+                        c.isActive = shouldBeActive;
+                        chunks[i] = c;
+                        togglesThisTick++;
+                    }
+                }
+
+                if (c.isActive) activeCount++;
             }
             ActiveChunkCount = activeCount;
 
@@ -361,7 +379,7 @@ namespace KenyaStreetSim
             {
                 if (renderers[i] != null)
                 {
-                    sum += renderers[i].bounds.center;
+                    sum += renderers[i].gameObject.activeInHierarchy ? renderers[i].bounds.center : renderers[i].transform.position;
                     count++;
                 }
             }

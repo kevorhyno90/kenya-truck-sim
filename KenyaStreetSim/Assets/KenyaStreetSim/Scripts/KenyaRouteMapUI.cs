@@ -50,6 +50,9 @@ namespace KenyaStreetSim
         private List<Image>[] miniHighwaySegImages;
         private int lastHighlightedRoute = int.MinValue;
         private int lastCustomRev = -1;
+        private float nextMarkerUpdateTime;
+        private Vector2 lastMiniOffset = new Vector2(float.NaN, float.NaN);
+        private float lastMiniScale = -1f;
 
         private void Awake()
         {
@@ -102,7 +105,11 @@ namespace KenyaStreetSim
                 SetFullMapOpen(false);
             }
 
-            UpdatePlayerAndTargetMarkers(loop);
+            if (IsFullMapOpen || Time.unscaledTime >= nextMarkerUpdateTime)
+            {
+                nextMarkerUpdateTime = Time.unscaledTime + 0.14f;
+                UpdatePlayerAndTargetMarkers(loop);
+            }
 
             if (lastHighlightedRoute != loop.ActiveRouteIndex || lastCustomRev != KenyaRouteCatalog.CustomRouteRevision)
             {
@@ -279,13 +286,25 @@ namespace KenyaStreetSim
             }
             if (miniMapContent != null)
             {
-                // ETS2-style live zoomed GPS tracking smoothly centers the map viewport on the player's bus!
+                // ETS2-style live zoomed GPS tracking (dirty-checked so 1,026 minimap Images NEVER rebuild Canvas when parked!)
                 float targetScale = miniMapZoomed ? MiniZoomScale : 1f;
                 Vector2 targetOffset = miniMapZoomed ? (-miniPlayerPos * MiniZoomScale) : Vector2.zero;
-                float smooth = 1f - Mathf.Exp(-10f * Time.unscaledDeltaTime);
+                float smooth = 1f - Mathf.Exp(-10f * 0.14f);
                 float curScale = Mathf.Lerp(miniMapContent.localScale.x, targetScale, smooth);
-                miniMapContent.localScale = new Vector3(curScale, curScale, 1f);
-                miniMapContent.anchoredPosition = Vector2.Lerp(miniMapContent.anchoredPosition, targetOffset, smooth);
+                if (Mathf.Abs(curScale - targetScale) < 0.01f) curScale = targetScale;
+                Vector2 nextOffset = Vector2.Lerp(miniMapContent.anchoredPosition, targetOffset, smooth);
+                if ((nextOffset - targetOffset).sqrMagnitude < 0.04f) nextOffset = targetOffset;
+
+                if (Mathf.Abs(curScale - lastMiniScale) > 0.004f)
+                {
+                    miniMapContent.localScale = new Vector3(curScale, curScale, 1f);
+                    lastMiniScale = curScale;
+                }
+                if (float.IsNaN(lastMiniOffset.x) || (nextOffset - lastMiniOffset).sqrMagnitude > 0.09f)
+                {
+                    miniMapContent.anchoredPosition = nextOffset;
+                    lastMiniOffset = nextOffset;
+                }
 
                 float invMarker = 1f / Mathf.Lerp(1f, curScale, 0.72f);
                 if (miniPlayerArrow != null) miniPlayerArrow.localScale = new Vector3(invMarker, invMarker, 1f);

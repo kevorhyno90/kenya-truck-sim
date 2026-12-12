@@ -24,6 +24,7 @@ namespace KenyaStreetSim.Editor
         public const string PrefabPath = "Assets/KenyaStreetSim/Prefabs/ENA_Coach_MarcopoloG7_Drivable.prefab";
         public const string TemplateScenePath = "Assets/KenyaStreetSim/Scenes/MarcopoloG8_TestDrive.unity";
         public const string TestScenePath = "Assets/KenyaStreetSim/Scenes/ENA_Coach_G7_TestDrive.unity";
+        public const string FirstKenyaMapScenePath = "Assets/KenyaStreetSim/Scenes/KenyaTownStreets.unity";
         public const string ExtractedMatDir = "Assets/KenyaStreetSim/Materials/EnaCoachG7";
 
         [MenuItem("Kenya Street Sim/Build Drivable ENA Coach Marcopolo G7 (KDL 166V)")]
@@ -112,6 +113,129 @@ namespace KenyaStreetSim.Editor
             return summary;
         }
 
+        [MenuItem("Kenya Street Sim/Play ENA Coach G7 in First Kenya Map (KenyaTownStreets)")]
+        public static string InstallIntoKenyaTownStreets()
+        {
+            var coachPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            if (coachPrefab == null)
+            {
+                BuildAll();
+                coachPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            }
+            if (coachPrefab == null)
+                throw new System.Exception($"Missing ENA Coach prefab at {PrefabPath}");
+            if (!File.Exists(FirstKenyaMapScenePath))
+                throw new System.Exception($"First Kenya map scene not found at {FirstKenyaMapScenePath}");
+
+            var scene = EditorSceneManager.OpenScene(FirstKenyaMapScenePath, OpenSceneMode.Single);
+
+            // Clean up any previous ENA Coach G7 or proxy instances cleanly (idempotent)
+            foreach (var oldName in new[] { "ENA_Coach_MarcopoloG7_Drivable", "ENA_Coach_MapProxy" })
+            {
+                var oldObj = GameObject.Find(oldName);
+                if (oldObj != null) Object.DestroyImmediate(oldObj);
+            }
+
+            // Deactivate legacy PlayerFleet coaches cleanly (keep them untouched inside scene!)
+            var oldFleet = GameObject.Find("PlayerFleet");
+            if (oldFleet != null) oldFleet.SetActive(false);
+
+            var loop = Object.FindAnyObjectByType<StreetGameLoop>();
+            var routeMap = Object.FindAnyObjectByType<KenyaRouteMapUI>();
+
+            // Spawn cleanly in the smooth, unobstructed Left-Hand-Traffic lane of the 6-lane A2 Nairobi-Thika Superhighway
+            // right alongside Nairobi CBD Main Bus Station so you roll out onto Kenya's highways immediately at 60 FPS!
+            Vector3 spawnPos = new(-3.8f, 19.50f, 120.0f);
+            Quaternion spawnRot = Quaternion.identity;
+
+            // Raycast downward onto exact highway tarmac elevation so all 6x2 wheels sit flush on tarmac
+            Physics.SyncTransforms();
+            float groundY = KenyaNetworkData.GetElevationAt(spawnPos.x, spawnPos.z);
+            if (Physics.Raycast(new Vector3(spawnPos.x, Mathf.Max(spawnPos.y, groundY) + 18f, spawnPos.z), Vector3.down, out RaycastHit hit, 45f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                groundY = hit.point.y;
+            }
+            spawnPos.y = groundY + 0.14f;
+
+            // Instantiate connected prefab of our 8K Blender ENA Coach Marcopolo G7 (KDL 166V)!
+            var busObj = (GameObject)PrefabUtility.InstantiatePrefab(coachPrefab, scene);
+            busObj.name = "ENA_Coach_MarcopoloG7_Drivable";
+            busObj.transform.SetPositionAndRotation(spawnPos, spawnRot);
+
+            // Create lightweight invisible kinematic proxy so all 42+ AI vehicles, 41 streaming towns,
+            // 3D GPS arrows & [M] 41-Town Kenya Map Fast-Travel track our ENA Coach G7 natively!
+            var proxyGo = new GameObject("ENA_Coach_MapProxy");
+            proxyGo.transform.SetPositionAndRotation(spawnPos, spawnRot);
+            var proxyRb = proxyGo.AddComponent<Rigidbody>();
+            proxyRb.isKinematic = true;
+            proxyRb.useGravity = false;
+            var proxyVeh = proxyGo.AddComponent<KenyaStreetVehicle>();
+            proxyVeh.displayName = "ENA Coach Marcopolo G7 (KDL 166V)";
+            proxyVeh.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+            proxyVeh.enabled = false;
+
+            var bridge = busObj.GetComponent<EnaCoachKenyaMapBridge>() ?? busObj.AddComponent<EnaCoachKenyaMapBridge>();
+            bridge.bus = busObj.GetComponent<MarcopoloBusController>();
+            bridge.rig = busObj.GetComponent<EnaCoachG7RigController>();
+            bridge.gameLoop = loop;
+            bridge.proxyVehicle = proxyVeh;
+            bridge.routeMap = routeMap;
+
+            if (loop != null)
+            {
+                loop.externalPlayerCoachMode = true;
+                loop.fleet = new[] { proxyVeh };
+            }
+
+            // Disable conflicting legacy camera/HUD/audio scripts (leave world, traffic, weather, time-of-day, streaming & [M] map active!)
+            var mainCam = Camera.main;
+            if (mainCam != null)
+            {
+                var oldCam = mainCam.GetComponent<KenyaStreetCamera>();
+                if (oldCam != null) oldCam.enabled = false;
+                mainCam.nearClipPlane = 0.05f;
+                mainCam.farClipPlane = 1500f;
+                mainCam.fieldOfView = 79f;
+                mainCam.allowHDR = true;
+
+                var rig = busObj.GetComponent<EnaCoachG7RigController>();
+                if (rig != null && rig.cockpitCameraAnchor != null)
+                {
+                    mainCam.transform.SetPositionAndRotation(rig.cockpitCameraAnchor.position, rig.cockpitCameraAnchor.rotation);
+                }
+            }
+
+            void DisableLegacy<T>() where T : MonoBehaviour
+            {
+                var c = Object.FindAnyObjectByType<T>();
+                if (c != null) c.enabled = false;
+            }
+            DisableLegacy<KenyaStreetAudio>();
+            DisableLegacy<KenyaStreetHUD>();
+            DisableLegacy<KenyaEts2RouteAdvisor>();
+            DisableLegacy<KenyaDriverWalkAround>();
+            DisableLegacy<KenyaBussidGarageUI>();
+            DisableLegacy<KenyaBusCareerManager>();
+            DisableLegacy<KenyaDynamicAccidentManager>();
+            DisableLegacy<KenyaUltraGraphicsController>();
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, FirstKenyaMapScenePath);
+            AssetDatabase.SaveAssets();
+
+            // Put KenyaTownStreets.unity first in Build Settings
+            var buildScenes = new List<EditorBuildSettingsScene> { new(FirstKenyaMapScenePath, true) };
+            foreach (var s in EditorBuildSettings.scenes)
+            {
+                if (s != null && s.path != FirstKenyaMapScenePath) buildScenes.Add(s);
+            }
+            EditorBuildSettings.scenes = buildScenes.ToArray();
+
+            string msg = $"OK: Installed ENA Coach Marcopolo G7 (KDL 166V) into First Kenya Map ({FirstKenyaMapScenePath}) @ {spawnPos:F2} yaw={spawnRot.eulerAngles.y:F1} deg!";
+            Debug.Log($"[EnaCoachG7Builder] {msg}");
+            return msg;
+        }
+
         public static GameObject BuildDrivableEnaCoach(GameObject modelAsset)
         {
             var root = new GameObject("ENA_Coach_MarcopoloG7_Drivable");
@@ -126,7 +250,7 @@ namespace KenyaStreetSim.Editor
             var ctrl = root.AddComponent<MarcopoloBusController>();
             ctrl.busRigidbody = rb;
             ctrl.ets2CoachPhysicsMode = true;  // True 12-speed Opticruise shifts (D1-D12), cubic ETS2 steering & highway glide!
-            ctrl.motorTorque = 4500f;          // Commanding big 13L 440hp Scania DC13 pull across all 12 Opticruise gears (D1-D12)!
+            ctrl.motorTorque = 3200f;          // Heavy stately 15t Scania DC13 pull so all 12 gears stretch smoothly (~3-6s per gear!)
             ctrl.brakeTorque = 28000f;         // Smooth progressive pneumatic air brakes
             ctrl.maxSteerAngle = 38f;          // Authentic tight coach turning circle at low speed
             ctrl.highSpeedSteerAngle = 6.8f;   // Laser-steady ETS2 highway lane tracking at 100 km/h
@@ -308,35 +432,35 @@ namespace KenyaStreetSim.Editor
         {
             string nl = name.ToLowerInvariant();
 
-            // 1. Crystal-Clear Windshield Glass (crystal-clear driving sightline from inside, glossy reflection outside!)
+            // 1. Crystal-Clear Anti-Glare Windshield Glass (100% invisible from inside cockpit, clean glass sheen outside!)
             if (nl.Contains("windshield_clearglass") || nl.Contains("clearpoly_glass"))
             {
-                ConfigureTransparentGlass(mat, new Color(0.10f, 0.24f, 0.38f, 0.16f), 0.96f, 3000);
+                ConfigureTransparentGlass(mat, new Color(0.10f, 0.22f, 0.34f, 0.08f), 0.72f, 3000, antiGlare: true, singleSidedExterior: true);
             }
-            // 2. Sleek Rich Midnight-Navy Touring Coach Side Glass, Crystal-Clear Driver Door Glass & Cab Modesty Glass
+            // 2. Sleek Rich Midnight-Navy Touring Coach Side Glass (glossy tinted outside, 100% crystal-clear looking out from inside!),
+            //    Crystal-Clear Anti-Glare Driver Door Glass & Cab Modesty Glass
             else if (nl.Contains("side_tintedglass") || nl.Contains("door_tintedglass") || nl.Contains("modestyglass"))
             {
                 if (nl.Contains("door"))
-                    ConfigureTransparentGlass(mat, new Color(0.08f, 0.20f, 0.34f, 0.14f), 0.96f, 3000); // Crystal-clear sightline to real 3D right side mirror!
+                    ConfigureTransparentGlass(mat, new Color(0.12f, 0.24f, 0.34f, 0.04f), 0.18f, 3000, antiGlare: true, singleSidedExterior: true);
+                else if (nl.Contains("modesty"))
+                    ConfigureTransparentGlass(mat, new Color(0.06f, 0.14f, 0.24f, 0.22f), 0.65f, 3000, antiGlare: true, singleSidedExterior: false);
                 else
-                {
-                    float alpha = nl.Contains("modesty") ? 0.30f : 0.74f;
-                    ConfigureTransparentGlass(mat, new Color(0.014f, 0.042f, 0.105f, alpha), 0.94f, 3000);
-                }
+                    ConfigureTransparentGlass(mat, new Color(0.014f, 0.042f, 0.105f, 0.74f), 0.94f, 3000, antiGlare: false, singleSidedExterior: true);
             }
             else if (nl.Contains("rear_tinted_glass"))
             {
-                ConfigureTransparentGlass(mat, new Color(0.02f, 0.08f, 0.18f, 0.78f), 0.96f, 3000);
+                ConfigureTransparentGlass(mat, new Color(0.02f, 0.08f, 0.18f, 0.78f), 0.96f, 3000, antiGlare: false, singleSidedExterior: true);
             }
-            // 3. Crisp Front Golden-Yellow ENA Coach Sunstrip (convert cleanly to URP Lit Transparent preserving embedded texture!)
+            // 3. Crisp Front Golden-Yellow ENA Coach Sunstrip (URP Unlit Transparent -> ZERO milky specular sheet on alpha=0 glass!)
             else if (nl.Contains("sunstrip"))
             {
                 Texture sunTex = mat.HasProperty("baseColorTexture") ? mat.GetTexture("baseColorTexture")
                                : (mat.HasProperty("_BaseMap") ? mat.GetTexture("_BaseMap") : mat.mainTexture);
-                var urpLit = Shader.Find("Universal Render Pipeline/Lit");
-                if (urpLit != null && sunTex != null)
+                var urpUnlit = Shader.Find("Universal Render Pipeline/Unlit");
+                if (urpUnlit != null && sunTex != null)
                 {
-                    mat.shader = urpLit;
+                    mat.shader = urpUnlit;
                     mat.SetFloat("_Surface", 1f);
                     mat.SetFloat("_Blend", 0f);
                     mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
@@ -345,11 +469,6 @@ namespace KenyaStreetSim.Editor
                     mat.SetFloat("_Cull", (float)CullMode.Back); // Exterior decal renders outside, mirrored interior decal renders readable inside!
                     mat.SetTexture("_BaseMap", sunTex);
                     mat.SetColor("_BaseColor", Color.white);
-                    mat.SetFloat("_Metallic", 0.02f);
-                    mat.SetFloat("_Smoothness", 0.88f);
-                    mat.SetTexture("_EmissionMap", sunTex);
-                    mat.SetColor("_EmissionColor", new Color(0.32f, 0.32f, 0.32f));
-                    mat.EnableKeyword("_EMISSION");
                     mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                     mat.renderQueue = 3060;
                 }
@@ -383,7 +502,7 @@ namespace KenyaStreetSim.Editor
             }
         }
 
-        private static void ConfigureTransparentGlass(Material mat, Color rgba, float smoothness, int queue)
+        private static void ConfigureTransparentGlass(Material mat, Color rgba, float smoothness, int queue, bool antiGlare = false, bool singleSidedExterior = true)
         {
             var urpLit = Shader.Find("Universal Render Pipeline/Lit");
             if (urpLit != null)
@@ -394,10 +513,19 @@ namespace KenyaStreetSim.Editor
                 mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                 mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
                 mat.SetFloat("_ZWrite", 0f);
-                mat.SetFloat("_Cull", (float)CullMode.Off); // Visible from BOTH outside and inside cabin!
+                // Exterior single-sided culling keeps glossy tinted coach glass from outside while giving
+                // 100% crystal-clear, zero-haze visibility looking outward from inside the cockpit & cabin!
+                mat.SetFloat("_Cull", (float)((antiGlare || singleSidedExterior) ? CullMode.Back : CullMode.Off));
                 mat.SetColor("_BaseColor", rgba);
-                mat.SetFloat("_Metallic", 0.12f);
+                mat.SetFloat("_Metallic", antiGlare ? 0.0f : 0.12f);
                 mat.SetFloat("_Smoothness", smoothness);
+                if (antiGlare)
+                {
+                    mat.SetFloat("_EnvironmentReflections", 0f);
+                    mat.SetFloat("_SpecularHighlights", 0f);
+                    mat.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                    mat.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                }
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.renderQueue = queue;
             }

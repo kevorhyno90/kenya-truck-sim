@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -742,7 +743,7 @@ namespace KenyaStreetSim
             Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture");
 
             // 1. LIVE GPS NAVIGATION MAP CAMERA -> Dash_Multimedia_Screen (10" dashboard display!)
-            rtGpsMap = new RenderTexture(384, 288, 16, RenderTextureFormat.ARGB32) { name = "RT_GpsNavMap", filterMode = FilterMode.Bilinear };
+            rtGpsMap = new RenderTexture(256, 192, 16, RenderTextureFormat.ARGB32) { name = "RT_GpsNavMap", filterMode = FilterMode.Bilinear };
             var gpsCamGo = new GameObject("LiveGpsMapCamera");
             gpsCamGo.transform.SetParent(transform, false);
             gpsCamGo.transform.localPosition = new Vector3(0f, 115f, 36f); // Look slightly ahead of bus like real ETS2 GPS!
@@ -751,12 +752,13 @@ namespace KenyaStreetSim
             camGpsMap.orthographic = true;
             camGpsMap.orthographicSize = 58f;
             camGpsMap.nearClipPlane = 5f;
-            camGpsMap.farClipPlane = 240f;
+            camGpsMap.farClipPlane = 180f;
             camGpsMap.targetTexture = rtGpsMap;
             camGpsMap.clearFlags = CameraClearFlags.SolidColor;
             camGpsMap.backgroundColor = new Color(0.08f, 0.14f, 0.20f, 1f);
             camGpsMap.depth = -10;
-            camGpsMap.enabled = false; // Manually rendered cleanly at 30 Hz for blazing FPS!
+            camGpsMap.enabled = false;
+            ConfigureFastUtilityCamera(camGpsMap);
 
             // High-visibility cyan GPS arrow marker floating cleanly above roof for the top-down GPS camera!
             var arrowGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -784,7 +786,7 @@ namespace KenyaStreetSim
             }
 
             // 2. LIVE REAR REVERSE / TRAFFIC CCTV CAMERA -> Dash_CCTV_Monitor (7" right A-pillar screen!)
-            rtRearCctv = new RenderTexture(384, 256, 16, RenderTextureFormat.ARGB32) { name = "RT_RearCctv", filterMode = FilterMode.Bilinear };
+            rtRearCctv = new RenderTexture(256, 170, 16, RenderTextureFormat.ARGB32) { name = "RT_RearCctv", filterMode = FilterMode.Bilinear };
             var cctvGo = new GameObject("LiveRearCctvCamera");
             cctvGo.transform.SetParent(transform, false);
             cctvGo.transform.localPosition = new Vector3(0f, 3.35f, -7.08f);
@@ -792,10 +794,11 @@ namespace KenyaStreetSim
             camRearCctv = cctvGo.AddComponent<Camera>();
             camRearCctv.fieldOfView = 82f;
             camRearCctv.nearClipPlane = 0.2f;
-            camRearCctv.farClipPlane = 220f;
+            camRearCctv.farClipPlane = 85f;
             camRearCctv.targetTexture = rtRearCctv;
             camRearCctv.depth = -10;
             camRearCctv.enabled = false;
+            ConfigureFastUtilityCamera(camRearCctv);
 
             Transform cctvScreen = FindChildDeep("Dash_CCTV_Monitor");
             if (cctvScreen != null)
@@ -811,8 +814,9 @@ namespace KenyaStreetSim
             }
 
             // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS BOUND DIRECTLY TO BUILT-IN 3D COBRA MIRROR GLASS MESHES!
-            rtMirrorR = new RenderTexture(384, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear };
-            rtMirrorL = new RenderTexture(384, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear };
+            //    Crisp 1:2 aspect 256x512 with zero shadow-pass overhead so BOTH mirrors stay sharp & fast on laptop iGPUs!
+            rtMirrorR = new RenderTexture(256, 512, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
+            rtMirrorL = new RenderTexture(256, 512, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
 
             Transform mirGlassR = FindChildDeep("MirrorGlass_R");
             Transform mirGlassL = FindChildDeep("MirrorGlass_L");
@@ -820,37 +824,58 @@ namespace KenyaStreetSim
             var rendL = mirGlassL ? mirGlassL.GetComponent<Renderer>() : null;
 
             Vector3 camPosR = rendR != null
-                ? transform.InverseTransformPoint(rendR.bounds.center) + new Vector3(0.08f, 0f, -0.18f)
+                ? transform.InverseTransformPoint(rendR.bounds.center) + new Vector3(0.09f, 0f, -0.18f)
                 : new Vector3(1.56f, 2.12f, 5.88f);
-            Vector3 camPosL = rendL != null
-                ? transform.InverseTransformPoint(rendL.bounds.center) + new Vector3(-0.08f, 0f, -0.18f)
-                : new Vector3(-1.52f, 2.34f, 6.72f);
+            Vector3 mirLBase = rendL != null
+                ? transform.InverseTransformPoint(rendL.bounds.center)
+                : new Vector3(-1.24f, 2.20f, 7.26f);
+            // Keep left mirror camera cleanly 26 cm outside the left coach flank (-1.29m) for wide lane & curb visibility!
+            Vector3 camPosL = new(Mathf.Min(mirLBase.x - 0.14f, -1.55f), mirLBase.y - 0.02f, Mathf.Min(mirLBase.z - 0.25f, 6.75f));
 
-            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(4.0f, 173.5f, 0f), rtMirrorR);
-            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(4.0f, 186.5f, 0f), rtMirrorL);
+            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(5.2f, 173.0f, 0f), rtMirrorR, 46f);
+            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(6.4f, 189.0f, 0f), rtMirrorL, 50f);
 
             Shader mirrorUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? unlitShader;
             BindLiveMirrorMesh(mirGlassR, rtMirrorR, mirrorUnlit);
             BindLiveMirrorMesh(mirGlassL, rtMirrorL, mirrorUnlit);
 
-            // Render initial frame right away so mirrors/GPS/CCTV are live on Frame 1!
-            RenderUtilityCameras();
+            // NOTE: Do NOT call RenderUtilityCameras() synchronously in Start() before map culling runs
+            // (rendering 4 extra cameras across an unculled 41-town scene overflows GPU ring buffer on iGPUs).
+            // RenderOneUtilityCameraStaggered() populates all mirrors/GPS/CCTV smoothly over the first frames!
         }
 
-        private Camera CreateMirrorCamera(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt)
+        private Camera CreateMirrorCamera(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt, float fov = 46f)
         {
             var go = new GameObject(nm);
             go.transform.SetParent(transform, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = localRot;
             var c = go.AddComponent<Camera>();
-            c.fieldOfView = 44f;
+            c.fieldOfView = fov;
             c.nearClipPlane = 0.25f;
-            c.farClipPlane = 240f;
+            c.farClipPlane = 110f;
             c.targetTexture = rt;
             c.depth = -10;
             c.enabled = false;
+            ConfigureFastUtilityCamera(c);
             return c;
+        }
+
+        private static void ConfigureFastUtilityCamera(Camera c)
+        {
+            if (c == null) return;
+            c.allowHDR = false;
+            c.allowMSAA = false;
+            c.useOcclusionCulling = true;
+            var uac = c.GetUniversalAdditionalCameraData();
+            if (uac != null)
+            {
+                uac.renderShadows = false;
+                uac.renderPostProcessing = false;
+                uac.requiresColorTexture = false;
+                uac.requiresDepthTexture = false;
+                uac.antialiasing = AntialiasingMode.None;
+            }
         }
 
         private void BindLiveMirrorMesh(Transform glassMesh, RenderTexture rt, Shader mirrorShader)
@@ -871,6 +896,31 @@ namespace KenyaStreetSim
             if (camMirrorL) camMirrorL.Render();
             if (camGpsMap) camGpsMap.Render();
             if (camRearCctv) camRearCctv.Render();
+        }
+
+        private void RenderOneUtilityCameraStaggered()
+        {
+            // Skip mirror/dash screen rendering in exterior cameras (Chase/Showcase/DriveBy) for silky 60 FPS!
+            if (cameraMode != 0 && !showEts2MirrorHud) return;
+            // Render at most 1 lightweight utility camera every 2nd frame so iGPUs never stall or overflow ring buffer!
+            if ((rtFrameSkip & 1) != 0) return;
+            int slot = (rtFrameSkip >> 1) % 6;
+            if (slot == 0 || slot == 2)
+            {
+                if (camMirrorR) camMirrorR.Render();
+            }
+            else if (slot == 1 || slot == 3)
+            {
+                if (camMirrorL) camMirrorL.Render();
+            }
+            else if (slot == 4)
+            {
+                if (camGpsMap) camGpsMap.Render();
+            }
+            else
+            {
+                if (camRearCctv) camRearCctv.Render();
+            }
         }
 
         private Transform FindChildDeep(string targetName)
@@ -910,6 +960,16 @@ namespace KenyaStreetSim
         private void ApplyTimeOfDayPreset()
         {
             if (mainCam == null) mainCam = Camera.main;
+            // When driving inside the 41-Town First Kenya Map (KenyaTownStreets), let KenyaTimeOfDay drive the panoramic skybox & town lamps!
+            if (KenyaTimeOfDay.Instance != null)
+            {
+                if (mainCam != null) mainCam.clearFlags = CameraClearFlags.Skybox;
+                var preset = lightingPreset == 0
+                    ? KenyaTimeOfDay.TimePreset.Day
+                    : (lightingPreset == 1 ? KenyaTimeOfDay.TimePreset.Sunset : KenyaTimeOfDay.TimePreset.Night);
+                KenyaTimeOfDay.Instance.ApplyPreset(preset);
+                return;
+            }
             if (lightingPreset == 0) // Bright Kenyan Daylight
             {
                 if (sceneSunLight != null)
@@ -1284,11 +1344,19 @@ namespace KenyaStreetSim
             }
         }
 
+        public void ShowHudToast(string msg, float duration = 2.8f)
+        {
+            lookToastText = msg;
+            lookToastTimer = duration;
+        }
+
         private bool IsPointerOverHud(Vector2 mousePos)
         {
+            if (EnaCoachKenyaMapBridge.IsFullMapOpenStatic) return true;
             if (showControlBar && mousePos.y <= 44f) return true;
             if (mousePos.y >= Screen.height - 58f && mousePos.x <= 830f) return true;
             if (showRouteAdvisor && mousePos.x >= Screen.width - 324f && mousePos.y <= (showControlBar ? 164f : 138f)) return true;
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge && mousePos.x <= 332f && mousePos.y <= 258f) return true;
             return false;
         }
 
@@ -1357,7 +1425,8 @@ namespace KenyaStreetSim
                 scrollTicks = pendingGuiScroll;
             pendingGuiScroll = 0f;
 
-            bool pointerInViewport = mousePos.x >= 0f && mousePos.x <= Screen.width && mousePos.y >= 0f && mousePos.y <= Screen.height;
+            bool mapOpen = EnaCoachKenyaMapBridge.IsFullMapOpenStatic;
+            bool pointerInViewport = !mapOpen && mousePos.x >= 0f && mousePos.x <= Screen.width && mousePos.y >= 0f && mousePos.y <= Screen.height;
             bool pointerInView = pointerInViewport && !IsPointerOverHud(mousePos);
 
             // Apply universal touchpad-pinch / scroll zoom in EVERY camera mode whenever pointer is inside viewport!
@@ -1552,12 +1621,9 @@ namespace KenyaStreetSim
                 mainCam.fieldOfView = GetBaseCameraFov();
             }
 
-            // Render live Mirrors, GPS Map & Rear CCTV in LateUpdate (in phase with interpolated bus transform = zero mirror jitter!)
+            // Staggered single-camera-per-frame rendering in LateUpdate (zero 4-camera frame spikes = buttery 60 FPS!)
             rtFrameSkip++;
-            if (rtFrameSkip % 2 == 0)
-            {
-                RenderUtilityCameras();
-            }
+            RenderOneUtilityCameraStaggered();
         }
 
         private void EnsureStyles()
@@ -1610,6 +1676,7 @@ namespace KenyaStreetSim
         private void OnGUI()
         {
             if (bus == null) return;
+            if (EnaCoachKenyaMapBridge.IsFullMapOpenStatic) return;
 
             // Capture Windows Precision Touchpad pinch-to-zoom (Ctrl+ScrollWheel) & two-finger scroll via IMGUI Event
             // so Unity Editor Game View never hijacks the pinch gesture!
@@ -1671,8 +1738,11 @@ namespace KenyaStreetSim
                 string retTag = bus.RetarderStage > 0 ? $"  <color=#FF9922>RET-{bus.RetarderStage}</color>" : "";
                 string brkTag = bus.BrakeLightsActive ? "  <color=#FF4433><b>BRK</b></color>" : "";
                 string prkTag = bus.ParkingBrakeOn ? "  <color=#FF4433><b>[P]</b></color>" : "";
+                string routeHeader = EnaCoachKenyaMapBridge.IsActiveMapBridge
+                    ? $"KENYA ROUTE ADVISOR • {EnaCoachKenyaMapBridge.Instance.CurrentTownLabel}"
+                    : "ETS2 ROUTE ADVISOR • NAIROBI → KISUMU";
                 string advisorTxt =
-                    $"<size=11><color=#88B4E0><b>ETS2 ROUTE ADVISOR • NAIROBI → KISUMU</b></color></size>\n" +
+                    $"<size=11><color=#88B4E0><b>{routeHeader}</b></color></size>\n" +
                     $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
                     $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}\n" +
                     $"<size=11>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag}   |   Air: <b>{bus.AirPressureBar:0.0} BAR</b>\n" +
@@ -1718,6 +1788,8 @@ namespace KenyaStreetSim
             Btn($"SKY:{todLabel}[B]", 100f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
             Btn("HRN[H]", 54f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
             Btn(bus.IsManualGear ? "MAN[F5]" : "AUTO[F5]", 68f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
+                Btn("MAP[M]", 58f, btnAmberStyle, () => EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap());
         }
     }
 }

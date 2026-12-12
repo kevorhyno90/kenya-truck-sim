@@ -5,7 +5,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.InputSystem;
 #endif
 
+#pragma warning disable IDE0130 // Unity projects omit the leading Assets/Scripts folder prefix from namespaces
 namespace KenyaStreetSim
+#pragma warning restore IDE0130
 {
     /// <summary>
     /// Single authoritative run-state & shell owner for KenyaStreetSim.
@@ -25,7 +27,9 @@ namespace KenyaStreetSim
         public KenyaStreetCamera streetCamera;
         public KenyaStreetHUD hud;
         public KenyaRouteMapUI routeMap;
-        public Vector3 startPosition = new Vector3(-3.5f, 0.28f, -18f);
+        public Vector3 startPosition = new(-3.5f, 0.28f, -18f);
+        [Tooltip("When true, an external flagship coach prefab (e.g. ENA Coach Marcopolo G7) drives this map cleanly.")]
+        public bool externalPlayerCoachMode;
 
         public RunState State { get; private set; } = RunState.Ready;
         public GameMode ActiveMode { get; private set; } = GameMode.EnaCoachCareer;
@@ -77,6 +81,7 @@ namespace KenyaStreetSim
         public string EndReason { get; private set; } = string.Empty;
 
         public event Action<int> OnRouteSelected;
+        public event Action<Vector3, Quaternion, int> OnExternalTeleportRequested;
 
         public BusStageZone ActiveStage =>
             (stages != null && CurrentStageIndex >= 0 && CurrentStageIndex < stages.Length)
@@ -119,53 +124,56 @@ namespace KenyaStreetSim
                 routeMap = FindAnyObjectByType<KenyaRouteMapUI>();
             }
 
-            // Ensure runtime world streaming optimizer, BUSSID 3D Garage, Walk-Around Driver, real 3D passenger cabins & customizer are always active!
+            // Ensure runtime world streaming optimizer is always active!
             if (KenyaWorldPerformanceManager.Instance == null && GetComponent<KenyaWorldPerformanceManager>() == null)
             {
                 gameObject.AddComponent<KenyaWorldPerformanceManager>();
             }
-            if (KenyaDriverWalkAround.Instance == null && GetComponent<KenyaDriverWalkAround>() == null)
+            if (!externalPlayerCoachMode)
             {
-                gameObject.AddComponent<KenyaDriverWalkAround>();
-            }
-            if (KenyaBussidGarageUI.Instance == null && GetComponent<KenyaBussidGarageUI>() == null)
-            {
-                gameObject.AddComponent<KenyaBussidGarageUI>();
-            }
-            if (KenyaRouteRoadClosures.Instance == null && GetComponent<KenyaRouteRoadClosures>() == null)
-            {
-                gameObject.AddComponent<KenyaRouteRoadClosures>();
-            }
-            if (KenyaBusMusicPlayer.Instance == null && GetComponent<KenyaBusMusicPlayer>() == null)
-            {
-                gameObject.AddComponent<KenyaBusMusicPlayer>();
-            }
-            if (KenyaDynamicAccidentManager.Instance == null && GetComponent<KenyaDynamicAccidentManager>() == null)
-            {
-                gameObject.AddComponent<KenyaDynamicAccidentManager>();
-            }
-            if (fleet != null)
-            {
-                for (int i = 0; i < fleet.Length; i++)
+                if (KenyaDriverWalkAround.Instance == null && GetComponent<KenyaDriverWalkAround>() == null)
                 {
-                    if (fleet[i] == null) continue;
-                    // Every playable vehicle gets a real 3D Driver (+ 44/14 real seated passengers & Makanga on Buses/Matatus!)
-                    if (fleet[i].GetComponent<KenyaBusPassengerCabin>() == null)
+                    gameObject.AddComponent<KenyaDriverWalkAround>();
+                }
+                if (KenyaBussidGarageUI.Instance == null && GetComponent<KenyaBussidGarageUI>() == null)
+                {
+                    gameObject.AddComponent<KenyaBussidGarageUI>();
+                }
+                if (KenyaRouteRoadClosures.Instance == null && GetComponent<KenyaRouteRoadClosures>() == null)
+                {
+                    gameObject.AddComponent<KenyaRouteRoadClosures>();
+                }
+                if (KenyaBusMusicPlayer.Instance == null && GetComponent<KenyaBusMusicPlayer>() == null)
+                {
+                    gameObject.AddComponent<KenyaBusMusicPlayer>();
+                }
+                if (KenyaDynamicAccidentManager.Instance == null && GetComponent<KenyaDynamicAccidentManager>() == null)
+                {
+                    gameObject.AddComponent<KenyaDynamicAccidentManager>();
+                }
+                if (fleet != null)
+                {
+                    for (int i = 0; i < fleet.Length; i++)
                     {
-                        fleet[i].gameObject.AddComponent<KenyaBusPassengerCabin>();
-                    }
-                    // Every playable vehicle supports BUSSID 3D Garage Liveries, Strobes, Bullbar & Neon!
-                    if (fleet[i].GetComponent<KenyaBussidBusCustomizer>() == null)
-                    {
-                        fleet[i].gameObject.AddComponent<KenyaBussidBusCustomizer>();
+                        if (fleet[i] == null) continue;
+                        // Every playable vehicle gets a real 3D Driver (+ 44/14 real seated passengers & Makanga on Buses/Matatus!)
+                        if (fleet[i].GetComponent<KenyaBusPassengerCabin>() == null)
+                        {
+                            fleet[i].gameObject.AddComponent<KenyaBusPassengerCabin>();
+                        }
+                        // Every playable vehicle supports BUSSID 3D Garage Liveries, Strobes, Bullbar & Neon!
+                        if (fleet[i].GetComponent<KenyaBussidBusCustomizer>() == null)
+                        {
+                            fleet[i].gameObject.AddComponent<KenyaBussidBusCustomizer>();
+                        }
                     }
                 }
             }
 
             // Initialize fleet: ENA Coach active at start position, Isuzu FRR standby
-            ActivateVehicle(0, resetPose: true);
+            ActivateVehicle(0, resetPose: !externalPlayerCoachMode);
             ResetStagesForNewRun();
-            SetState(RunState.Ready);
+            SetState(externalPlayerCoachMode ? RunState.Running : RunState.Ready);
         }
 
         private void Update()
@@ -185,7 +193,7 @@ namespace KenyaStreetSim
             }
             else if (State == RunState.Ready)
             {
-                if (KenyaStreetAudio.Instance != null)
+                if (KenyaStreetAudio.Instance)
                 {
                     KenyaStreetAudio.Instance.UpdateEngine(0f, 0f, false);
                 }
@@ -225,6 +233,7 @@ namespace KenyaStreetSim
 
         private void HandleRunningHotkeys()
         {
+            if (externalPlayerCoachMode) return;
             if (routeMap != null && routeMap.IsFullMapOpen) return;
 
             if (WasEscapePressed())
@@ -297,8 +306,9 @@ namespace KenyaStreetSim
 
             spawn.y = KenyaNetworkData.GetElevationAt(spawn.x, spawn.z) + 0.35f;
             ActiveVehicle.ResetToPose(spawn, rot);
+            OnExternalTeleportRequested?.Invoke(spawn, rot, hubIndex);
 
-            if (streetCamera != null)
+            if (streetCamera)
             {
                 streetCamera.SnapToTarget();
             }
@@ -436,7 +446,7 @@ namespace KenyaStreetSim
             KenyaDynamicAccidentManager.Instance?.ResetForNewRoute();
             lastNotifiedApproachStageIdx = -1;
 
-            if (ActiveVehicle != null)
+            if (ActiveVehicle != null && !externalPlayerCoachMode)
             {
                 // ALWAYS start parked neatly INSIDE the starting town's Off-Road Bus Station Departure Bay!
                 if (stages != null && firstHub < stages.Length && stages[firstHub] != null && stages[firstHub].departureSpawnAnchor != null)
@@ -513,7 +523,7 @@ namespace KenyaStreetSim
             if (fleet == null || fleet.Length == 0) return;
             int clamped = ((index % fleet.Length) + fleet.Length) % fleet.Length;
             ActivateVehicle(clamped, resetPose: State == RunState.Ready);
-            if (KenyaStreetAudio.Instance != null)
+            if (KenyaStreetAudio.Instance)
             {
                 KenyaStreetAudio.Instance.PlayUiClick();
             }
@@ -524,11 +534,11 @@ namespace KenyaStreetSim
             if (fleet == null || fleet.Length < 2) return;
             int next = (ActiveVehicleIndex + 1) % fleet.Length;
             ActivateVehicle(next, resetPose: false);
-            if (KenyaStreetAudio.Instance != null)
+            if (KenyaStreetAudio.Instance)
             {
                 KenyaStreetAudio.Instance.PlayPickupBlip();
             }
-            if (hud != null)
+            if (hud)
             {
                 hud.ShowToast($"Switched to {ActiveVehicle.displayName}");
             }
@@ -599,7 +609,7 @@ namespace KenyaStreetSim
             CurrentStageIndex = Mathf.Clamp(firstHub, 0, Mathf.Max(0, stages.Length - 1));
             for (int i = 0; i < stages.Length; i++)
             {
-                if (stages[i] != null)
+                if (stages[i])
                 {
                     stages[i].ResetStage(active: i == CurrentStageIndex);
                 }
@@ -669,11 +679,11 @@ namespace KenyaStreetSim
 
             SafetyRating = Mathf.Max(0, SafetyRating - amount);
 
-            if (KenyaStreetAudio.Instance != null)
+            if (KenyaStreetAudio.Instance)
             {
                 KenyaStreetAudio.Instance.PlayBump(shakeStrength);
             }
-            if (streetCamera != null)
+            if (streetCamera)
             {
                 streetCamera.TriggerImpactShake(shakeStrength);
             }
@@ -690,7 +700,7 @@ namespace KenyaStreetSim
         {
             if (State == RunState.Won) return;
             if (string.IsNullOrEmpty(EndReason)) EndReason = "All Kenyan Route Stops Completed!";
-            if (KenyaStreetAudio.Instance != null)
+            if (KenyaStreetAudio.Instance)
             {
                 KenyaStreetAudio.Instance.PlayMilestoneSting();
             }
@@ -728,7 +738,7 @@ namespace KenyaStreetSim
 
         public void QuitGame()
         {
-            if (KenyaStreetAudio.Instance != null)
+            if (KenyaStreetAudio.Instance)
             {
                 KenyaStreetAudio.Instance.PlayUiClick();
             }
@@ -743,7 +753,7 @@ namespace KenyaStreetSim
         {
             State = next;
             OnStateChanged?.Invoke(next);
-            if (hud != null)
+            if (hud)
             {
                 hud.ApplyRunState(next);
             }
