@@ -114,16 +114,16 @@ Material:
     - clearcoatTexture_texCoord: 0
     - emissiveExposureWeight: 0
     - emissiveTexture_texCoord: 0
-    - metallicFactor: 1
+    - metallicFactor: 0.92
     - metallicRoughnessTexture_texCoord: 0
     - normalTexture_scale: 1
     - normalTexture_texCoord: 0
     - occlusionTexture_strength: 1
     - occlusionTexture_texCoord: 0
-    - roughnessFactor: 0.055
+    - roughnessFactor: 0.14
     - transmissionFactor: 0
     m_Colors:
-    - baseColorFactor: {r: 0.9776915, g: 0.982207, b: 0.9911565, a: 1}
+    - baseColorFactor: {r: 0.9639762, g: 0.97314817, b: 0.982207, a: 1}
     - baseColorTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatRoughnessTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
     - clearcoatTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
@@ -134,7 +134,7 @@ Material:
     - occlusionTexture_Rotation: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!114 &1504136200985899870
+--- !u!114 &2813168583675670852
 MonoBehaviour:
   m_ObjectHideFlags: 11
   m_CorrespondingSourceObject: {fileID: 0}
@@ -147,7 +147,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Editor::UnityEditor.Rendering.Universal.AssetVersion
   version: 10
---- !u!114 &8120881092085813635
+--- !u!114 &4980261307210104350
 MonoBehaviour:
   m_ObjectHideFlags: 11
   m_CorrespondingSourceObject: {fileID: 0}

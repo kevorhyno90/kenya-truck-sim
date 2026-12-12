@@ -47,7 +47,9 @@ namespace KenyaStreetSim
         private bool wantsReverseFromStop = false;
         private int currentAutoGear = 1;
         private float gearShiftPauseTimer = 0f;
+        private float gearShiftCooldownTimer = 0f;
         private bool signalTurnCommitted = false;
+        [HideInInspector] public float scriptThrottleOverride = 0f;
 
         [Header("8x2 Wheel Colliders (4 Front Steer, 4 Rear Drive)")]
         public WheelCollider wc_FL1;
@@ -115,7 +117,9 @@ namespace KenyaStreetSim
         private float fuelPercent = 88.5f;
         private float odometerKm = 1428.4f;
         private string gearLabel = "N";
-        private static readonly float[] GearMaxKmh = { 0f, 18f, 31f, 45f, 61f, 78f, 95f, 112f, 128f };
+        private static readonly float[] GearMaxKmh       = { 0f, 18f, 32f, 46f, 62f, 78f, 94f, 110f, 128f };
+        private static readonly float[] GearUpshiftKmh   = { 0f, 16f, 29f, 43f, 58f, 74f, 89f, 104f, 999f };
+        private static readonly float[] GearDownshiftKmh = { 0f,  0f, 10f, 22f, 35f, 49f, 64f,  79f,  94f };
 
         private Quaternion doorClosedRot;
         private Quaternion[] luggageClosedRots;
@@ -175,13 +179,24 @@ namespace KenyaStreetSim
                 GetComponent<VolvoBusAudioDriver>()?.PlayStarterCrank();
             }
         }
+        public bool IsManualGear => isManualGear;
+        public int CurrentEngagedGear => isManualGear ? manualGear : currentAutoGear;
+
+        public void ToggleAutoManualGear()
+        {
+            isManualGear = !isManualGear;
+            if (isManualGear) manualGear = Mathf.Clamp(currentAutoGear, 1, 8);
+            else currentAutoGear = Mathf.Clamp(manualGear, 1, 8);
+        }
         public void ShiftGearUp()
         {
+            if (!isManualGear) manualGear = Mathf.Clamp(currentAutoGear, 1, 8);
             isManualGear = true;
             manualGear = Mathf.Clamp(manualGear + 1, -1, 8);
         }
         public void ShiftGearDown()
         {
+            if (!isManualGear) manualGear = Mathf.Clamp(currentAutoGear, 1, 8);
             isManualGear = true;
             if (manualGear == 0 && ForwardSpeedMs > 1.5f) return;
             manualGear = Mathf.Clamp(manualGear - 1, -1, 8);
@@ -230,8 +245,13 @@ namespace KenyaStreetSim
                 // Real touring coach center of mass so air-ride softly dips on braking & rolls naturally in curves
                 busRigidbody.centerOfMass = ets2CoachPhysicsMode ? new Vector3(0f, 0.36f, 0.15f) : centerOfMassOffset;
                 busRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
+                if (ets2CoachPhysicsMode) busRigidbody.linearDamping = 0.016f;
             }
-            if (ets2CoachPhysicsMode) antiRollStiffness = 11500f;
+            if (ets2CoachPhysicsMode)
+            {
+                antiRollStiffness = 11500f;
+                motorTorque = Mathf.Max(motorTorque, 9200f);
+            }
 
             // Configure high-precision PhysX vehicle substeps & soft plush pneumatic coach air-ride (~1.1 Hz) with ZERO chatter!
             WheelCollider[] allWcs = { wc_FL1, wc_FR1, wc_FL2, wc_FR2, wc_RL1, wc_RR1, wc_RL2, wc_RR2 };
@@ -328,6 +348,7 @@ namespace KenyaStreetSim
                     KeyCode.N => kb.nKey.wasPressedThisFrame,
                     KeyCode.J => kb.jKey.wasPressedThisFrame,
                     KeyCode.X => kb.xKey.wasPressedThisFrame,
+                    KeyCode.F5 => kb.f5Key.wasPressedThisFrame,
                     _ => false
                 };
             }
@@ -385,6 +406,7 @@ namespace KenyaStreetSim
             if (KeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (KeyDown(KeyCode.M)) ShiftGearUp();
             if (KeyDown(KeyCode.N)) ShiftGearDown();
+            if (KeyDown(KeyCode.F5)) ToggleAutoManualGear();
             if (KeyDown(KeyCode.H)) GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn();
             if (KeyDown(KeyCode.O)) ToggleDoor();
             if (KeyDown(KeyCode.Y)) ToggleLuggage();
@@ -412,7 +434,7 @@ namespace KenyaStreetSim
 
         void HandleDriving()
         {
-            float rawInput = ReadThrottle();
+            float rawInput = Mathf.Abs(scriptThrottleOverride) > 0.01f ? scriptThrottleOverride : ReadThrottle();
             float rawSteer = ReadSteer();
             bool spaceBrake = BrakeHeld();
             float fdt = Time.fixedDeltaTime;
@@ -521,6 +543,30 @@ namespace KenyaStreetSim
             float smoothBrakeCurve = Mathf.SmoothStep(0f, 1f, brakePressure01);
 
             if (gearShiftPauseTimer > 0f) gearShiftPauseTimer = Mathf.Max(0f, gearShiftPauseTimer - fdt);
+            if (gearShiftCooldownTimer > 0f) gearShiftCooldownTimer = Mathf.Max(0f, gearShiftCooldownTimer - fdt);
+
+            // Always track Scania 8-Speed Opticruise Automatic gear with clean hysteresis (prevents D1<->D2 gear hunting!)
+            if (!isManualGear)
+            {
+                if (speedKmh < 3.0f || wantsReverseFromStop || fwdMs < -0.4f)
+                {
+                    currentAutoGear = 1;
+                }
+                else
+                {
+                    if (currentAutoGear < 8 && speedKmh >= GearUpshiftKmh[currentAutoGear] && gearShiftCooldownTimer <= 0f)
+                    {
+                        currentAutoGear++;
+                        gearShiftPauseTimer = 0.22f;    // Crisp Opticruise upshift clutch dip!
+                        gearShiftCooldownTimer = 0.55f; // Hysteresis lock so it never bounces back into D1!
+                    }
+                    else if (currentAutoGear > 1 && speedKmh <= GearDownshiftKmh[currentAutoGear] && gearShiftCooldownTimer <= 0f)
+                    {
+                        currentAutoGear--;
+                        gearShiftCooldownTimer = 0.45f;
+                    }
+                }
+            }
 
             float torque = 0f;
             if (engineRunning && !isCranking && !parkingBrakeOn && !isBraking)
@@ -532,30 +578,17 @@ namespace KenyaStreetSim
                         if (manualGear == -1 && speedKmh < 26f)
                             torque = -fuelPedal01 * (motorTorque * 0.58f);
                         else if (manualGear >= 1 && speedKmh < GearMaxKmh[Mathf.Clamp(manualGear, 1, 8)])
-                            torque = fuelPedal01 * Mathf.Lerp(0.42f, 1.0f, fuelPedal01) * motorTorque;
+                            torque = fuelPedal01 * Mathf.Lerp(0.45f, 1.0f, fuelPedal01) * motorTorque;
                     }
                 }
                 else if (fuelPedal01 > 0.02f && speedKmh < maxSpeedKmh)
                 {
                     if (ets2CoachPhysicsMode)
                     {
-                        // Authentic Scania DC13 410hp 8-Speed Opticruise Gearbox with gear-ratio torque curve & 0.28s shift clutch pause!
-                        int desiredGear = 8;
-                        for (int g = 1; g <= 8; g++)
-                        {
-                            if (speedKmh <= GearMaxKmh[g] - 1.5f) { desiredGear = g; break; }
-                        }
-                        if (desiredGear != currentAutoGear && speedKmh > 6f)
-                        {
-                            if (desiredGear > currentAutoGear) gearShiftPauseTimer = 0.28f; // Realistic Opticruise upshift clutch dip!
-                            currentAutoGear = desiredGear;
-                        }
-                        else if (speedKmh < 4f) currentAutoGear = 1;
-
-                        // Authentic diesel torque multiplier per gear (strong smooth pull in D1-D3, long highway legs in D6-D8)
-                        float[] gearTorqueMult = { 0f, 1.42f, 1.26f, 1.12f, 0.98f, 0.86f, 0.76f, 0.68f, 0.60f };
-                        float clutchFactor = gearShiftPauseTimer > 0f ? 0.14f : 1.0f;
-                        float dieselCurve = Mathf.Lerp(0.48f, 1.0f, Mathf.SmoothStep(0f, 1f, fuelPedal01));
+                        // Authentic Scania DC13 410hp 8-Speed Opticruise per-gear torque curve across D1..D8
+                        float[] gearTorqueMult = { 0f, 1.48f, 1.32f, 1.18f, 1.05f, 0.94f, 0.85f, 0.78f, 0.72f };
+                        float clutchFactor = gearShiftPauseTimer > 0f ? 0.32f : 1.0f;
+                        float dieselCurve = Mathf.Lerp(0.50f, 1.0f, Mathf.SmoothStep(0f, 1f, fuelPedal01));
                         torque = fuelPedal01 * dieselCurve * gearTorqueMult[Mathf.Clamp(currentAutoGear, 1, 8)] * motorTorque * clutchFactor;
                     }
                     else
@@ -662,33 +695,40 @@ namespace KenyaStreetSim
             float fwdMs = ForwardSpeedMs;
 
             int gear;
-            if (parkingBrakeOn || (speedKmh < 0.8f && Mathf.Abs(throttleInput) < 0.05f))
+            if (parkingBrakeOn)
             {
-                gearLabel = parkingBrakeOn ? "P" : "N";
+                gearLabel = "P";
                 gear = 0;
+            }
+            else if (isManualGear)
+            {
+                gear = manualGear;
+                gearLabel = gear == -1 ? "R" : (gear == 0 ? "N" : "M" + gear);
             }
             else if (fwdMs < -0.4f || (speedKmh < 1.5f && throttleInput < -0.05f))
             {
                 gearLabel = "R";
                 gear = -1;
             }
+            else if (speedKmh < 0.8f && Mathf.Abs(throttleInput) < 0.05f)
+            {
+                gearLabel = "N";
+                gear = 0;
+            }
             else
             {
-                gear = 8;
-                for (int g = 1; g <= 8; g++)
-                {
-                    if (speedKmh <= GearMaxKmh[g]) { gear = g; break; }
-                }
+                gear = Mathf.Clamp(currentAutoGear, 1, 8);
                 gearLabel = "D" + gear;
             }
 
             float targetRpm;
             if (gear > 0)
             {
-                float gMin = GearMaxKmh[gear - 1] * 0.62f;
+                float gMin = GearMaxKmh[gear - 1] * 0.58f;
                 float gMax = GearMaxKmh[gear];
                 float gearFrac = Mathf.InverseLerp(gMin, gMax, speedKmh);
-                targetRpm = Mathf.Lerp(920f, 2250f, gearFrac) + Mathf.Max(0f, throttleInput) * 280f;
+                float shiftDip = gearShiftPauseTimer > 0f ? -360f : 0f;
+                targetRpm = Mathf.Lerp(950f, 2180f, gearFrac) + Mathf.Max(0f, throttleInput) * 240f + shiftDip;
             }
             else if (gear == -1)
             {

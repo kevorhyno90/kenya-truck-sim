@@ -118,7 +118,7 @@ namespace KenyaStreetSim.Editor
 
             var rb = root.AddComponent<Rigidbody>();
             rb.mass = 14200f;
-            rb.linearDamping = 0.045f;
+            rb.linearDamping = 0.016f;
             rb.angularDamping = 0.45f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
@@ -126,7 +126,7 @@ namespace KenyaStreetSim.Editor
             var ctrl = root.AddComponent<MarcopoloBusController>();
             ctrl.busRigidbody = rb;
             ctrl.ets2CoachPhysicsMode = true;  // True 8-speed Opticruise shifts, cubic ETS2 steering & highway glide!
-            ctrl.motorTorque = 6400f;          // Weighty authentic 410 hp diesel pull
+            ctrl.motorTorque = 9200f;          // Weighty authentic 410 hp / 2150 Nm Scania DC13 pull across D1-D8!
             ctrl.brakeTorque = 28000f;         // Smooth progressive pneumatic air brakes
             ctrl.maxSteerAngle = 38f;          // Authentic tight coach turning circle at low speed
             ctrl.highSpeedSteerAngle = 6.8f;   // Laser-steady ETS2 highway lane tracking at 100 km/h
@@ -337,7 +337,7 @@ namespace KenyaStreetSim.Editor
                     mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                     mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
                     mat.SetFloat("_ZWrite", 0f);
-                    mat.SetFloat("_Cull", (float)CullMode.Off);
+                    mat.SetFloat("_Cull", (float)CullMode.Back); // Exterior decal renders outside, mirrored interior decal renders readable inside!
                     mat.SetTexture("_BaseMap", sunTex);
                     mat.SetColor("_BaseColor", Color.white);
                     mat.SetFloat("_Metallic", 0.02f);

@@ -248,12 +248,15 @@ namespace KenyaStreetSim
             SetupDriverSlidingWindow();
             SetupLiveScreensAndMirrors();
 
-            // Commanding, forward-balanced ETS2 RHD Driver Eye Position (full steering wheel, GPS map & centered road ahead!)
+            // Enlarged, commanding real-bus ETS2 RHD Driver Eye Position:
+            // Centered squarely behind driver windshield half, seated naturally back (-0.84m) & high (+0.68m)
+            // so the driver sees FULL 52cm steering wheel, FULL wide executive dashboard & GPS,
+            // BOTH panoramic windshields balanced naturally AND the "ENA Coach" name across the top!
             if (cockpitCameraAnchor != null && steeringWheelPivot != null)
             {
                 Vector3 swLoc = transform.InverseTransformPoint(steeringWheelPivot.position);
-                cockpitCameraAnchor.localPosition = new Vector3(swLoc.x, swLoc.y + 0.54f, swLoc.z - 0.60f);
-                cockpitCameraAnchor.localRotation = Quaternion.Euler(10.2f, 0f, 0f);
+                cockpitCameraAnchor.localPosition = new Vector3(swLoc.x, swLoc.y + 0.69f, swLoc.z - 0.86f);
+                cockpitCameraAnchor.localRotation = Quaternion.Euler(3.4f, -1.6f, 0f);
             }
 
             var seatT = FindChildDeep("Coach_Luxury_DriverSeat");
@@ -805,7 +808,7 @@ namespace KenyaStreetSim
             mainCam.nearClipPlane = 0.05f;
             mainCam.fieldOfView = cameraMode switch
             {
-                0 => 70f, // [1] Commanding Forward-Balanced ETS2 RHD Driver Cockpit
+                0 => 79f, // [1] Wide Panoramic Real-Bus ETS2 RHD Executive Cockpit (full dash, wheel, dual windshields & top ENA name!)
                 1 => 56f, // [2] ETS2 Behind-Coach Follow Chase (360 Orbit)
                 2 => 58f, // [3] ETS2 Top-Down Overhead Parking / Maneuver Cam
                 3 => 66f, // [4] ETS2 Roof-Top Highway Cam
@@ -1482,6 +1485,7 @@ namespace KenyaStreetSim
             Btn("PRK[P]", 54f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
             Btn($"SKY:{todLabel}[B]", 100f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
             Btn("HRN[H]", 54f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
+            Btn(bus.IsManualGear ? "MAN[F5]" : "AUTO[F5]", 68f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
         }
     }
 }
