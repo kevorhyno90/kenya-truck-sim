@@ -313,10 +313,10 @@ namespace KenyaStreetSim.Editor
             {
                 ConfigureTransparentGlass(mat, new Color(0.10f, 0.24f, 0.38f, 0.16f), 0.96f, 3000);
             }
-            // 2. Deep Midnight-Sapphire Side & Door Tinted Coach Glass
-            else if (nl.Contains("side_tintedglass") || nl.Contains("door_tintedglass"))
+            // 2. Deep Midnight-Sapphire Side, Door & Cab Modesty Glass
+            else if (nl.Contains("side_tintedglass") || nl.Contains("door_tintedglass") || nl.Contains("modestyglass"))
             {
-                float alpha = nl.Contains("door") ? 0.36f : 0.56f;
+                float alpha = nl.Contains("modesty") ? 0.32f : (nl.Contains("door") ? 0.36f : 0.56f);
                 ConfigureTransparentGlass(mat, new Color(0.03f, 0.11f, 0.24f, alpha), 0.96f, 3000);
             }
             else if (nl.Contains("rear_tinted_glass"))

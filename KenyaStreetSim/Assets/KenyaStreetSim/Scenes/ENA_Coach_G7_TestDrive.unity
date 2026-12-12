@@ -6901,7 +6901,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0be90cd0957bbd64fb086ea743960015, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::KenyaStreetSim.MarcopoloHighwayTraffic
-  playerBus: {fileID: 740162347345704358}
+  playerBus: {fileID: 2830822707058223565}
   wrapAheadDist: 520
   wrapBehindDist: 140
   highwayMinZ: -140
@@ -8856,8 +8856,8 @@ Light:
   m_Enabled: 1
   serializedVersion: 13
   m_Type: 1
-  m_Color: {r: 1, g: 0.95686275, b: 0.8392157, a: 1}
-  m_Intensity: 1
+  m_Color: {r: 1, g: 0.975, b: 0.93, a: 1}
+  m_Intensity: 2.1
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -8919,7 +8919,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 364715001}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.40821788, y: -0.23456968, z: 0.10938163, w: 0.8754261}
+  m_LocalRotation: {x: 0.35823807, y: -0.2710823, z: 0.10952436, w: 0.88667035}
   m_LocalPosition: {x: 0, y: 3, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -26630,8 +26630,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 935844151}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.117537394, y: -0, z: -0, w: 0.99306846}
-  m_LocalPosition: {x: -3.5256798, y: 1.9200001, z: 4.7865925}
+  m_LocalRotation: {x: 0.08889429, y: -0, z: -0, w: 0.99604106}
+  m_LocalPosition: {x: -3.5056798, y: 2.02, z: 4.8215923}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -62763,7 +62763,7 @@ CapsuleCollider:
   m_Height: 4.6
   m_Direction: 1
   m_Center: {x: 0, y: 2.3, z: 0}
---- !u!1001 &740162347345704357
+--- !u!1001 &2830822707058223564
 PrefabInstance:
   m_ObjectHideFlags: 0
   serializedVersion: 2
@@ -62820,10 +62820,10 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 8846f8827e68015449943020df8a4b81, type: 3}
---- !u!4 &740162347345704358 stripped
+--- !u!4 &2830822707058223565 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
-  m_PrefabInstance: {fileID: 740162347345704357}
+  m_PrefabInstance: {fileID: 2830822707058223564}
   m_PrefabAsset: {fileID: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
@@ -62832,4 +62832,4 @@ SceneRoots:
   - {fileID: 935844155}
   - {fileID: 364715004}
   - {fileID: 969150638}
-  - {fileID: 740162347345704357}
+  - {fileID: 2830822707058223564}

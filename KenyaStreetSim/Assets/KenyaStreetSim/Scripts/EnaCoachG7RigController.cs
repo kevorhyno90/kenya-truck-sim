@@ -58,16 +58,19 @@ namespace KenyaStreetSim
 
         [Header("Live Coach Feature Toggles")]
         public bool driverDoorOpen = false;
+        public bool driverWindowOpen = false;
         public bool sideLightsOn = true;
         public bool topLightsOn = true;
         public bool showEts2MirrorHud = true;
         public bool showRouteAdvisor = true;
-        // 0=[1]Cockpit, 1=[2]FollowChase, 2=[3]TopDownPark, 3=[4]RoofHighway, 4=[5]LeanOutWindow,
-        // 5=[6]BumperDashcam, 6=[7]WheelAction, 7=[8]VIPCabin, 8=[9]Front34Showcase
+        // 0=[1]Cockpit, 1=[2]FollowChase, 2=[3]TopDownPark, 3=[4]RoofHighway, 4=[5]RightLean,
+        // 5=[6]LeftFlank, 6=[7]BumperDashcam, 7=[8]RoadsideDriveBy, 8=[9]VIPCabin, 9=[0]Front34Showcase
         public int cameraMode = 0;
         public bool showControlBar = true;
         public bool ets2MouseLook = true; // Direct ETS2 mouse / laptop touchpad head-look (no button hold needed! [TAB] toggle)
         public int lightingPreset = 0; // 0=Daylight, 1=Kenyan Sunset, 2=Highway Night
+
+        public float DriverWindowOpenAmount => drvWinAnim;
 
         // Base poses
         private Quaternion steerBaseRot;
@@ -81,14 +84,19 @@ namespace KenyaStreetSim
         private Quaternion drvDoorBaseRot;
         private Quaternion[] lugRBaseRots;
         private Quaternion[] lugLBaseRots;
+        private Transform driverSlidingWindowPane;
+        private Vector3 drvWinClosedLocalPos;
+        private Vector3 drvWinSlideLocalDelta;
 
         // Smooth animation states
         private float passDoorAnim;
         private float drvDoorAnim;
+        private float drvWinAnim;
         private float lugAnim;
         private float parkAnim;
         private float wiperPhase;
         private float wiperBlend;
+        private int lastWiperHalfCycle = -1;
         private float smoothSpeed;
         private float smoothRpm;
         private float smoothWheelAngle;
@@ -138,18 +146,11 @@ namespace KenyaStreetSim
         private readonly List<Light> rightTurnLights = new List<Light>();
         private readonly List<Light> brakeGlowLights = new List<Light>();
         private readonly List<Light> reverseGlowLights = new List<Light>();
-        private readonly List<GameObject> leftTurnGlowObjs = new List<GameObject>();
-        private readonly List<GameObject> rightTurnGlowObjs = new List<GameObject>();
-        private readonly List<GameObject> brakeGlowObjs = new List<GameObject>();
-        private readonly List<GameObject> parkTailGlowObjs = new List<GameObject>();
-        private readonly List<GameObject> reverseGlowObjs = new List<GameObject>();
-        private Light sideSpillLeft;
-        private Light sideSpillRight;
         private readonly List<Light> cabinInteriorLights = new List<Light>();
-        private Light topHaloLight;
         private Light sceneSunLight;
         private Color defaultAmbientSky;
         private GameObject driverSeatMeshObj;
+        private bool lightsRigBuilt;
 
         // Camera state (10-view ETS2 Suite including Left-Side Flank [6] & Roadside Drive-By [8]!)
         private Camera mainCam;
@@ -175,8 +176,25 @@ namespace KenyaStreetSim
         private static readonly Vector3 WiperGlassNormal = new Vector3(0f, 0.378f, 0.926f).normalized;
 
         public void ToggleDriverDoor() => driverDoorOpen = !driverDoorOpen;
-        public void ToggleSideLights() { sideLightsOn = !sideLightsOn; ApplyAllCoachLights(); }
-        public void ToggleTopLights() { topLightsOn = !topLightsOn; ApplyAllCoachLights(); }
+        public void ToggleDriverWindow()
+        {
+            driverWindowOpen = !driverWindowOpen;
+            GetComponent<VolvoBusAudioDriver>()?.PlayWindowSlide(driverWindowOpen);
+        }
+        // Unified Deco Lights [G]: toggles Side Amber Deco + Top Front Windscreen Deco + Top Rear Roof Lights together!
+        public void ToggleSideLights()
+        {
+            sideLightsOn = !sideLightsOn;
+            topLightsOn = sideLightsOn;
+            ApplyAllCoachLights();
+            GetComponent<VolvoBusAudioDriver>()?.PlayLightSwitch();
+        }
+        public void ToggleTopLights()
+        {
+            topLightsOn = !topLightsOn;
+            ApplyAllCoachLights();
+            GetComponent<VolvoBusAudioDriver>()?.PlayLightSwitch();
+        }
         public void ToggleMirrorHud() => showEts2MirrorHud = !showEts2MirrorHud;
         public void ToggleRouteAdvisor() => showRouteAdvisor = !showRouteAdvisor;
 
@@ -227,6 +245,7 @@ namespace KenyaStreetSim
             }
 
             SetupCoachLightingRig();
+            SetupDriverSlidingWindow();
             SetupLiveScreensAndMirrors();
 
             // Commanding, forward-balanced ETS2 RHD Driver Eye Position (full steering wheel, GPS map & centered road ahead!)
@@ -309,152 +328,130 @@ namespace KenyaStreetSim
         }
 
         /// <summary>
-        /// Splits left/right combined lamp submeshes and wires independent Left [Q], Right [E], Hazard [Z],
-        /// 3-Stage Parking/Headlights [L], Brake + 3rd Brake Strip, Reverse Lights, Side Markers [G],
-        /// Top Roof Deco/Clearance [T], and VIP Cabin Lights [I] with vivid daylight+night glow & real URP PointLights!
+        /// Upgrades the bus's REAL sculpted 3D lamp lenses directly to URP/Lit HDR emissive materials
+        /// (ZERO fake overlay blocks!) and splits left/right indicators + 3rd brake vs rear roof lights cleanly!
         /// </summary>
         private void SetupCoachLightingRig()
         {
-            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
+            lightsRigBuilt = true;
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
 
-            // 1. Split combined Left/Right meshes cleanly into independent Left vs Right runtime materials!
-            SplitSubmeshByPredicate("Lights_Headlights", "amber", p => p.x < 0f, turnLeftMats, turnRightMats);
-            SplitSubmeshByPredicate("Lights_Brake", "amber", p => p.x < 0f, turnLeftMats, turnRightMats);
-            SplitSubmeshByPredicate("Lights_Brake", "3rdbrake", p => p.y < 3.20f, thirdBrakeMats, rearRoofRedMats);
-            SplitSubmeshByPredicate("Side_AmberMarkerLights_Body", "amber", p => p.x < 0f, sideMarkerLeftMats, sideMarkerRightMats);
+            // 1. Split combined Left/Right & Top/Bottom 3D lamp meshes cleanly using sharedMaterials (never orphans clones!)
+            SplitSubmeshByPredicate("Lights_Headlights", "amber", p => p.x < 0f, turnLeftMats, turnRightMats, urpLit);
+            SplitSubmeshByPredicate("Lights_Brake", "amber", p => p.x < 0f, turnLeftMats, turnRightMats, urpLit);
+            SplitSubmeshByPredicate("Lights_Brake", "3rdbrake", p => p.y < 3.20f, thirdBrakeMats, rearRoofRedMats, urpLit);
+            SplitSubmeshByPredicate("Side_AmberMarkerLights_Body", "amber", p => p.x < 0f, sideMarkerLeftMats, sideMarkerRightMats, urpLit);
 
-            // 2. Collect all remaining dedicated lamp materials per renderer
+            // 2. Upgrade & collect every remaining REAL 3D bus lamp lens directly on the coach meshes!
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
                 string objName = r.gameObject.name;
-                var mats = r.materials;
-                for (int i = 0; i < mats.Length; i++)
+                var shared = r.sharedMaterials;
+                if (shared == null || shared.Length == 0) continue;
+                bool modified = false;
+                var arr = new Material[shared.Length];
+                for (int i = 0; i < shared.Length; i++)
                 {
-                    var m = mats[i];
+                    var m = shared[i];
+                    arr[i] = m;
                     if (m == null) continue;
                     string mn = m.name.ToLowerInvariant();
+                    // Skip materials already split & registered as _SplitA / _SplitB
+                    if (mn.Contains("_splita") || mn.Contains("_splitb")) continue;
 
-                    if (objName.StartsWith("SideMarker_"))
+                    List<Material> bucket = null;
+                    if (objName.StartsWith("SideMarker_") && (mn.Contains("amber") || mn.Contains("turn")))
                     {
-                        if (mn.Contains("amber") || mn.Contains("turn"))
-                        {
-                            bool isLeft = objName.Contains("_Left") || objName.Contains("_L1") || objName.Contains("_L2") || objName.Contains("_L3");
-                            if (isLeft) sideMarkerLeftMats.Add(m);
-                            else sideMarkerRightMats.Add(m);
-                        }
+                        bool isLeft = objName.Contains("_Left") || objName.Contains("_L1") || objName.Contains("_L2") || objName.Contains("_L3");
+                        bucket = isLeft ? sideMarkerLeftMats : sideMarkerRightMats;
                     }
                     else if (objName == "Front_UpperDecoLights_And_Antenna")
                     {
-                        if (mn.Contains("upperdeco") || mn.Contains("led")) topDecoWhiteMats.Add(m);
-                        else if (mn.Contains("amber") || mn.Contains("turn")) topDecoAmberMats.Add(m);
+                        if (mn.Contains("upperdeco") || mn.Contains("led")) bucket = topDecoWhiteMats;
+                        else if (mn.Contains("amber") || mn.Contains("turn")) bucket = topDecoAmberMats;
                     }
                     else if (objName == "Lights_Headlights")
                     {
-                        if (mn.Contains("xenon")) headlightLensMats.Add(m);
-                        else if (mn.Contains("drl")) drlMats.Add(m);
+                        if (mn.Contains("xenon")) bucket = headlightLensMats;
+                        else if (mn.Contains("drl")) bucket = drlMats;
                     }
-                    else if (objName == "Lights_Brake")
+                    else if (objName == "Lights_Brake" && (mn.Contains("ruby") || mn.Contains("deep")))
                     {
-                        if (mn.Contains("ruby") || mn.Contains("deep")) tailParkMats.Add(m);
+                        bucket = tailParkMats;
                     }
-                    else if (objName == "Lights_Reverse")
+                    else if (objName == "Lights_Reverse" && mn.Contains("reverse"))
                     {
-                        if (mn.Contains("reverse")) reverseLightMats.Add(m);
+                        bucket = reverseLightMats;
                     }
                     else if (mn.Contains("hazard_redglow"))
                     {
-                        dashHazardMats.Add(m);
+                        bucket = dashHazardMats;
                     }
                     else if (mn.Contains("aisle_warmgold") || mn.Contains("ceiling_warmwhite"))
                     {
-                        cabinLedMats.Add(m);
+                        bucket = cabinLedMats;
+                    }
+
+                    if (bucket != null)
+                    {
+                        var inst = CreateUrpLampMaterial(m, urpLit, m.name + "_Live");
+                        arr[i] = inst;
+                        bucket.Add(inst);
+                        modified = true;
                     }
                 }
+                if (modified) r.sharedMaterials = arr;
             }
 
-            // 3. Crisp 3D Unlit LED Glow Lenses (guaranteed daylight + night visibility on exact measured lamp coordinates!)
-            Color hdrAmber  = new Color(1.00f, 0.72f, 0.04f, 1f);
-            Color hdrBrake  = new Color(1.00f, 0.05f, 0.03f, 1f);
-            Color hdrPark   = new Color(0.82f, 0.03f, 0.02f, 1f);
-            Color hdrRev    = new Color(0.96f, 0.98f, 1.00f, 1f);
-            Color hdrGreen  = new Color(0.15f, 1.00f, 0.35f, 1f);
+            // 3. Real outward-aimed directional SpotLights (illuminates road/curb ONLY — ZERO fake PointLight wash on white bus paint!)
+            leftTurnLights.Add(MakeSpotLight("IndSpot_FL", new Vector3(-1.12f, 1.12f,  7.04f), Quaternion.Euler(14f, -20f, 0f), new Color(1.0f, 0.56f, 0.02f), 5.5f, 80f, 12f));
+            leftTurnLights.Add(MakeSpotLight("IndSpot_RL", new Vector3(-1.12f, 1.22f, -7.08f), Quaternion.Euler(16f, 200f, 0f), new Color(1.0f, 0.56f, 0.02f), 5.5f, 80f, 14f));
+            rightTurnLights.Add(MakeSpotLight("IndSpot_FR", new Vector3( 1.12f, 1.12f,  7.04f), Quaternion.Euler(14f,  20f, 0f), new Color(1.0f, 0.56f, 0.02f), 5.5f, 80f, 12f));
+            rightTurnLights.Add(MakeSpotLight("IndSpot_RR", new Vector3( 1.12f, 1.22f, -7.08f), Quaternion.Euler(16f, 160f, 0f), new Color(1.0f, 0.56f, 0.02f), 5.5f, 80f, 14f));
 
-            // Front & Rear Left / Right Amber Turn Indicator LED Pods (proud of brake lenses so hazards pop even while braking!)
-            leftTurnGlowObjs.Add(MakeGlowPod("TurnGlow_FL", new Vector3(-1.10f, 1.125f,  6.77f), new Vector3(0.15f, 0.085f, 0.07f), hdrAmber, unlitShader));
-            leftTurnGlowObjs.Add(MakeGlowPod("TurnGlow_RL", new Vector3(-1.11f, 1.20f,  -6.996f), new Vector3(0.18f, 0.095f, 0.035f), hdrAmber, unlitShader));
-            rightTurnGlowObjs.Add(MakeGlowPod("TurnGlow_FR", new Vector3( 1.10f, 1.125f,  6.77f), new Vector3(0.15f, 0.085f, 0.07f), hdrAmber, unlitShader));
-            rightTurnGlowObjs.Add(MakeGlowPod("TurnGlow_RR", new Vector3( 1.11f, 1.20f,  -6.996f), new Vector3(0.18f, 0.095f, 0.035f), hdrAmber, unlitShader));
-
-            // Cockpit Glowing Green Dash Turn Signal Tell-Tales right above the speedometer & RPM dials!
-            if (speedNeedlePivot != null)
-            {
-                Vector3 lp = transform.InverseTransformPoint(speedNeedlePivot.position) + new Vector3(0f, 0.048f, -0.032f);
-                leftTurnGlowObjs.Add(MakeGlowPod("DashTurnLED_L", lp, new Vector3(0.034f, 0.015f, 0.010f), hdrGreen, unlitShader));
-            }
-            if (rpmNeedlePivot != null)
-            {
-                Vector3 rp = transform.InverseTransformPoint(rpmNeedlePivot.position) + new Vector3(0f, 0.048f, -0.032f);
-                rightTurnGlowObjs.Add(MakeGlowPod("DashTurnLED_R", rp, new Vector3(0.034f, 0.015f, 0.010f), hdrGreen, unlitShader));
-            }
-
-            // Rear Tail / Parking Lights (dim ruby bars) + Blazing Crimson Brake Lights + High-Mount 3rd Brake Strip!
-            parkTailGlowObjs.Add(MakeGlowPod("ParkTail_L", new Vector3(-1.10f, 1.56f, -6.970f), new Vector3(0.17f, 0.56f, 0.022f), hdrPark, unlitShader));
-            parkTailGlowObjs.Add(MakeGlowPod("ParkTail_R", new Vector3( 1.10f, 1.56f, -6.970f), new Vector3(0.17f, 0.56f, 0.022f), hdrPark, unlitShader));
-            brakeGlowObjs.Add(MakeGlowPod("BrakeGlowPod_L", new Vector3(-1.10f, 1.56f, -6.976f), new Vector3(0.22f, 0.68f, 0.025f), hdrBrake, unlitShader));
-            brakeGlowObjs.Add(MakeGlowPod("BrakeGlowPod_R", new Vector3( 1.10f, 1.56f, -6.976f), new Vector3(0.22f, 0.68f, 0.025f), hdrBrake, unlitShader));
-            brakeGlowObjs.Add(MakeGlowPod("BrakeGlowPod_3rd", new Vector3(0f, 2.71f, -6.982f), new Vector3(1.60f, 0.058f, 0.025f), hdrBrake, unlitShader));
-
-            // Rear Pure-White Reverse Backup Lights!
-            reverseGlowObjs.Add(MakeGlowPod("ReverseGlowPod_L", new Vector3(-1.16f, 1.20f, -6.982f), new Vector3(0.12f, 0.088f, 0.025f), hdrRev, unlitShader));
-            reverseGlowObjs.Add(MakeGlowPod("ReverseGlowPod_R", new Vector3( 1.16f, 1.20f, -6.982f), new Vector3(0.12f, 0.088f, 0.025f), hdrRev, unlitShader));
-
-            // 4. Real URP PointLights budgeted cleanly within URP's 8-additional-lights limit so brake & signal lights NEVER cull!
-            leftTurnLights.Add(MakePointLight("IndLight_FL", new Vector3(-1.18f, 1.12f,  6.84f), new Color(1.0f, 0.58f, 0.02f), 4.8f, 6.5f));
-            leftTurnLights.Add(MakePointLight("IndLight_RL", new Vector3(-1.18f, 1.22f, -7.12f), new Color(1.0f, 0.58f, 0.02f), 5.5f, 8.0f));
-            rightTurnLights.Add(MakePointLight("IndLight_FR", new Vector3( 1.18f, 1.12f,  6.84f), new Color(1.0f, 0.58f, 0.02f), 4.8f, 6.5f));
-            rightTurnLights.Add(MakePointLight("IndLight_RR", new Vector3( 1.18f, 1.22f, -7.12f), new Color(1.0f, 0.58f, 0.02f), 5.5f, 8.0f));
-
-            brakeGlowLights.Add(MakePointLight("BrakeLight_Rear", new Vector3(0f, 1.65f, -7.18f), new Color(1.0f, 0.04f, 0.02f), 7.5f, 9.5f));
-
-            reverseGlowLights.Add(MakePointLight("RevLight_Rear", new Vector3(0f, 1.20f, -7.18f), new Color(0.95f, 0.98f, 1.0f), 9.0f, 8.0f));
-
-            // Subtle warm amber side-marker curb glow near lower skirt (separate Left & Right!)
-            sideSpillLeft  = MakePointLight("SideSpill_L", new Vector3(-1.70f, 0.48f, 0.4f), new Color(1.0f, 0.52f, 0.06f), 4.2f, 0.85f);
-            sideSpillRight = MakePointLight("SideSpill_R", new Vector3( 1.70f, 0.48f, 0.4f), new Color(1.0f, 0.52f, 0.06f), 4.2f, 0.85f);
-
-            // Subtle top roof deco warm-white forehead glow light
-            topHaloLight = MakePointLight("TopDecoHalo", new Vector3(0f, 3.68f, 6.20f), new Color(1.0f, 0.94f, 0.80f), 5.0f, 3.5f);
+            // Rearward-aimed Brake SpotLight (casts subtle authentic red light backward onto tarmac ONLY — ZERO pink wash on rear hatch!)
+            brakeGlowLights.Add(MakeSpotLight("BrakeSpot_Rear", new Vector3(0f, 1.45f, -7.06f), Quaternion.Euler(22f, 180f, 0f), new Color(1.0f, 0.05f, 0.02f), 9.0f, 105f, 18f));
+            // Rearward-aimed White Reverse SpotLight (illuminates tarmac behind bus in Reverse gear R!)
+            reverseGlowLights.Add(MakeSpotLight("RevSpot_Rear", new Vector3(0f, 1.20f, -7.06f), Quaternion.Euler(20f, 180f, 0f), new Color(0.95f, 0.98f, 1.0f), 12.0f, 95f, 28f));
 
             // Single wide warm interior VIP cabin light (stays inside URP's 8-light budget!)
             cabinInteriorLights.Add(MakePointLight("CabinLight_Center", new Vector3(0f, 3.15f, -0.8f), new Color(1.0f, 0.92f, 0.78f), 11.0f, 4.5f));
         }
 
-        private GameObject MakeGlowPod(string nm, Vector3 localPos, Vector3 localScale, Color col, Shader unlitShader)
+        private Light MakeSpotLight(string nm, Vector3 localPos, Quaternion localRot, Color col, float range, float spotAngle, float intensity)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = nm;
-            DestroyImmediate(go.GetComponent<Collider>());
+            var go = new GameObject(nm);
             go.transform.SetParent(transform, false);
             go.transform.localPosition = localPos;
-            go.transform.localScale = localScale;
-            var mat = new Material(unlitShader);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
-            var rend = go.GetComponent<Renderer>();
-            rend.sharedMaterial = mat;
-            rend.shadowCastingMode = ShadowCastingMode.Off;
-            rend.receiveShadows = false;
-            go.SetActive(false);
-            return go;
+            go.transform.localRotation = localRot;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.color = col;
+            l.range = range;
+            l.spotAngle = spotAngle;
+            l.intensity = intensity;
+            l.shadows = LightShadows.None;
+            return l;
+        }
+
+        private static Material CreateUrpLampMaterial(Material src, Shader urpLit, string newName)
+        {
+            var m = urpLit != null ? new Material(urpLit) : new Material(src);
+            m.name = newName;
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.08f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.92f);
+            if (m.HasProperty("_Cull")) m.SetFloat("_Cull", (float)CullMode.Off);
+            m.EnableKeyword("_EMISSION");
+            return m;
         }
 
         /// <summary>
-        /// Splits a combined mesh submesh (e.g. left+right amber turn signals or 3rd-brake + rear roof markers)
-        /// into two independent runtime material slots based on bus-local triangle centroid predicate.
+        /// Splits a combined 3D lamp submesh (e.g. left+right amber indicators or 3rd-brake vs rear roof lights)
+        /// into two independent URP/Lit HDR emissive materials using sharedMaterials so multiple splits stay intact!
         /// </summary>
         private void SplitSubmeshByPredicate(
             string objName, string matContains, System.Func<Vector3, bool> isGroupA,
-            List<Material> groupAMats, List<Material> groupBMats)
+            List<Material> groupAMats, List<Material> groupBMats, Shader urpLit)
         {
             Transform target = FindChildDeep(objName);
             if (target == null) return;
@@ -462,11 +459,12 @@ namespace KenyaStreetSim
             var mr = target.GetComponent<MeshRenderer>();
             if (mf == null || mf.sharedMesh == null || mr == null) return;
 
-            var origMats = mr.materials;
+            var origMats = mr.sharedMaterials;
             int splitIdx = -1;
             for (int i = 0; i < origMats.Length; i++)
             {
-                if (origMats[i] != null && origMats[i].name.ToLowerInvariant().Contains(matContains))
+                if (origMats[i] != null && origMats[i].name.ToLowerInvariant().Contains(matContains)
+                    && !origMats[i].name.ToLowerInvariant().Contains("_split"))
                 {
                     splitIdx = i;
                     break;
@@ -495,8 +493,12 @@ namespace KenyaStreetSim
 
             if (trisA.Count == 0 || trisB.Count == 0)
             {
-                if (trisA.Count > 0) groupAMats.Add(origMats[splitIdx]);
-                if (trisB.Count > 0) groupBMats.Add(origMats[splitIdx]);
+                Material single = CreateUrpLampMaterial(origMats[splitIdx], urpLit, origMats[splitIdx].name + "_SplitA");
+                var singleArr = (Material[])origMats.Clone();
+                singleArr[splitIdx] = single;
+                mr.sharedMaterials = singleArr;
+                if (trisA.Count > 0) groupAMats.Add(single);
+                if (trisB.Count > 0) groupBMats.Add(single);
                 return;
             }
 
@@ -508,14 +510,132 @@ namespace KenyaStreetSim
 
             var newMats = new Material[oldCount + 1];
             for (int i = 0; i < oldCount; i++) newMats[i] = origMats[i];
-            Material matA = new Material(origMats[splitIdx]) { name = origMats[splitIdx].name + "_A" };
-            Material matB = new Material(origMats[splitIdx]) { name = origMats[splitIdx].name + "_B" };
+            Material matA = CreateUrpLampMaterial(origMats[splitIdx], urpLit, origMats[splitIdx].name + "_SplitA");
+            Material matB = CreateUrpLampMaterial(origMats[splitIdx], urpLit, origMats[splitIdx].name + "_SplitB");
             newMats[splitIdx] = matA;
             newMats[oldCount] = matB;
-            mr.materials = newMats;
+            mr.sharedMaterials = newMats;
 
             groupAMats.Add(matA);
             groupBMats.Add(matB);
+        }
+
+        /// <summary>
+        /// Cuts a genuine open-air driver window aperture and builds a real Marcopolo G7 horizontal sliding
+        /// driver side window inside Door_Driver_Right with aluminum tracks, vertical sash bar & latch [F4]!
+        /// </summary>
+        private void SetupDriverSlidingWindow()
+        {
+            Transform drvDoor = FindChildDeep("Door_Driver_Right");
+            if (drvDoor == null) return;
+
+            // 1. Cut the exact driver window rectangle out of Cab_UpperSide_Glass_R so opening reveals real open air!
+            Transform upperGlass = FindChildDeep("Cab_UpperSide_Glass_R");
+            if (upperGlass != null)
+            {
+                var ugMf = upperGlass.GetComponent<MeshFilter>();
+                if (ugMf != null && ugMf.sharedMesh != null)
+                {
+                    Mesh ugMesh = Instantiate(ugMf.sharedMesh);
+                    var v = ugMesh.vertices;
+                    for (int s = 0; s < ugMesh.subMeshCount; s++)
+                    {
+                        var tris = ugMesh.GetTriangles(s);
+                        var keep = new List<int>(tris.Length);
+                        for (int t = 0; t + 2 < tris.Length; t += 3)
+                        {
+                            Vector3 c = (v[tris[t]] + v[tris[t + 1]] + v[tris[t + 2]]) / 3f;
+                            Vector3 bl = transform.InverseTransformPoint(upperGlass.TransformPoint(c));
+                            bool inOpening = bl.y >= 1.52f && bl.y <= 2.34f && bl.z >= 5.20f && bl.z <= 5.97f;
+                            if (!inOpening) { keep.Add(tris[t]); keep.Add(tris[t + 1]); keep.Add(tris[t + 2]); }
+                        }
+                        ugMesh.SetTriangles(keep, s);
+                    }
+                    ugMf.sharedMesh = ugMesh;
+                }
+            }
+
+            // 2. Grab Door_Driver_Right's real tinted glass material & remove static fixed door glass submesh [4]
+            Material glassMat = null;
+            var dMf = drvDoor.GetComponent<MeshFilter>();
+            var dMr = drvDoor.GetComponent<MeshRenderer>();
+            if (dMf != null && dMf.sharedMesh != null && dMr != null)
+            {
+                var dmats = dMr.sharedMaterials;
+                int glassIdx = -1;
+                for (int i = 0; i < dmats.Length; i++)
+                {
+                    if (dmats[i] != null && dmats[i].name.ToLowerInvariant().Contains("glass"))
+                    {
+                        glassIdx = i;
+                        glassMat = dmats[i];
+                        break;
+                    }
+                }
+                if (glassIdx >= 0 && glassIdx < dMf.sharedMesh.subMeshCount)
+                {
+                    Mesh dMesh = Instantiate(dMf.sharedMesh);
+                    dMesh.SetTriangles(System.Array.Empty<int>(), glassIdx);
+                    dMf.sharedMesh = dMesh;
+                }
+            }
+
+            Shader urpLit = Shader.Find("Universal Render Pipeline/Lit");
+            var frameMat = new Material(urpLit);
+            frameMat.SetColor("_BaseColor", new Color(0.06f, 0.06f, 0.07f, 1f));
+            frameMat.SetFloat("_Metallic", 0.35f);
+            frameMat.SetFloat("_Smoothness", 0.55f);
+
+            if (glassMat == null && urpLit != null)
+            {
+                glassMat = new Material(urpLit);
+                glassMat.SetFloat("_Surface", 1f);
+                glassMat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+                glassMat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+                glassMat.SetFloat("_ZWrite", 0f);
+                glassMat.SetFloat("_Cull", (float)CullMode.Off);
+                glassMat.SetColor("_BaseColor", new Color(0.04f, 0.12f, 0.24f, 0.36f));
+                glassMat.SetFloat("_Smoothness", 0.96f);
+                glassMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                glassMat.renderQueue = 3000;
+            }
+
+            // Helper to spawn a child part at exact bus-local position & size aligned with bus axes inside Door_Driver_Right!
+            GameObject MakeWinPart(string nm, Transform parentT, Vector3 busCenter, Vector3 busSize, Material mat)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                go.name = nm;
+                DestroyImmediate(go.GetComponent<Collider>());
+                go.transform.position = transform.TransformPoint(busCenter);
+                go.transform.rotation = transform.rotation;
+                go.transform.localScale = busSize;
+                go.transform.SetParent(parentT, worldPositionStays: true);
+                var r = go.GetComponent<Renderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                return go;
+            }
+
+            // Top & bottom satin-black horizontal sliding window tracks
+            MakeWinPart("DrvWin_TrackTop", drvDoor, new Vector3(1.268f, 2.315f, 5.585f), new Vector3(0.032f, 0.022f, 0.74f), frameMat);
+            MakeWinPart("DrvWin_TrackBot", drvDoor, new Vector3(1.268f, 1.545f, 5.585f), new Vector3(0.032f, 0.022f, 0.74f), frameMat);
+            // Center vertical divider rail
+            MakeWinPart("DrvWin_Divider",  drvDoor, new Vector3(1.268f, 1.930f, 5.585f), new Vector3(0.026f, 0.76f, 0.020f), frameMat);
+            // Fixed rear glass pane (z = 5.22..5.59)
+            MakeWinPart("DrvWin_RearFixedGlass", drvDoor, new Vector3(1.274f, 1.930f, 5.405f), new Vector3(0.008f, 0.75f, 0.37f), glassMat);
+
+            // Sliding front glass pane (z = 5.58..5.95) — slides smoothly -0.33m backward along horizontal track when [F4] pressed!
+            var slideRoot = new GameObject("DriverSlidingWindow_Pane").transform;
+            slideRoot.position = transform.TransformPoint(new Vector3(1.262f, 1.930f, 5.765f));
+            slideRoot.rotation = transform.rotation;
+            slideRoot.SetParent(drvDoor, worldPositionStays: true);
+            MakeWinPart("DrvWin_SlideGlass",  slideRoot, new Vector3(1.262f, 1.930f, 5.765f), new Vector3(0.008f, 0.75f, 0.37f), glassMat);
+            MakeWinPart("DrvWin_SlideSash",   slideRoot, new Vector3(1.258f, 1.930f, 5.588f), new Vector3(0.018f, 0.75f, 0.022f), frameMat);
+            MakeWinPart("DrvWin_SlideHandle", slideRoot, new Vector3(1.254f, 1.860f, 5.610f), new Vector3(0.016f, 0.11f, 0.018f), frameMat);
+
+            driverSlidingWindowPane = slideRoot;
+            drvWinClosedLocalPos = slideRoot.localPosition;
+            drvWinSlideLocalDelta = drvDoor.InverseTransformVector(transform.TransformVector(new Vector3(0f, 0f, -0.33f)));
         }
 
         private Light MakePointLight(string nm, Vector3 localPos, Color col, float range, float intensity)
@@ -760,66 +880,63 @@ namespace KenyaStreetSim
             bool revOn   = bus != null && bus.ReverseLightsActive;
             bool cabinOn = bus != null && bus.CabinLightsOn;
             bool blink   = bus != null && bus.BlinkPhaseOn;
-            bool leftSig = bus != null && bus.LeftIndicatorActive && blink;
-            bool rightSig = bus != null && bus.RightIndicatorActive && blink;
-            bool hazBlink = bus != null && bus.HazardsActive && blink;
+            bool leftIndActive  = bus != null && bus.LeftIndicatorActive;
+            bool rightIndActive = bus != null && bus.RightIndicatorActive;
+            bool hazActive      = bus != null && bus.HazardsActive;
+            bool leftSig  = leftIndActive && blink;
+            bool rightSig = rightIndActive && blink;
+            bool hazBlink = hazActive && blink;
 
-            Color amberEmit = new Color(1.00f, 0.48f, 0.02f);
-            Color amberBaseOn = new Color(1.00f, 0.58f, 0.04f);
-            Color amberBaseOff = new Color(0.28f, 0.11f, 0.01f);
+            Color amberEmit    = new Color(1.00f, 0.50f, 0.02f);
+            Color amberBaseOn  = new Color(1.00f, 0.68f, 0.06f);
+            Color amberBaseOff = new Color(0.32f, 0.13f, 0.02f);
 
-            // 1. INDEPENDENT LEFT [Q], RIGHT [E] & 4-WAY HAZARD [Z] TURN INDICATORS (Front, Rear, Side Markers & Cockpit LEDs!)
-            SetLampMatList(turnLeftMats,  amberEmit, leftSig  ? 9.0f : 0.0f, leftSig  ? amberBaseOn : amberBaseOff);
-            SetLampMatList(turnRightMats, amberEmit, rightSig ? 9.0f : 0.0f, rightSig ? amberBaseOn : amberBaseOff);
-            SetActiveList(leftTurnGlowObjs, leftSig);
-            SetActiveList(rightTurnGlowObjs, rightSig);
+            // 1. REAL 3D FRONT & REAR INDEPENDENT LEFT [Q], RIGHT [E] & 4-WAY HAZARD [Z] TURN INDICATORS!
+            SetLampMatList(turnLeftMats,  amberEmit, leftSig  ? 6.5f : 0.0f, leftSig  ? amberBaseOn : amberBaseOff);
+            SetLampMatList(turnRightMats, amberEmit, rightSig ? 6.5f : 0.0f, rightSig ? amberBaseOn : amberBaseOff);
             SetLightEnabledList(leftTurnLights, leftSig);
             SetLightEnabledList(rightTurnLights, rightSig);
-            SetLampMatList(dashHazardMats, new Color(1.0f, 0.08f, 0.04f), hazBlink ? 7.0f : (parkOn ? 1.0f : 0.1f),
-                hazBlink ? new Color(1.0f, 0.12f, 0.06f) : new Color(0.45f, 0.04f, 0.02f));
+            SetLampMatList(dashHazardMats, new Color(1.0f, 0.08f, 0.04f), hazBlink ? 6.5f : (parkOn ? 1.2f : 0.1f),
+                hazBlink ? new Color(1.0f, 0.14f, 0.06f) : new Color(0.45f, 0.04f, 0.02f));
 
-            // 2. SIDE MARKER RUNNING LIGHTS [G] (also blink brightly in sync with Left / Right / Hazard signals!)
-            bool leftSideLit  = leftSig  || ((sideLightsOn || parkOn) && !(bus != null && bus.LeftIndicatorActive));
-            bool rightSideLit = rightSig || ((sideLightsOn || parkOn) && !(bus != null && bus.RightIndicatorActive));
-            SetLampMatList(sideMarkerLeftMats,  amberEmit, leftSig  ? 8.5f : (leftSideLit  ? 5.0f : 0.0f), leftSideLit  ? amberBaseOn : amberBaseOff);
-            SetLampMatList(sideMarkerRightMats, amberEmit, rightSig ? 8.5f : (rightSideLit ? 5.0f : 0.0f), rightSideLit ? amberBaseOn : amberBaseOff);
-            if (sideSpillLeft != null)  { sideSpillLeft.enabled  = leftSideLit;  sideSpillLeft.intensity  = leftSig  ? 2.2f : 0.85f; }
-            if (sideSpillRight != null) { sideSpillRight.enabled = rightSideLit; sideSpillRight.intensity = rightSig ? 2.2f : 0.85f; }
+            // 2. SIDE DECO LIGHTS (controlled ONLY by DECO [G], AND ALL of them flash together during Hazard [Z] or Side Signal [Q/E]!)
+            bool leftSideLit  = hazActive ? blink : (leftIndActive  ? blink : sideLightsOn);
+            bool rightSideLit = hazActive ? blink : (rightIndActive ? blink : sideLightsOn);
+            float leftSideEmit  = (hazActive || leftIndActive)  ? (leftSideLit  ? 7.2f : 0.0f) : (leftSideLit  ? 4.8f : 0.0f);
+            float rightSideEmit = (hazActive || rightIndActive) ? (rightSideLit ? 7.2f : 0.0f) : (rightSideLit ? 4.8f : 0.0f);
+            SetLampMatList(sideMarkerLeftMats,  amberEmit, leftSideEmit,  leftSideLit  ? amberBaseOn : amberBaseOff);
+            SetLampMatList(sideMarkerRightMats, amberEmit, rightSideEmit, rightSideLit ? amberBaseOn : amberBaseOff);
 
-            // 3. TOP ROOF DECO & CLEARANCE LIGHTS [T] + REAR ROOF RED MARKERS
-            bool topActive = topLightsOn || parkOn;
-            SetLampMatList(topDecoWhiteMats, new Color(0.95f, 0.98f, 1.0f), topLightsOn ? 7.0f : (parkOn ? 3.0f : 0.0f),
-                topActive ? new Color(1f, 0.98f, 0.94f) : new Color(0.28f, 0.30f, 0.32f));
-            SetLampMatList(topDecoAmberMats, amberEmit, topActive ? 6.0f : 0.0f, topActive ? amberBaseOn : amberBaseOff);
-            SetLampMatList(rearRoofRedMats, new Color(1.0f, 0.04f, 0.02f), topActive ? 5.0f : 0.0f,
-                topActive ? new Color(0.95f, 0.06f, 0.03f) : new Color(0.20f, 0.02f, 0.02f));
-            if (topHaloLight != null) topHaloLight.enabled = topLightsOn;
+            // 3. TOP FRONT WINDSCREEN DECO LIGHTS & TOP REAR ROOF LIGHTS (controlled ONLY by DECO [G] / TOP [T]!)
+            bool topActive = topLightsOn;
+            SetLampMatList(topDecoWhiteMats, new Color(0.96f, 0.98f, 1.0f), topActive ? 7.2f : 0.0f,
+                topActive ? new Color(1.0f, 0.99f, 0.95f) : new Color(0.28f, 0.30f, 0.32f));
+            SetLampMatList(topDecoAmberMats, amberEmit, topActive ? 6.5f : 0.0f, topActive ? amberBaseOn : amberBaseOff);
+            SetLampMatList(rearRoofRedMats, new Color(1.0f, 0.05f, 0.02f), topActive ? 6.2f : 0.0f,
+                topActive ? new Color(1.0f, 0.10f, 0.04f) : new Color(0.22f, 0.02f, 0.02f));
 
-            // 4. ETS2 3-STAGE HEADLIGHTS / PARKING LIGHTS [L], BRAKE LIGHTS & HIGH-MOUNT 3RD BRAKE STRIP!
-            SetLampMatList(headlightLensMats, new Color(0.95f, 0.98f, 1.0f), headOn ? 8.0f : (parkOn ? 1.8f : 0.0f),
-                headOn ? Color.white : (parkOn ? new Color(0.75f, 0.82f, 0.92f) : new Color(0.32f, 0.35f, 0.38f)));
-            SetLampMatList(drlMats, new Color(0.95f, 0.98f, 1.0f), headOn ? 6.5f : (parkOn ? 4.8f : 1.0f),
-                parkOn ? Color.white : new Color(0.65f, 0.72f, 0.80f));
+            // 4. REAL 3D HEADLIGHTS, LOWER FOGS, EYEBROW DRLs, SCULPTED TAIL/BRAKE LIGHTS & 3RD BRAKE STRIP!
+            SetLampMatList(headlightLensMats, new Color(0.96f, 0.98f, 1.0f), headOn ? 7.0f : 0.0f,
+                headOn ? Color.white : new Color(0.32f, 0.35f, 0.38f));
+            SetLampMatList(drlMats, new Color(0.96f, 0.98f, 1.0f), headOn ? 5.8f : (parkOn ? 4.6f : 0.5f),
+                parkOn ? Color.white : new Color(0.58f, 0.65f, 0.74f));
 
             Color redEmit = new Color(1.0f, 0.04f, 0.02f);
-            SetLampMatList(tailParkMats, redEmit, braking ? 9.5f : (parkOn ? 2.8f : 0.0f),
-                braking ? new Color(1.0f, 0.08f, 0.04f) : (parkOn ? new Color(0.65f, 0.03f, 0.02f) : new Color(0.16f, 0.01f, 0.01f)));
-            SetLampMatList(thirdBrakeMats, redEmit, braking ? 10.0f : 0.0f,
-                braking ? new Color(1.0f, 0.06f, 0.03f) : new Color(0.16f, 0.01f, 0.01f));
-            SetActiveList(parkTailGlowObjs, parkOn && !braking);
-            SetActiveList(brakeGlowObjs, braking);
+            SetLampMatList(tailParkMats, redEmit, braking ? 6.5f : (parkOn ? 2.2f : 0.0f),
+                braking ? new Color(1.0f, 0.12f, 0.05f) : (parkOn ? new Color(0.72f, 0.04f, 0.02f) : new Color(0.20f, 0.02f, 0.02f)));
+            SetLampMatList(thirdBrakeMats, redEmit, braking ? 7.0f : 0.0f,
+                braking ? new Color(1.0f, 0.10f, 0.04f) : new Color(0.20f, 0.02f, 0.02f));
             for (int i = 0; i < brakeGlowLights.Count; i++)
             {
                 var bl = brakeGlowLights[i];
                 if (bl == null) continue;
                 bl.enabled = braking || parkOn;
-                bl.intensity = braking ? 9.5f : 2.2f;
+                bl.intensity = braking ? 20f : 5f;
             }
 
-            // 5. REAR REVERSE BACKUP LIGHTS (Automatic in Reverse gear [R]!)
-            SetLampMatList(reverseLightMats, new Color(0.96f, 0.98f, 1.0f), revOn ? 9.0f : 0.0f,
-                revOn ? Color.white : new Color(0.42f, 0.45f, 0.48f));
-            SetActiveList(reverseGlowObjs, revOn);
+            // 5. REAL 3D REAR REVERSE BACKUP LIGHTS (Automatic in Reverse gear [R]!)
+            SetLampMatList(reverseLightMats, new Color(0.98f, 0.99f, 1.0f), revOn ? 6.5f : 0.0f,
+                revOn ? Color.white : new Color(0.68f, 0.72f, 0.76f));
             SetLightEnabledList(reverseGlowLights, revOn);
 
             // 6. INTERIOR CABIN VIP LIGHTS [I]
@@ -842,12 +959,6 @@ namespace KenyaStreetSim
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseCol);
                 if (m.HasProperty("baseColorFactor")) m.SetColor("baseColorFactor", baseCol);
             }
-        }
-
-        private static void SetActiveList(List<GameObject> list, bool active)
-        {
-            for (int i = 0; i < list.Count; i++)
-                if (list[i] != null && list[i].activeSelf != active) list[i].SetActive(active);
         }
 
         private static void SetLightEnabledList(List<Light> list, bool on)
@@ -877,7 +988,8 @@ namespace KenyaStreetSim
         private void Update()
         {
             if (bus == null) return;
-            if (brakeGlowObjs.Count == 0) SetupCoachLightingRig();
+            if (!lightsRigBuilt) SetupCoachLightingRig();
+            if (driverSlidingWindowPane == null) SetupDriverSlidingWindow();
             if (rtGpsMap == null) SetupLiveScreensAndMirrors();
             if (driverSeatMeshObj == null)
             {
@@ -891,7 +1003,7 @@ namespace KenyaStreetSim
 
         private void HandleExtraKeys()
         {
-            bool camNext = false, recenter = false, toggleBar = false, drvDoorKey = false;
+            bool camNext = false, recenter = false, toggleBar = false, drvDoorKey = false, drvWinKey = false;
             bool sideLKey = false, topLKey = false, mirrorHudKey = false, advisorKey = false, todKey = false, lookToggleKey = false;
             int directCam = -1;
 
@@ -904,6 +1016,7 @@ namespace KenyaStreetSim
                 toggleBar = kb.f1Key.wasPressedThisFrame;
                 mirrorHudKey = kb.f2Key.wasPressedThisFrame;
                 advisorKey = kb.f3Key.wasPressedThisFrame;
+                drvWinKey = kb.f4Key.wasPressedThisFrame;
                 lookToggleKey = kb.tabKey.wasPressedThisFrame;
                 drvDoorKey = kb.fKey.wasPressedThisFrame;
                 sideLKey = kb.gKey.wasPressedThisFrame;
@@ -926,6 +1039,7 @@ namespace KenyaStreetSim
             toggleBar = Input.GetKeyDown(KeyCode.F1);
             mirrorHudKey = Input.GetKeyDown(KeyCode.F2);
             advisorKey = Input.GetKeyDown(KeyCode.F3);
+            drvWinKey = Input.GetKeyDown(KeyCode.F4);
             lookToggleKey = Input.GetKeyDown(KeyCode.Tab);
             drvDoorKey = Input.GetKeyDown(KeyCode.F);
             sideLKey = Input.GetKeyDown(KeyCode.G);
@@ -951,6 +1065,7 @@ namespace KenyaStreetSim
             if (mirrorHudKey) ToggleMirrorHud();
             if (advisorKey) ToggleRouteAdvisor();
             if (drvDoorKey) ToggleDriverDoor();
+            if (drvWinKey) ToggleDriverWindow();
             if (sideLKey) ToggleSideLights();
             if (topLKey) ToggleTopLights();
             if (todKey) CycleLightingTime();
@@ -1004,10 +1119,14 @@ namespace KenyaStreetSim
                 passengerDoorPivot.localRotation = passDoorBaseRot * Quaternion.Euler(0f, -12f * outS, 0f);
             }
 
-            // 6. Right-Hand Driver Door [F]
+            // 6. Right-Hand Driver Door [F] + Horizontal Sliding Driver Window [F4]
             drvDoorAnim = Mathf.MoveTowards(drvDoorAnim, driverDoorOpen ? 1f : 0f, dt * 2.4f);
             if (driverDoorPivot != null)
                 driverDoorPivot.localRotation = drvDoorBaseRot * Quaternion.Euler(0f, -72f * Mathf.SmoothStep(0f, 1f, drvDoorAnim), 0f);
+
+            drvWinAnim = Mathf.MoveTowards(drvWinAnim, driverWindowOpen ? 1f : 0f, dt * 2.6f);
+            if (driverSlidingWindowPane != null)
+                driverSlidingWindowPane.localPosition = drvWinClosedLocalPos + drvWinSlideLocalDelta * Mathf.SmoothStep(0f, 1f, drvWinAnim);
 
             // 7. All 6 Under-Floor Luggage Bay Doors [Y] (lift 88 deg cleanly OUTWARD & UPWARD!)
             lugAnim = Mathf.MoveTowards(lugAnim, bus.LuggageOpen ? 1f : 0f, dt * 2.1f);
@@ -1026,8 +1145,21 @@ namespace KenyaStreetSim
             //    OFF -> tucked low & out of driver sightline (+-64 deg)
             //    ON  -> smooth wide butterfly sweep across glass (+-64 deg <-> -+10 deg) without ever crossing!
             wiperBlend = Mathf.MoveTowards(wiperBlend, bus.WipersOn ? 1f : 0f, dt * 3.0f);
-            if (bus.WipersOn) wiperPhase += dt * 3.6f;
-            else wiperPhase = Mathf.MoveTowards(wiperPhase, 0f, dt * 4.5f);
+            if (bus.WipersOn)
+            {
+                wiperPhase += dt * 3.6f;
+                int halfCycle = Mathf.FloorToInt(wiperPhase / Mathf.PI);
+                if (halfCycle != lastWiperHalfCycle)
+                {
+                    lastWiperHalfCycle = halfCycle;
+                    GetComponent<VolvoBusAudioDriver>()?.PlayWiperSweep((halfCycle & 1) == 0);
+                }
+            }
+            else
+            {
+                wiperPhase = Mathf.MoveTowards(wiperPhase, 0f, dt * 4.5f);
+                lastWiperHalfCycle = -1;
+            }
 
             float sweep01 = 0.5f - 0.5f * Mathf.Cos(wiperPhase); // 0 (parked neatly along bottom brow) -> 1 (sweep to center mullion) -> 0
             float wipeDegR = Mathf.Lerp(-66f,  4f, sweep01 * wiperBlend);
@@ -1332,23 +1464,24 @@ namespace KenyaStreetSim
             }
 
             GUIStyle ltStyle = bus.LightStage == 2 ? btnOnStyle : (bus.LightStage == 1 ? btnAmberStyle : btnOffStyle);
-            Btn("CAM [C]", 60f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
-            Btn("LOOK [TAB]", 76f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => ets2MouseLook = !ets2MouseLook);
-            Btn("MIRR [F2]", 68f, showEts2MirrorHud ? btnOnStyle : btnOffStyle, ToggleMirrorHud);
-            Btn($"LT:{ltLabel} [L]", 78f, ltStyle, bus.ToggleHeadlights);
-            Btn("◄ [Q]", 46f, (bus.IndicatorState == -1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == -1 ? btnOnStyle : btnOffStyle), bus.ToggleLeftSignal);
-            Btn("► [E]", 46f, (bus.IndicatorState == 1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == 1 ? btnOnStyle : btnOffStyle), bus.ToggleRightSignal);
-            Btn("HAZ [Z]", 56f, (bus.HazardsActive && bus.BlinkPhaseOn) ? btnWarnStyle : (bus.HazardsActive ? btnAmberStyle : btnOffStyle), bus.ToggleHazards);
-            Btn("SIDE [G]", 60f, sideLightsOn ? btnAmberStyle : btnOffStyle, ToggleSideLights);
-            Btn("TOP [T]", 56f, topLightsOn ? btnAmberStyle : btnOffStyle, ToggleTopLights);
-            Btn("CABIN [I]", 62f, bus.CabinLightsOn ? btnOnStyle : btnOffStyle, bus.ToggleCabinLights);
-            Btn("WIPER [K]", 66f, bus.WipersOn ? btnOnStyle : btnOffStyle, bus.ToggleWipers);
-            Btn("PASS [O]", 60f, bus.DoorOpen ? btnOnStyle : btnOffStyle, bus.ToggleDoor);
-            Btn("DRV [F]", 56f, driverDoorOpen ? btnOnStyle : btnOffStyle, ToggleDriverDoor);
-            Btn("BAYS [Y]", 60f, bus.LuggageOpen ? btnOnStyle : btnOffStyle, bus.ToggleLuggage);
-            Btn("PARK [P]", 62f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
-            Btn($"SKY:{todLabel} [B]", 98f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
-            Btn("HORN [H]", 60f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
+            Btn("CAM[C]", 54f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
+            Btn("LOOK[TAB]", 74f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => ets2MouseLook = !ets2MouseLook);
+            Btn("MIR[F2]", 58f, showEts2MirrorHud ? btnOnStyle : btnOffStyle, ToggleMirrorHud);
+            Btn($"LT:{ltLabel}[L]", 78f, ltStyle, bus.ToggleHeadlights);
+            Btn("◄[Q]", 40f, (bus.IndicatorState == -1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == -1 ? btnOnStyle : btnOffStyle), bus.ToggleLeftSignal);
+            Btn("►[E]", 40f, (bus.IndicatorState == 1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == 1 ? btnOnStyle : btnOffStyle), bus.ToggleRightSignal);
+            Btn("HAZ[Z]", 50f, (bus.HazardsActive && bus.BlinkPhaseOn) ? btnWarnStyle : (bus.HazardsActive ? btnAmberStyle : btnOffStyle), bus.ToggleHazards);
+            Btn("DECO[G]", 60f, (sideLightsOn || topLightsOn) ? btnAmberStyle : btnOffStyle, ToggleSideLights);
+            Btn("TOP[T]", 50f, topLightsOn ? btnAmberStyle : btnOffStyle, ToggleTopLights);
+            Btn("CAB[I]", 50f, bus.CabinLightsOn ? btnOnStyle : btnOffStyle, bus.ToggleCabinLights);
+            Btn("WPR[K]", 54f, bus.WipersOn ? btnOnStyle : btnOffStyle, bus.ToggleWipers);
+            Btn("PAS[O]", 52f, bus.DoorOpen ? btnOnStyle : btnOffStyle, bus.ToggleDoor);
+            Btn("DRV[F]", 52f, driverDoorOpen ? btnOnStyle : btnOffStyle, ToggleDriverDoor);
+            Btn("WIN[F4]", 60f, driverWindowOpen ? btnOnStyle : btnOffStyle, ToggleDriverWindow);
+            Btn("BAY[Y]", 52f, bus.LuggageOpen ? btnOnStyle : btnOffStyle, bus.ToggleLuggage);
+            Btn("PRK[P]", 54f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
+            Btn($"SKY:{todLabel}[B]", 100f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
+            Btn("HRN[H]", 54f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
         }
     }
 }

@@ -1,6 +1,12 @@
-Real Field-Recorded Volvo Turbo Coach Audio & Pneumatic Air Horn Credits (100% Free CC0 / CC-BY)
+Real Field-Recorded Touring Coach Audio & Pneumatic Air Horn Credits (100% Free CC0 / CC-BY)
 ==================================================================================================
-Engine, Turbo, Retarder, Air Brake & Door:
+Marcopolo Paradiso G7 / Scania K410 Coach Audio Pack (Resources/Audio/MarcopoloG7/):
+- G7_Engine_Idle / Load / High / Turbo_Spool / Retarder_Brake.wav:
+  Mastered from CC BY-SA 4.0 field recording of real 18m heavy European turbo-diesel bus (Wikimedia Commons: Solaris Urbino 18 10472, Szczecin, 2022).
+- G7_Engine_Start.ogg: CC BY-SA 4.0 real heavy diesel bus starter crank (Wikimedia Commons: Merced The Bus Gillig engine start).
+- G7_Door_Pneumatic.ogg & G7_Horn_CoachAir.ogg: CC BY 4.0 real heavy bus pneumatic door & coach air horn (Work With Sounds, Wikimedia Commons).
+
+Legacy Volvo Engine, Turbo, Retarder, Air Brake & Door:
 - Volvo_Engine_Start.wav / Idle / Load / High / Turbo_Spool / Turbo_Blowoff / Retarder_Brake / AirBrake_Hiss / Door_Pneumatic
   Mastered from CC0 / CC-BY Wikimedia Commons field recordings of real Volvo B7RLE / B11R / B12B buses & pneumatic doors.
 
