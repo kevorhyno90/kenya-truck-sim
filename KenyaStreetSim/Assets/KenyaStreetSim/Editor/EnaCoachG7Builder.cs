@@ -118,20 +118,20 @@ namespace KenyaStreetSim.Editor
 
             var rb = root.AddComponent<Rigidbody>();
             rb.mass = 14200f;
-            rb.linearDamping = 0.016f;
+            rb.linearDamping = 0.014f;
             rb.angularDamping = 0.45f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
-            // Real Scania K410 / Marcopolo Paradiso G7 6x2 ETS2-standard heavy diesel coach dynamics
+            // Real Scania K440iB / Marcopolo Paradiso G7 6x2 ETS2-standard heavy diesel coach dynamics
             var ctrl = root.AddComponent<MarcopoloBusController>();
             ctrl.busRigidbody = rb;
-            ctrl.ets2CoachPhysicsMode = true;  // True 8-speed Opticruise shifts, cubic ETS2 steering & highway glide!
-            ctrl.motorTorque = 9200f;          // Weighty authentic 410 hp / 2150 Nm Scania DC13 pull across D1-D8!
+            ctrl.ets2CoachPhysicsMode = true;  // True 12-speed Opticruise shifts (D1-D12), cubic ETS2 steering & highway glide!
+            ctrl.motorTorque = 4500f;          // Commanding big 13L 440hp Scania DC13 pull across all 12 Opticruise gears (D1-D12)!
             ctrl.brakeTorque = 28000f;         // Smooth progressive pneumatic air brakes
             ctrl.maxSteerAngle = 38f;          // Authentic tight coach turning circle at low speed
             ctrl.highSpeedSteerAngle = 6.8f;   // Laser-steady ETS2 highway lane tracking at 100 km/h
-            ctrl.maxSpeedKmh = 115f;
-            ctrl.antiRollStiffness = 17500f;   // Plush realistic pneumatic coach body lean through turns
+            ctrl.maxSpeedKmh = 122f;
+            ctrl.antiRollStiffness = 5500f;    // Plush realistic pneumatic coach air-ride lean through turns
             ctrl.centerOfMassOffset = new Vector3(0f, 0.25f, 0.15f);
 
             var rig = root.AddComponent<EnaCoachG7RigController>();
@@ -313,11 +313,16 @@ namespace KenyaStreetSim.Editor
             {
                 ConfigureTransparentGlass(mat, new Color(0.10f, 0.24f, 0.38f, 0.16f), 0.96f, 3000);
             }
-            // 2. Deep Midnight-Sapphire Side, Door & Cab Modesty Glass
+            // 2. Sleek Rich Midnight-Navy Touring Coach Side Glass, Crystal-Clear Driver Door Glass & Cab Modesty Glass
             else if (nl.Contains("side_tintedglass") || nl.Contains("door_tintedglass") || nl.Contains("modestyglass"))
             {
-                float alpha = nl.Contains("modesty") ? 0.32f : (nl.Contains("door") ? 0.36f : 0.56f);
-                ConfigureTransparentGlass(mat, new Color(0.03f, 0.11f, 0.24f, alpha), 0.96f, 3000);
+                if (nl.Contains("door"))
+                    ConfigureTransparentGlass(mat, new Color(0.08f, 0.20f, 0.34f, 0.14f), 0.96f, 3000); // Crystal-clear sightline to real 3D right side mirror!
+                else
+                {
+                    float alpha = nl.Contains("modesty") ? 0.30f : 0.74f;
+                    ConfigureTransparentGlass(mat, new Color(0.014f, 0.042f, 0.105f, alpha), 0.94f, 3000);
+                }
             }
             else if (nl.Contains("rear_tinted_glass"))
             {
@@ -349,12 +354,18 @@ namespace KenyaStreetSim.Editor
                     mat.renderQueue = 3060;
                 }
             }
-            // 4. Wet-Gloss Automotive Pearl-White & Flank Clearcoat
-            else if (nl.Contains("pearlwhite") || nl.Contains("flankdoors") || nl.Contains("fieryorange"))
+            // 4. Crisp Automotive Gloss Coach Paint & Vibrant Livery (balanced clearcoat so ENA Coach pops with ZERO white washout!)
+            else if (nl.Contains("flankdoors") || nl.Contains("rear_hatch"))
             {
-                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.12f);
-                if (mat.HasProperty("_MetallicFactor")) mat.SetFloat("_MetallicFactor", 0.06f);
-                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.88f);
+                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.28f);
+                if (mat.HasProperty("_MetallicFactor")) mat.SetFloat("_MetallicFactor", 0.02f);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.66f);
+            }
+            else if (nl.Contains("pearlwhite") || nl.Contains("fieryorange"))
+            {
+                if (mat.HasProperty("_RoughnessFactor")) mat.SetFloat("_RoughnessFactor", 0.18f);
+                if (mat.HasProperty("_MetallicFactor")) mat.SetFloat("_MetallicFactor", 0.04f);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.78f);
             }
             // 5. Blazing Mirror-Chrome Alcoa Rims, Hub, Lug Nuts & Headlight Reflectors
             else if (nl.Contains("mirrorchrome") || nl.Contains("machined_chrome"))
@@ -424,14 +435,14 @@ namespace KenyaStreetSim.Editor
             var wc = wcGo.AddComponent<WheelCollider>();
             wc.mass = 110f;
             wc.radius = radius;
-            wc.suspensionDistance = 0.30f;
-            wc.wheelDampingRate = 0.28f;
-            wc.forceAppPointDistance = 0.28f;
+            wc.suspensionDistance = 0.38f;
+            wc.wheelDampingRate = 0.24f;
+            wc.forceAppPointDistance = 0.24f;
 
             var spring = wc.suspensionSpring;
-            spring.spring = isSteer ? 108000f : 118000f;
-            spring.damper = 16500f;
-            spring.targetPosition = 0.46f;
+            spring.spring = isSteer ? 68000f : 74000f;
+            spring.damper = 8200f;
+            spring.targetPosition = 0.42f;
             wc.suspensionSpring = spring;
 
             var fwd = wc.forwardFriction;

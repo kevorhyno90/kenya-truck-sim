@@ -509,10 +509,11 @@ namespace KenyaStreetSim
             UpdateSource(exhaustSrc, Mathf.Clamp(engineRpm / 1750f, 0.68f, 1.28f),
                 exhaustDrive * exhaustPresence * startMask * masterVolume, dt);
 
-            // Authentic Scania K440 variable-geometry turbocharger whistle (normalized!)
-            float turboPresence = inCabin ? Mathf.Lerp(0.24f, 0.44f, windowOpen01) : 0.48f;
-            UpdateSource(turboSrc, Mathf.Lerp(0.76f, 1.38f, rpm01 * 0.58f + turboBoost01 * 0.42f),
-                Mathf.Pow(turboBoost01, 1.3f) * turboPresence * startMask * masterVolume, dt);
+            // Authentic Scania K440iB variable-geometry turbocharger whistle (cleanly mastered 2.9 kHz K440iB turbine spool!)
+            float turboPresence = inCabin ? Mathf.Lerp(0.22f, 0.38f, windowOpen01) : 0.42f;
+            float turboPitch = Mathf.Lerp(0.64f, 1.24f, rpm01 * 0.45f + turboBoost01 * 0.55f);
+            UpdateSource(turboSrc, turboPitch,
+                Mathf.Pow(turboBoost01, 1.45f) * turboPresence * startMask * masterVolume, dt);
 
             // Authentic Scania S/K-series hydraulic retarder whine
             float retStrength = (speed > 10f && bus.RetarderStage > 0) ? (bus.RetarderStage == 2 ? 0.82f : 0.48f) : 0f;
@@ -532,7 +533,7 @@ namespace KenyaStreetSim
             if (rpm1500Lp != null) rpm1500Lp.cutoffFrequency = Mathf.Lerp(1900f, 5000f, load) * cabScale;
             if (highLp != null)    highLp.cutoffFrequency    = Mathf.Lerp(2300f, 5800f, rpm01) * cabScale;
             if (exhaustLp != null) exhaustLp.cutoffFrequency = Mathf.Lerp(1300f, 3800f, load) * cabScale;
-            if (turboLp != null)   turboLp.cutoffFrequency   = inCabin ? Mathf.Lerp(3800f, 7600f, windowOpen01) : 8200f;
+            if (turboLp != null)   turboLp.cutoffFrequency   = inCabin ? Mathf.Lerp(3600f, 6400f, windowOpen01) : 7200f;
         }
 
         private void UpdateTireAndAmbient(float speed, bool inCabin, float windowOpen01, bool engineOn, float dt)

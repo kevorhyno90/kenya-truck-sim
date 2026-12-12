@@ -61,7 +61,7 @@ namespace KenyaStreetSim
         public bool driverWindowOpen = false;
         public bool sideLightsOn = true;
         public bool topLightsOn = true;
-        public bool showEts2MirrorHud = true;
+        public bool showEts2MirrorHud = false; // Real 3D side mirrors are directly visible from driver seat; [F2] toggles optional virtual HUD overlays!
         public bool showRouteAdvisor = true;
         // 0=[1]Cockpit, 1=[2]FollowChase, 2=[3]TopDownPark, 3=[4]RoofHighway, 4=[5]RightLean,
         // 5=[6]LeftFlank, 6=[7]BumperDashcam, 7=[8]RoadsideDriveBy, 8=[9]VIPCabin, 9=[0]Front34Showcase
@@ -112,6 +112,7 @@ namespace KenyaStreetSim
         private float steerLookYaw;
         private float chaseHeadingYaw;
         private float chaseYawVel;
+        private float chaseSmoothY;
         private bool chaseHeadingInit;
 
         // Live RenderTexture Systems (GPS Map TV + Rear CCTV + Left/Right Side Mirrors!)
@@ -127,26 +128,26 @@ namespace KenyaStreetSim
         private int rtFrameSkip;
 
         // Dedicated Runtime Emissive Light Material Instances, LED Glow Overlays & Real PointLights
-        private readonly List<Material> sideMarkerLeftMats = new List<Material>();
-        private readonly List<Material> sideMarkerRightMats = new List<Material>();
-        private readonly List<Material> turnLeftMats = new List<Material>();
-        private readonly List<Material> turnRightMats = new List<Material>();
-        private readonly List<Material> topDecoWhiteMats = new List<Material>();
-        private readonly List<Material> topDecoAmberMats = new List<Material>();
-        private readonly List<Material> rearRoofRedMats = new List<Material>();
-        private readonly List<Material> headlightLensMats = new List<Material>();
-        private readonly List<Material> drlMats = new List<Material>();
-        private readonly List<Material> tailParkMats = new List<Material>();
-        private readonly List<Material> thirdBrakeMats = new List<Material>();
-        private readonly List<Material> reverseLightMats = new List<Material>();
-        private readonly List<Material> dashHazardMats = new List<Material>();
-        private readonly List<Material> cabinLedMats = new List<Material>();
+        private readonly List<Material> sideMarkerLeftMats = new();
+        private readonly List<Material> sideMarkerRightMats = new();
+        private readonly List<Material> turnLeftMats = new();
+        private readonly List<Material> turnRightMats = new();
+        private readonly List<Material> topDecoWhiteMats = new();
+        private readonly List<Material> topDecoAmberMats = new();
+        private readonly List<Material> rearRoofRedMats = new();
+        private readonly List<Material> headlightLensMats = new();
+        private readonly List<Material> drlMats = new();
+        private readonly List<Material> tailParkMats = new();
+        private readonly List<Material> thirdBrakeMats = new();
+        private readonly List<Material> reverseLightMats = new();
+        private readonly List<Material> dashHazardMats = new();
+        private readonly List<Material> cabinLedMats = new();
 
-        private readonly List<Light> leftTurnLights = new List<Light>();
-        private readonly List<Light> rightTurnLights = new List<Light>();
-        private readonly List<Light> brakeGlowLights = new List<Light>();
-        private readonly List<Light> reverseGlowLights = new List<Light>();
-        private readonly List<Light> cabinInteriorLights = new List<Light>();
+        private readonly List<Light> leftTurnLights = new();
+        private readonly List<Light> rightTurnLights = new();
+        private readonly List<Light> brakeGlowLights = new();
+        private readonly List<Light> reverseGlowLights = new();
+        private readonly List<Light> cabinInteriorLights = new();
         private Light sceneSunLight;
         private Color defaultAmbientSky;
         private GameObject driverSeatMeshObj;
@@ -159,6 +160,24 @@ namespace KenyaStreetSim
         private float orbitYaw = 0f;
         private float orbitPitch = 10f;
         private float orbitDist = 14.8f;
+        private float targetOrbitDist = 14.8f;
+        private float topDownHeight = 19.5f;
+        private float targetTopDownHeight = 19.5f;
+        private float showcaseZoomScale = 1.0f;
+        private float targetShowcaseZoomScale = 1.0f;
+        private float fovZoomOffset = 0f;
+        private float targetFovZoomOffset = 0f;
+        private float pendingGuiScroll = 0f;
+        private float prevTouchPinchDist = -1f;
+        private float scrollSuppressLookTimer = 0f;
+        private bool lmbTapCandidate;
+        private float lmbPressTime;
+        private Vector2 lmbPressPos;
+        private bool rmbTapCandidate;
+        private float rmbPressTime;
+        private Vector2 rmbPressPos;
+        private string lookToastText;
+        private float lookToastTimer;
         private Vector3 driveByWorldPos;
         private bool driveByInitialized;
         private float driveBySideSign = 1f;
@@ -209,9 +228,65 @@ namespace KenyaStreetSim
             cameraMode = ((newMode % 10) + 10) % 10;
             lookYaw = 0f;
             lookPitch = 0f;
+            fovZoomOffset = 0f;
+            targetFovZoomOffset = 0f;
             if (cameraMode == 1) { orbitYaw = 0f; orbitPitch = 11f; }
             if (cameraMode == 7) PlaceDriveByTripodAhead();
             ApplyCameraFov();
+        }
+
+        public void SetMouseLookEnabled(bool enabled, bool showToast = true)
+        {
+            ets2MouseLook = enabled;
+            if (showToast)
+            {
+                lookToastText = ets2MouseLook
+                    ? "LOOK ENGAGED  •  Tap once or [TAB] to Disengage"
+                    : "LOOK DISENGAGED  •  Tap or [TAB] to Look  •  Pinch/Scroll to Zoom";
+                lookToastTimer = 2.0f;
+            }
+        }
+
+        public void ResetCameraViewAndZoom()
+        {
+            lookYaw = 0f;
+            lookPitch = 0f;
+            orbitYaw = 0f;
+            orbitPitch = 11f;
+            targetOrbitDist = 14.8f;
+            targetTopDownHeight = 19.5f;
+            targetShowcaseZoomScale = 1.0f;
+            targetFovZoomOffset = 0f;
+        }
+
+        /// <summary>
+        /// Smoothly zooms IN (positive ticks: touchpad spread/enlarge, scroll up, '+') or OUT (negative ticks: pinch, scroll down, '-')
+        /// across EVERY camera mode!
+        /// </summary>
+        public void ApplyZoomDelta(float zoomTicks)
+        {
+            if (Mathf.Abs(zoomTicks) < 0.0005f) return;
+            scrollSuppressLookTimer = 0.14f; // Prevent 2-finger touchpad pinch/scroll from nudging look left/right!
+
+            if (cameraMode == 1) // [2] Chase Orbit: pull closer / push farther around coach
+            {
+                targetOrbitDist = Mathf.Clamp(targetOrbitDist - zoomTicks * 2.2f, 5.0f, 34.0f);
+            }
+            else if (cameraMode == 2) // [3] Top-Down Park: lower / raise overhead height
+            {
+                targetTopDownHeight = Mathf.Clamp(targetTopDownHeight - zoomTicks * 2.5f, 8.0f, 38.0f);
+            }
+            else if (cameraMode == 9) // [0] Front 3/4 Showcase: zoom closer / farther from coach
+            {
+                targetShowcaseZoomScale = Mathf.Clamp(targetShowcaseZoomScale - zoomTicks * 0.14f, 0.42f, 1.85f);
+            }
+            else // [1] Cockpit, [4] Roof, [5] Right Lean, [6] Left Flank, [7] Bumper, [8] Drive-By, [9] VIP Cabin: optical FOV zoom
+            {
+                float baseFov = GetBaseCameraFov();
+                float minOffset = 26f - baseFov;
+                float maxOffset = 98f - baseFov;
+                targetFovZoomOffset = Mathf.Clamp(targetFovZoomOffset - zoomTicks * 5.5f, minOffset, maxOffset);
+            }
         }
 
         private void PlaceDriveByTripodAhead()
@@ -701,8 +776,7 @@ namespace KenyaStreetSim
                 var r = gpsScreen.GetComponent<Renderer>();
                 if (r != null)
                 {
-                    var gpsMat = new Material(unlitShader);
-                    gpsMat.mainTexture = rtGpsMap;
+                    var gpsMat = new Material(unlitShader) { mainTexture = rtGpsMap };
                     if (gpsMat.HasProperty("_BaseMap")) gpsMat.SetTexture("_BaseMap", rtGpsMap);
                     if (gpsMat.HasProperty("_BaseColor")) gpsMat.SetColor("_BaseColor", Color.white);
                     r.sharedMaterial = gpsMat;
@@ -729,24 +803,35 @@ namespace KenyaStreetSim
                 var r = cctvScreen.GetComponent<Renderer>();
                 if (r != null)
                 {
-                    var cctvMat = new Material(unlitShader);
-                    cctvMat.mainTexture = rtRearCctv;
+                    var cctvMat = new Material(unlitShader) { mainTexture = rtRearCctv };
                     if (cctvMat.HasProperty("_BaseMap")) cctvMat.SetTexture("_BaseMap", rtRearCctv);
                     if (cctvMat.HasProperty("_BaseColor")) cctvMat.SetColor("_BaseColor", Color.white);
                     r.sharedMaterial = cctvMat;
                 }
             }
 
-            // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS + PHYSICAL 3D MIRROR GLASS ON COBRA MIRRORS!
-            rtMirrorR = new RenderTexture(320, 512, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear };
-            rtMirrorL = new RenderTexture(320, 512, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear };
+            // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS BOUND DIRECTLY TO BUILT-IN 3D COBRA MIRROR GLASS MESHES!
+            rtMirrorR = new RenderTexture(384, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear };
+            rtMirrorL = new RenderTexture(384, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear };
 
-            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", new Vector3( 1.62f, 2.58f, 6.42f), Quaternion.Euler(5.5f, 174.0f, 0f), rtMirrorR);
-            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", new Vector3(-1.62f, 2.58f, 6.42f), Quaternion.Euler(5.5f, 186.0f, 0f), rtMirrorL);
+            Transform mirGlassR = FindChildDeep("MirrorGlass_R");
+            Transform mirGlassL = FindChildDeep("MirrorGlass_L");
+            var rendR = mirGlassR ? mirGlassR.GetComponent<Renderer>() : null;
+            var rendL = mirGlassL ? mirGlassL.GetComponent<Renderer>() : null;
 
-            // Physical 3D reflective mirror glass quads bolted directly onto the rear faces of BOTH white cobra mirrors!
-            CreatePhysicalMirrorQuad("LiveMirrorGlass_R", new Vector3( 1.592f, 2.58f, 6.665f), Quaternion.Euler(0f, -14f, 0f), rtMirrorR, unlitShader);
-            CreatePhysicalMirrorQuad("LiveMirrorGlass_L", new Vector3(-1.592f, 2.58f, 6.665f), Quaternion.Euler(0f,  14f, 0f), rtMirrorL, unlitShader);
+            Vector3 camPosR = rendR != null
+                ? transform.InverseTransformPoint(rendR.bounds.center) + new Vector3(0.08f, 0f, -0.18f)
+                : new Vector3(1.56f, 2.12f, 5.88f);
+            Vector3 camPosL = rendL != null
+                ? transform.InverseTransformPoint(rendL.bounds.center) + new Vector3(-0.08f, 0f, -0.18f)
+                : new Vector3(-1.52f, 2.34f, 6.72f);
+
+            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(4.0f, 173.5f, 0f), rtMirrorR);
+            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(4.0f, 186.5f, 0f), rtMirrorL);
+
+            Shader mirrorUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? unlitShader;
+            BindLiveMirrorMesh(mirGlassR, rtMirrorR, mirrorUnlit);
+            BindLiveMirrorMesh(mirGlassL, rtMirrorL, mirrorUnlit);
 
             // Render initial frame right away so mirrors/GPS/CCTV are live on Frame 1!
             RenderUtilityCameras();
@@ -768,30 +853,24 @@ namespace KenyaStreetSim
             return c;
         }
 
-        private void CreatePhysicalMirrorQuad(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt, Shader unlitShader)
+        private void BindLiveMirrorMesh(Transform glassMesh, RenderTexture rt, Shader mirrorShader)
         {
-            var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            q.name = nm;
-            DestroyImmediate(q.GetComponent<Collider>());
-            q.transform.SetParent(transform, false);
-            q.transform.localPosition = localPos;
-            q.transform.localRotation = localRot;
-            // Quad faces -Z (toward driver!), scale.x negative flips UV horizontally for true mirror reflection!
-            q.transform.localScale = new Vector3(-0.145f, 0.475f, 1f);
-            var mat = new Material(unlitShader);
-            mat.mainTexture = rt;
+            if (glassMesh == null) return;
+            var rend = glassMesh.GetComponent<Renderer>();
+            if (rend == null) return;
+            var mat = new Material(mirrorShader) { mainTexture = rt };
             if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", rt);
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
-            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Off);
-            q.GetComponent<Renderer>().sharedMaterial = mat;
+            if (mat.HasProperty("_Cull")) mat.SetFloat("_Cull", (float)CullMode.Back);
+            rend.sharedMaterial = mat;
         }
 
         private void RenderUtilityCameras()
         {
-            if (camMirrorR != null) camMirrorR.Render();
-            if (camMirrorL != null) camMirrorL.Render();
-            if (camGpsMap != null) camGpsMap.Render();
-            if (camRearCctv != null) camRearCctv.Render();
+            if (camMirrorR) camMirrorR.Render();
+            if (camMirrorL) camMirrorL.Render();
+            if (camGpsMap) camGpsMap.Render();
+            if (camRearCctv) camRearCctv.Render();
         }
 
         private Transform FindChildDeep(string targetName)
@@ -801,12 +880,9 @@ namespace KenyaStreetSim
             return null;
         }
 
-        private void ApplyCameraFov()
+        private float GetBaseCameraFov()
         {
-            if (mainCam == null) mainCam = Camera.main;
-            if (mainCam == null) return;
-            mainCam.nearClipPlane = 0.05f;
-            mainCam.fieldOfView = cameraMode switch
+            return cameraMode switch
             {
                 0 => 79f, // [1] Wide Panoramic Real-Bus ETS2 RHD Executive Cockpit (full dash, wheel, dual windshields & top ENA name!)
                 1 => 56f, // [2] ETS2 Behind-Coach Follow Chase (360 Orbit)
@@ -819,8 +895,16 @@ namespace KenyaStreetSim
                 8 => 64f, // [9] Executive 2+1 VIP Cabin & Bus TVs
                 _ => 44f  // [0] Real-Photo Front-Right 3/4 Showcase
             };
+        }
+
+        private void ApplyCameraFov()
+        {
+            if (mainCam == null) mainCam = Camera.main;
+            if (mainCam == null) return;
+            mainCam.nearClipPlane = 0.05f;
+            mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             // Hide driver's own seat backrest ONLY when seated inside ETS2 Cockpit POV (prevents headrest clipping!)
-            if (driverSeatMeshObj != null) driverSeatMeshObj.SetActive(cameraMode != 0);
+            if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0);
         }
 
         private void ApplyTimeOfDayPreset()
@@ -890,9 +974,9 @@ namespace KenyaStreetSim
             bool rightSig = rightIndActive && blink;
             bool hazBlink = hazActive && blink;
 
-            Color amberEmit    = new Color(1.00f, 0.50f, 0.02f);
-            Color amberBaseOn  = new Color(1.00f, 0.68f, 0.06f);
-            Color amberBaseOff = new Color(0.32f, 0.13f, 0.02f);
+            Color amberEmit    = new(1.00f, 0.50f, 0.02f);
+            Color amberBaseOn  = new(1.00f, 0.68f, 0.06f);
+            Color amberBaseOff = new(0.32f, 0.13f, 0.02f);
 
             // 1. REAL 3D FRONT & REAR INDEPENDENT LEFT [Q], RIGHT [E] & 4-WAY HAZARD [Z] TURN INDICATORS!
             SetLampMatList(turnLeftMats,  amberEmit, leftSig  ? 6.5f : 0.0f, leftSig  ? amberBaseOn : amberBaseOff);
@@ -924,7 +1008,7 @@ namespace KenyaStreetSim
             SetLampMatList(drlMats, new Color(0.96f, 0.98f, 1.0f), headOn ? 5.8f : (parkOn ? 4.6f : 0.5f),
                 parkOn ? Color.white : new Color(0.58f, 0.65f, 0.74f));
 
-            Color redEmit = new Color(1.0f, 0.04f, 0.02f);
+            Color redEmit = new(1.0f, 0.04f, 0.02f);
             SetLampMatList(tailParkMats, redEmit, braking ? 6.5f : (parkOn ? 2.2f : 0.0f),
                 braking ? new Color(1.0f, 0.12f, 0.05f) : (parkOn ? new Color(0.72f, 0.04f, 0.02f) : new Color(0.20f, 0.02f, 0.02f)));
             SetLampMatList(thirdBrakeMats, redEmit, braking ? 7.0f : 0.0f,
@@ -1007,7 +1091,9 @@ namespace KenyaStreetSim
         private void HandleExtraKeys()
         {
             bool camNext = false, recenter = false, toggleBar = false, drvDoorKey = false, drvWinKey = false;
-            bool sideLKey = false, topLKey = false, mirrorHudKey = false, advisorKey = false, todKey = false, lookToggleKey = false;
+            bool sideLKey = false, topLKey = false, mirrorHudKey = false, advisorKey = false, todKey = false;
+            bool lookToggleKey = false, escDisengageKey = false;
+            float keyZoomTicks = 0f;
             int directCam = -1;
 
 #if ENABLE_INPUT_SYSTEM
@@ -1021,10 +1107,13 @@ namespace KenyaStreetSim
                 advisorKey = kb.f3Key.wasPressedThisFrame;
                 drvWinKey = kb.f4Key.wasPressedThisFrame;
                 lookToggleKey = kb.tabKey.wasPressedThisFrame;
+                escDisengageKey = kb.escapeKey.wasPressedThisFrame;
                 drvDoorKey = kb.fKey.wasPressedThisFrame;
                 sideLKey = kb.gKey.wasPressedThisFrame;
                 topLKey = kb.tKey.wasPressedThisFrame;
                 todKey = kb.bKey.wasPressedThisFrame;
+                if (kb.equalsKey.isPressed || kb.numpadPlusKey.isPressed) keyZoomTicks += Time.unscaledDeltaTime * 5.0f;
+                if (kb.minusKey.isPressed || kb.numpadMinusKey.isPressed) keyZoomTicks -= Time.unscaledDeltaTime * 5.0f;
                 if (kb.digit1Key.wasPressedThisFrame) directCam = 0;
                 else if (kb.digit2Key.wasPressedThisFrame) directCam = 1;
                 else if (kb.digit3Key.wasPressedThisFrame) directCam = 2;
@@ -1044,10 +1133,13 @@ namespace KenyaStreetSim
             advisorKey = Input.GetKeyDown(KeyCode.F3);
             drvWinKey = Input.GetKeyDown(KeyCode.F4);
             lookToggleKey = Input.GetKeyDown(KeyCode.Tab);
+            escDisengageKey = Input.GetKeyDown(KeyCode.Escape);
             drvDoorKey = Input.GetKeyDown(KeyCode.F);
             sideLKey = Input.GetKeyDown(KeyCode.G);
             topLKey = Input.GetKeyDown(KeyCode.T);
             todKey = Input.GetKeyDown(KeyCode.B);
+            if (Input.GetKey(KeyCode.Equals) || Input.GetKey(KeyCode.KeypadPlus)) keyZoomTicks += Time.unscaledDeltaTime * 5.0f;
+            if (Input.GetKey(KeyCode.Minus) || Input.GetKey(KeyCode.KeypadMinus)) keyZoomTicks -= Time.unscaledDeltaTime * 5.0f;
             if (Input.GetKeyDown(KeyCode.Alpha1)) directCam = 0;
             else if (Input.GetKeyDown(KeyCode.Alpha2)) directCam = 1;
             else if (Input.GetKeyDown(KeyCode.Alpha3)) directCam = 2;
@@ -1062,9 +1154,11 @@ namespace KenyaStreetSim
 
             if (directCam >= 0) SetCameraMode(directCam);
             else if (camNext) SetCameraMode(cameraMode + 1);
-            if (recenter) { lookYaw = 0f; lookPitch = 0f; orbitYaw = 0f; orbitPitch = 11f; }
+            if (recenter) ResetCameraViewAndZoom();
             if (toggleBar) showControlBar = !showControlBar;
-            if (lookToggleKey) ets2MouseLook = !ets2MouseLook;
+            if (lookToggleKey) SetMouseLookEnabled(!ets2MouseLook);
+            if (escDisengageKey && ets2MouseLook) SetMouseLookEnabled(false);
+            if (Mathf.Abs(keyZoomTicks) > 0.0005f) ApplyZoomDelta(keyZoomTicks);
             if (mirrorHudKey) ToggleMirrorHud();
             if (advisorKey) ToggleRouteAdvisor();
             if (drvDoorKey) ToggleDriverDoor();
@@ -1190,54 +1284,158 @@ namespace KenyaStreetSim
             }
         }
 
+        private bool IsPointerOverHud(Vector2 mousePos)
+        {
+            if (showControlBar && mousePos.y <= 44f) return true;
+            if (mousePos.y >= Screen.height - 58f && mousePos.x <= 830f) return true;
+            if (showRouteAdvisor && mousePos.x >= Screen.width - 324f && mousePos.y <= (showControlBar ? 164f : 138f)) return true;
+            return false;
+        }
+
         private void LateUpdate()
         {
             if (mainCam == null) mainCam = Camera.main;
             if (mainCam == null) return;
 
-            bool rmb = false, lmb = false, rmbDown = false;
+            float dt = Time.deltaTime;
+            float udt = Time.unscaledDeltaTime;
+            if (scrollSuppressLookTimer > 0f) scrollSuppressLookTimer = Mathf.Max(0f, scrollSuppressLookTimer - udt);
+            if (lookToastTimer > 0f) lookToastTimer = Mathf.Max(0f, lookToastTimer - udt);
+
+            bool rmb = false, rmbDown = false, rmbUp = false;
+            bool lmb = false, lmbDown = false, lmbUp = false;
             Vector2 delta = Vector2.zero;
-            Vector2 mousePos = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
-            float scroll = 0f;
+            Vector2 mousePos = new(Screen.width * 0.5f, Screen.height * 0.5f);
+            float scrollTicks = 0f;
+
 #if ENABLE_INPUT_SYSTEM
             var mouse = Mouse.current;
             if (mouse != null)
             {
                 rmb = mouse.rightButton.isPressed;
                 rmbDown = mouse.rightButton.wasPressedThisFrame;
+                rmbUp = mouse.rightButton.wasReleasedThisFrame;
                 lmb = mouse.leftButton.isPressed;
+                lmbDown = mouse.leftButton.wasPressedThisFrame;
+                lmbUp = mouse.leftButton.wasReleasedThisFrame;
                 delta = mouse.delta.ReadValue();
                 mousePos = mouse.position.ReadValue();
-                scroll = mouse.scroll.ReadValue().y * 0.004f;
+                float rawScroll = mouse.scroll.ReadValue().y;
+                // Unity 6 UniformAcrossAllPlatforms reports ~1.0 per wheel notch (~0.15-1.5 per touchpad pinch step);
+                // normalize raw Win32 WHEEL_DELTA (>=24) gracefully if a driver bypasses uniform scaling.
+                scrollTicks = Mathf.Abs(rawScroll) >= 24f ? (rawScroll / 120f) : rawScroll;
+            }
+            // Direct 2-finger touchscreen pinch-to-zoom support if a touch digitizer is active!
+            var touch = Touchscreen.current;
+            if (touch != null && touch.touches.Count >= 2 && touch.touches[0].press.isPressed && touch.touches[1].press.isPressed)
+            {
+                float dNow = Vector2.Distance(touch.touches[0].position.ReadValue(), touch.touches[1].position.ReadValue());
+                if (prevTouchPinchDist > 0f)
+                {
+                    float pinchDelta = (dNow - prevTouchPinchDist) / 48f;
+                    if (Mathf.Abs(pinchDelta) > 0.002f) scrollTicks += pinchDelta;
+                }
+                prevTouchPinchDist = dNow;
+            }
+            else
+            {
+                prevTouchPinchDist = -1f;
             }
 #else
             rmb = Input.GetMouseButton(1);
             rmbDown = Input.GetMouseButtonDown(1);
+            rmbUp = Input.GetMouseButtonUp(1);
             lmb = Input.GetMouseButton(0);
+            lmbDown = Input.GetMouseButtonDown(0);
+            lmbUp = Input.GetMouseButtonUp(0);
             delta = new Vector2(Input.GetAxis("Mouse X") * 12f, Input.GetAxis("Mouse Y") * 12f);
             mousePos = Input.mousePosition;
-            scroll = Input.GetAxis("Mouse ScrollWheel") * 4f;
+            scrollTicks = Input.GetAxis("Mouse ScrollWheel") * 10f;
 #endif
-            // Direct ETS2 mouse & laptop touchpad look whenever pointer is inside viewport & above the bottom HUD bar!
-            bool pointerInView = mousePos.x >= 0f && mousePos.x <= Screen.width && mousePos.y > (showControlBar ? 46f : 0f) && mousePos.y <= Screen.height;
-            bool validDelta = Time.frameCount > 4 && delta.sqrMagnitude < 4000f;
-            bool freeLookActive = validDelta && ((ets2MouseLook && pointerInView && !lmb) || rmb);
-            if (rmbDown && cameraMode != 1) { lookYaw = 0f; lookPitch = 0f; }
+            // Fallback to IMGUI EventType.ScrollWheel (captures Windows Precision Touchpad Ctrl+Scroll pinch reliably!)
+            if (Mathf.Abs(scrollTicks) < 0.001f && Mathf.Abs(pendingGuiScroll) > 0.001f)
+                scrollTicks = pendingGuiScroll;
+            pendingGuiScroll = 0f;
+
+            bool pointerInViewport = mousePos.x >= 0f && mousePos.x <= Screen.width && mousePos.y >= 0f && mousePos.y <= Screen.height;
+            bool pointerInView = pointerInViewport && !IsPointerOverHud(mousePos);
+
+            // Apply universal touchpad-pinch / scroll zoom in EVERY camera mode whenever pointer is inside viewport!
+            if (pointerInViewport && Mathf.Abs(scrollTicks) > 0.0005f)
+            {
+                ApplyZoomDelta(scrollTicks);
+            }
+
+            // ONE-TAP DISENGAGE / TOGGLE for mouse & laptop touchpad look (strictly above bottom HUD bar & off HUD panels)!
+            // Single quick tap (<=0.32s, <=12px drift) disengages continuous mouse/touchpad activity immediately.
+            // Deliberate click-and-drag (>12px) orbits smoothly without toggling free-look!
+            if (lmbDown && pointerInView)
+            {
+                lmbTapCandidate = true;
+                lmbPressTime = Time.unscaledTime;
+                lmbPressPos = mousePos;
+            }
+            if (lmb && lmbTapCandidate && (mousePos - lmbPressPos).sqrMagnitude > 144f)
+            {
+                lmbTapCandidate = false;
+            }
+            if (lmbUp)
+            {
+                if (lmbTapCandidate && (Time.unscaledTime - lmbPressTime) <= 0.32f && pointerInView)
+                {
+                    SetMouseLookEnabled(!ets2MouseLook);
+                }
+                lmbTapCandidate = false;
+            }
+
+            // Right-click quick tap recenters view & zoom cleanly; RMB-hold-drag provides instant temporary look even when disengaged!
+            if (rmbDown && pointerInView)
+            {
+                rmbTapCandidate = true;
+                rmbPressTime = Time.unscaledTime;
+                rmbPressPos = mousePos;
+            }
+            if (rmb && rmbTapCandidate && (mousePos - rmbPressPos).sqrMagnitude > 100f)
+            {
+                rmbTapCandidate = false;
+            }
+            if (rmbUp)
+            {
+                if (rmbTapCandidate && (Time.unscaledTime - rmbPressTime) <= 0.28f && pointerInView)
+                {
+                    ResetCameraViewAndZoom();
+                }
+                rmbTapCandidate = false;
+            }
+
+            // Smooth exponential damping for all zoom parameters (silky touchpad pinch / wheel zoom!)
+            float zoomAlpha = 1f - Mathf.Exp(-12f * Mathf.Max(dt, 0.001f));
+            orbitDist = Mathf.Lerp(orbitDist, targetOrbitDist, zoomAlpha);
+            topDownHeight = Mathf.Lerp(topDownHeight, targetTopDownHeight, zoomAlpha);
+            showcaseZoomScale = Mathf.Lerp(showcaseZoomScale, targetShowcaseZoomScale, zoomAlpha);
+            fovZoomOffset = Mathf.Lerp(fovZoomOffset, targetFovZoomOffset, zoomAlpha);
+
+            bool validDelta = Time.frameCount > 4 && delta.sqrMagnitude < 4000f && scrollSuppressLookTimer <= 0f;
+            bool rmbDrag = rmb && !rmbTapCandidate;
+            bool lmbDrag = lmb && !lmbTapCandidate;
+            bool freeLookActive = validDelta && ((ets2MouseLook && pointerInView && !lmb) || rmbDrag);
 
             if (!chaseHeadingInit)
             {
                 chaseHeadingYaw = transform.eulerAngles.y;
+                chaseSmoothY = transform.position.y;
                 chaseHeadingInit = true;
             }
-            chaseHeadingYaw = Mathf.SmoothDampAngle(chaseHeadingYaw, transform.eulerAngles.y, ref chaseYawVel, 0.22f);
+            chaseHeadingYaw = Mathf.SmoothDampAngle(chaseHeadingYaw, transform.eulerAngles.y, ref chaseYawVel, 0.24f);
+            chaseSmoothY = Mathf.Lerp(chaseSmoothY, transform.position.y, 1f - Mathf.Exp(-2.2f * dt));
 
             if (cameraMode == 0 && cockpitCameraAnchor != null)
             {
-                // [1] Commanding Forward-Balanced ETS2 RHD Driver Cockpit (mouse/touchpad look left/right like ETS2!)
+                // [1] Commanding Forward-Balanced ETS2 RHD Driver Cockpit (mouse/touchpad look left/right + smooth zoom!)
                 if (freeLookActive)
                 {
-                    float sensX = rmb ? 0.24f : 0.16f;
-                    float sensY = rmb ? 0.16f : 0.10f;
+                    float sensX = rmbDrag ? 0.24f : 0.16f;
+                    float sensY = rmbDrag ? 0.16f : 0.10f;
                     lookYaw = Mathf.Clamp(lookYaw + delta.x * sensX, -110f, 110f);
                     lookPitch = Mathf.Clamp(lookPitch - delta.y * sensY, -24f, 22f);
                 }
@@ -1245,36 +1443,42 @@ namespace KenyaStreetSim
                 mainCam.transform.position = cockpitCameraAnchor.position + airOffset;
                 mainCam.transform.rotation = cockpitCameraAnchor.rotation
                     * Quaternion.Euler(lookPitch + seatPitchNod, lookYaw + steerLookYaw, seatRollLean);
+                mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
             else if (cameraMode == 1)
             {
-                // [2] Official ETS2 Behind-Coach Follow Chase Cam (locked to interpolated coach = ZERO jitter + 360 orbit!)
-                if (rmb || lmb || (ets2MouseLook && pointerInView && Mathf.Abs(delta.x) + Mathf.Abs(delta.y) > 0.01f))
+                // [2] Official ETS2 Behind-Coach Follow Chase Cam (360 orbit + smooth pinch/scroll distance zoom!)
+                bool orbitActive = validDelta && ((ets2MouseLook && pointerInView && !lmb) || rmbDrag || lmbDrag);
+                if (orbitActive)
                 {
-                    float sens = (rmb || lmb) ? 0.30f : 0.18f;
+                    float sens = (rmbDrag || lmbDrag) ? 0.30f : 0.18f;
                     orbitYaw += delta.x * sens;
                     orbitPitch = Mathf.Clamp(orbitPitch - delta.y * (sens * 0.72f), -4f, 52f);
                 }
-                orbitDist = Mathf.Clamp(orbitDist - scroll * 2.5f, 9.0f, 26.0f);
                 Quaternion q = Quaternion.Euler(orbitPitch, chaseHeadingYaw + orbitYaw, 0f);
-                Vector3 pivot = transform.position + Vector3.up * 2.25f;
+                // Keep chase pivot Y gently road-damped so the coach's plush pneumatic air-ride springing is visibly smooth from outside!
+                Vector3 pivot = new(transform.position.x, chaseSmoothY + 2.25f, transform.position.z);
                 Vector3 desired = pivot - (q * Vector3.forward) * orbitDist;
                 desired.y = Mathf.Max(0.85f, desired.y);
                 mainCam.transform.position = desired;
                 mainCam.transform.LookAt(pivot + (Quaternion.Euler(0f, chaseHeadingYaw, 0f) * Vector3.forward) * 2.5f);
+                mainCam.fieldOfView = GetBaseCameraFov();
             }
             else if (cameraMode == 2)
             {
-                // [3] Official ETS2 Top-Down Overhead Parking / Terminal Maneuver Cam
+                // [3] Official ETS2 Top-Down Overhead Parking / Terminal Maneuver Cam (zoomable height!)
                 Quaternion hq = Quaternion.Euler(0f, chaseHeadingYaw, 0f);
-                mainCam.transform.position = transform.position + hq * new Vector3(0f, 19.5f, -5.5f);
+                float backOff = -5.5f * (topDownHeight / 19.5f);
+                mainCam.transform.position = transform.position + hq * new Vector3(0f, topDownHeight, backOff);
                 mainCam.transform.LookAt(transform.position + hq * new Vector3(0f, 1.0f, 0.5f));
+                mainCam.fieldOfView = GetBaseCameraFov();
             }
             else if (cameraMode == 3)
             {
                 // [4] Official ETS2 Roof-Top Highway Cam
                 mainCam.transform.position = transform.TransformPoint(new Vector3(0f, 4.18f, 4.4f));
                 mainCam.transform.rotation = transform.rotation * Quaternion.Euler(7.5f, 0f, 0f);
+                mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
             else if (cameraMode == 4)
             {
@@ -1286,6 +1490,7 @@ namespace KenyaStreetSim
                 }
                 mainCam.transform.position = transform.TransformPoint(new Vector3(1.62f, 2.22f, 5.10f));
                 mainCam.transform.rotation = transform.rotation * Quaternion.Euler(9.5f + lookPitch, 173.5f + lookYaw, 0f);
+                mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
             else if (cameraMode == 5)
             {
@@ -1297,12 +1502,14 @@ namespace KenyaStreetSim
                 }
                 mainCam.transform.position = transform.TransformPoint(new Vector3(-1.62f, 2.22f, 5.10f));
                 mainCam.transform.rotation = transform.rotation * Quaternion.Euler(9.5f + lookPitch, 186.5f + lookYaw, 0f);
+                mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
             else if (cameraMode == 6)
             {
                 // [7] Official ETS2 Front Bumper Highway Dashcam (right above KDL 166V)
                 mainCam.transform.position = transform.TransformPoint(new Vector3(0f, 1.12f, 7.12f));
                 mainCam.transform.rotation = transform.rotation * Quaternion.Euler(2.0f, 0f, 0f);
+                mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
             else if (cameraMode == 7)
             {
@@ -1318,7 +1525,8 @@ namespace KenyaStreetSim
                 Vector3 focusTarget = transform.position + Vector3.up * 1.85f;
                 mainCam.transform.LookAt(focusTarget);
                 float dist = Vector3.Distance(driveByWorldPos, focusTarget);
-                mainCam.fieldOfView = Mathf.Clamp(Mathf.Lerp(54f, 36f, Mathf.InverseLerp(10f, 52f, dist)), 36f, 54f);
+                float autoFov = Mathf.Clamp(Mathf.Lerp(54f, 36f, Mathf.InverseLerp(10f, 52f, dist)), 36f, 54f);
+                mainCam.fieldOfView = Mathf.Clamp(autoFov + fovZoomOffset, 22f, 82f);
             }
             else if (cameraMode == 8 && cabinCameraAnchor != null)
             {
@@ -1330,12 +1538,18 @@ namespace KenyaStreetSim
                 }
                 mainCam.transform.position = cabinCameraAnchor.position;
                 mainCam.transform.rotation = cabinCameraAnchor.rotation * Quaternion.Euler(lookPitch, lookYaw, 0f);
+                mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
             else if (frontShowcaseAnchor != null)
             {
-                // [0] Real-Photo Front-Right 3/4 Highway Showcase Cam
-                mainCam.transform.position = frontShowcaseAnchor.position;
-                mainCam.transform.LookAt(transform.TransformPoint(new Vector3(0f, 1.85f, 0.2f)));
+                // [0] Real-Photo Front-Right 3/4 Highway Showcase Cam (pinch/scroll smoothly zooms closer or wider!)
+                Vector3 targetPt = transform.TransformPoint(new Vector3(0f, 1.85f, 0.2f));
+                Vector3 ray = frontShowcaseAnchor.position - targetPt;
+                Vector3 zoomedPos = targetPt + ray * showcaseZoomScale;
+                zoomedPos.y = Mathf.Max(0.85f, zoomedPos.y);
+                mainCam.transform.position = zoomedPos;
+                mainCam.transform.LookAt(targetPt);
+                mainCam.fieldOfView = GetBaseCameraFov();
             }
 
             // Render live Mirrors, GPS Map & Rear CCTV in LateUpdate (in phase with interpolated bus transform = zero mirror jitter!)
@@ -1387,7 +1601,7 @@ namespace KenyaStreetSim
         {
             if (rt == null) return;
             GUI.DrawTexture(frame, texBorder);
-            Rect inner = new Rect(frame.x + 4f, frame.y + 18f, frame.width - 8f, frame.height - 22f);
+            Rect inner = new(frame.x + 4f, frame.y + 18f, frame.width - 8f, frame.height - 22f);
             // Horizontally mirrored UV (1 -> 0) so reflection behaves just like a real glass coach mirror!
             GUI.DrawTextureWithTexCoords(inner, rt, new Rect(1f, 0f, -1f, 1f));
             GUI.Label(new Rect(frame.x, frame.y + 1f, frame.width, 16f), label, mirrorTitleStyle);
@@ -1396,6 +1610,17 @@ namespace KenyaStreetSim
         private void OnGUI()
         {
             if (bus == null) return;
+
+            // Capture Windows Precision Touchpad pinch-to-zoom (Ctrl+ScrollWheel) & two-finger scroll via IMGUI Event
+            // so Unity Editor Game View never hijacks the pinch gesture!
+            Event ev = Event.current;
+            if (ev != null && ev.type == EventType.ScrollWheel)
+            {
+                // IMGUI delta.y is negative when enlarging / scrolling up -> invert so positive = Zoom IN!
+                pendingGuiScroll += -ev.delta.y / 3.0f;
+                if (ev.control) ev.Use();
+            }
+
             EnsureStyles();
 
             // ETS2 [F2] Live Left & Right Side Wing Mirror Overlays (shown in Cockpit view!)
@@ -1422,10 +1647,17 @@ namespace KenyaStreetSim
             };
             string todLabel = lightingPreset == 0 ? "DAY" : (lightingPreset == 1 ? "SUNSET" : "NIGHT");
             string ltLabel = bus.LightStage == 0 ? "OFF" : (bus.LightStage == 1 ? "PARK" : "HEAD");
+            string lookBadge = ets2MouseLook ? "<color=#42FF7A><b>LOOK:ON</b></color>" : "<color=#FF9944><b>LOOK:OFF</b></color>";
             string info =
-                $"<b>ENA COACH • MARCOPOLO G7 (KDL 166V • SCANIA K410 6x2)</b>  |  Cam [C / 1-0]: <color=#FFD24A><b>{camLabel}</b></color>  |  Sky: <b>{todLabel}</b>\n" +
-                $"W/S Drive • A/D Steer • Mouse/Touchpad Look • [V]/RMB Center • [Q/E/Z] Signals • [L] Lights({ltLabel}) • [TAB] Look";
-            GUI.Box(new Rect(12f, 10f, Mathf.Min(Screen.width - 24f, 790f), 44f), info, panelStyle);
+                $"<b>ENA COACH • MARCOPOLO G7 (KDL 166V • SCANIA K440 6x2 • 12-SPD)</b>  |  Cam [C / 1-0]: <color=#FFD24A><b>{camLabel}</b></color>  |  {lookBadge}  |  Sky: <b>{todLabel}</b>\n" +
+                $"W/S Drive • A/D Steer • <b>Tap/[TAB]</b> Toggle Look • <b>Pinch/Scroll/+-</b> Zoom • [V]/RMB Center • [L] Lights({ltLabel})";
+            GUI.Box(new Rect(12f, 10f, Mathf.Min(Screen.width - 24f, 900f), 44f), info, panelStyle);
+
+            if (lookToastTimer > 0f && !string.IsNullOrEmpty(lookToastText))
+            {
+                GUI.Box(new Rect(12f, 58f, Mathf.Min(Screen.width - 24f, 540f), 26f),
+                    $"<size=11><color=#FFD24A><b>{lookToastText}</b></color></size>", panelStyle);
+            }
 
             // OFFICIAL ETS2 BOTTOM-RIGHT ROUTE ADVISOR / TELEMETRY PANEL ([F3] toggle)!
             if (showRouteAdvisor)
@@ -1468,7 +1700,7 @@ namespace KenyaStreetSim
 
             GUIStyle ltStyle = bus.LightStage == 2 ? btnOnStyle : (bus.LightStage == 1 ? btnAmberStyle : btnOffStyle);
             Btn("CAM[C]", 54f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
-            Btn("LOOK[TAB]", 74f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => ets2MouseLook = !ets2MouseLook);
+            Btn("LOOK[TAB]", 74f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => SetMouseLookEnabled(!ets2MouseLook));
             Btn("MIR[F2]", 58f, showEts2MirrorHud ? btnOnStyle : btnOffStyle, ToggleMirrorHud);
             Btn($"LT:{ltLabel}[L]", 78f, ltStyle, bus.ToggleHeadlights);
             Btn("◄[Q]", 40f, (bus.IndicatorState == -1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == -1 ? btnOnStyle : btnOffStyle), bus.ToggleLeftSignal);
