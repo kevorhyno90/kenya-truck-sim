@@ -243,8 +243,8 @@ namespace KenyaStreetSim.Editor
             if (rig.steeringWheelPivot != null)
             {
                 Vector3 swLoc = root.transform.InverseTransformPoint(rig.steeringWheelPivot.position);
-                cockpitAnchor.localPosition = new Vector3(swLoc.x - 0.02f, swLoc.y + 0.44f, swLoc.z - 0.72f);
-                cockpitAnchor.localRotation = Quaternion.Euler(13.5f, 0f, 0f);
+                cockpitAnchor.localPosition = new Vector3(swLoc.x, swLoc.y + 0.54f, swLoc.z - 0.60f);
+                cockpitAnchor.localRotation = Quaternion.Euler(10.2f, 0f, 0f);
             }
             else
             {
@@ -424,14 +424,14 @@ namespace KenyaStreetSim.Editor
             var wc = wcGo.AddComponent<WheelCollider>();
             wc.mass = 110f;
             wc.radius = radius;
-            wc.suspensionDistance = 0.28f;
-            wc.wheelDampingRate = 0.06f;
+            wc.suspensionDistance = 0.30f;
+            wc.wheelDampingRate = 0.28f;
             wc.forceAppPointDistance = 0.28f;
 
             var spring = wc.suspensionSpring;
-            spring.spring = isSteer ? 118000f : 132000f;
-            spring.damper = 13500f;
-            spring.targetPosition = 0.48f;
+            spring.spring = isSteer ? 108000f : 118000f;
+            spring.damper = 16500f;
+            spring.targetPosition = 0.46f;
             wc.suspensionSpring = spring;
 
             var fwd = wc.forwardFriction;

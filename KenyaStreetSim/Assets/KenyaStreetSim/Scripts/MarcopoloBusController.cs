@@ -93,6 +93,7 @@ namespace KenyaStreetSim
         public Material indicatorRightMat;
         public Light[] headlightBeams;
 
+        private int lightStage = 2; // 0 = OFF, 1 = PARKING/POSITION LIGHTS, 2 = HEADLIGHTS ON
         private bool headlightsOn = true;
         private bool cabinLightsOn = true;
         private bool parkingBrakeOn = false;
@@ -106,6 +107,7 @@ namespace KenyaStreetSim
         private float cruiseTargetKmh = 80f;
         private int indicatorState = 0; // -1 = Left, 0 = Off, 1 = Right, 2 = Hazard
         private bool blinkPhaseOn = false;
+        private float airRideSwellPhase = 0f;
 
         // ETS2 Dashboard Telemetry
         private float engineRpm = 680f;
@@ -119,6 +121,12 @@ namespace KenyaStreetSim
         private Quaternion[] luggageClosedRots;
         private Quaternion steerBaseRot;
 
+        // Zero-judder interpolated visual wheel state (eliminates 50 Hz WheelCollider vs 60-144 Hz frame jitter!)
+        private readonly float[] wheelSpinDeg = new float[8];
+        private readonly float[] wheelSmoothY = new float[8];
+        private readonly Vector3[] wheelBaseLocalPos = new Vector3[8];
+        private readonly bool[] wheelPosInit = new bool[8];
+
         public float CurrentSpeedKmh => busRigidbody != null ? busRigidbody.linearVelocity.magnitude * 3.6f : 0f;
         public float ForwardSpeedMs => busRigidbody != null ? Vector3.Dot(busRigidbody.linearVelocity, transform.forward) : 0f;
         public float EngineRpm => engineRpm;
@@ -129,11 +137,15 @@ namespace KenyaStreetSim
         public float SmoothedSteer => smoothedSteer;
         public float ThrottleInput => throttleInput;
         public bool IsBraking => isBraking || parkingBrakeOn;
+        public bool BrakeLightsActive => isBraking || parkingBrakeOn || (retarderStage > 0 && CurrentSpeedKmh > 5f);
+        public bool ReverseLightsActive => gearLabel == "R";
         public bool BlinkPhaseOn => blinkPhaseOn;
         public bool DoorOpen => doorOpen;
         public bool LuggageOpen => luggageOpen;
         public bool WipersOn => wipersOn;
-        public bool HeadlightsOn => headlightsOn;
+        public int LightStage => lightStage;
+        public bool ParkingLightsOn => lightStage >= 1;
+        public bool HeadlightsOn => lightStage >= 2;
         public bool CabinLightsOn => cabinLightsOn;
         public bool ParkingBrakeOn => parkingBrakeOn;
         public bool EngineRunning => engineRunning;
@@ -177,7 +189,16 @@ namespace KenyaStreetSim
         public void ToggleDoor() => doorOpen = !doorOpen;
         public void ToggleLuggage() => luggageOpen = !luggageOpen;
         public void ToggleWipers() => wipersOn = !wipersOn;
-        public void ToggleHeadlights() => headlightsOn = !headlightsOn;
+        public void ToggleHeadlights()
+        {
+            lightStage = (lightStage + 1) % 3; // ETS2 3-stage light switch: OFF -> PARKING -> HEADLIGHTS
+            headlightsOn = lightStage >= 2;
+        }
+        public void ToggleParkingLights()
+        {
+            lightStage = (lightStage == 1) ? 0 : 1;
+            headlightsOn = false;
+        }
         public void ToggleCabinLights() => cabinLightsOn = !cabinLightsOn;
         public void ToggleLeftSignal() => indicatorState = (indicatorState == -1) ? 0 : -1;
         public void ToggleRightSignal() => indicatorState = (indicatorState == 1) ? 0 : 1;
@@ -206,14 +227,38 @@ namespace KenyaStreetSim
             if (busRigidbody == null) busRigidbody = GetComponent<Rigidbody>();
             if (busRigidbody != null)
             {
-                // Low center of mass so the tall 14.5t double-decker stays planted in high-speed turns
-                busRigidbody.centerOfMass = centerOfMassOffset;
+                // Real touring coach center of mass so air-ride softly dips on braking & rolls naturally in curves
+                busRigidbody.centerOfMass = ets2CoachPhysicsMode ? new Vector3(0f, 0.36f, 0.15f) : centerOfMassOffset;
+                busRigidbody.interpolation = RigidbodyInterpolation.Interpolate;
             }
+            if (ets2CoachPhysicsMode) antiRollStiffness = 11500f;
 
-            // Ultra-low bearing wheel damping so releasing gas pedal lets the 14.5t coach coast smoothly & gradually!
+            // Configure high-precision PhysX vehicle substeps & soft plush pneumatic coach air-ride (~1.1 Hz) with ZERO chatter!
             WheelCollider[] allWcs = { wc_FL1, wc_FR1, wc_FL2, wc_FR2, wc_RL1, wc_RR1, wc_RL2, wc_RR2 };
+            Transform[] allVis = { vis_FL1, vis_FR1, vis_FL2, vis_FR2, vis_RL1, vis_RR1, vis_RL2, vis_RR2 };
             for (int i = 0; i < allWcs.Length; i++)
-                if (allWcs[i] != null) allWcs[i].wheelDampingRate = 0.04f;
+            {
+                if (allWcs[i] != null)
+                {
+                    allWcs[i].ConfigureVehicleSubsteps(5f, 12, 15);
+                    allWcs[i].wheelDampingRate = ets2CoachPhysicsMode ? 0.28f : 0.08f;
+                    if (ets2CoachPhysicsMode)
+                    {
+                        allWcs[i].suspensionDistance = 0.30f;
+                        var sp = allWcs[i].suspensionSpring;
+                        sp.spring = i < 4 ? 108000f : 118000f;
+                        sp.damper = 16500f;
+                        sp.targetPosition = 0.46f;
+                        allWcs[i].suspensionSpring = sp;
+                    }
+                }
+                if (allVis[i] != null)
+                {
+                    wheelBaseLocalPos[i] = allVis[i].localPosition;
+                    wheelSmoothY[i] = allVis[i].localPosition.y;
+                    wheelPosInit[i] = true;
+                }
+            }
 
             if (frontDoorHinge != null) doorClosedRot = frontDoorHinge.localRotation;
             if (steeringWheel != null) steerBaseRot = steeringWheel.localRotation;
@@ -251,6 +296,10 @@ namespace KenyaStreetSim
         void FixedUpdate()
         {
             HandleDriving();
+        }
+
+        void LateUpdate()
+        {
             UpdateAllWheelVisuals();
         }
 
@@ -573,6 +622,18 @@ namespace KenyaStreetSim
             {
                 busRigidbody.AddForce(-transform.up * (speedKmh * 65f), ForceMode.Force);
             }
+
+            // Plush ETS2 soft pneumatic air-ride road-swell breathing (slow 0.5-0.85 Hz floating spring, ZERO fast vibration!)
+            if (ets2CoachPhysicsMode && busRigidbody != null && speedKmh > 3f)
+            {
+                float move01 = Mathf.Clamp01((speedKmh - 3f) / 55f);
+                airRideSwellPhase += fdt * Mathf.Lerp(2.4f, 4.8f, move01);
+                float heave = (Mathf.Sin(airRideSwellPhase) * 3400f + Mathf.Sin(airRideSwellPhase * 0.61f) * 1800f) * move01;
+                float pitchSwell = Mathf.Sin(airRideSwellPhase * 0.78f + 0.9f) * 1500f * move01;
+                busRigidbody.AddForce(transform.up * heave, ForceMode.Force);
+                busRigidbody.AddForceAtPosition(transform.up * pitchSwell, transform.TransformPoint(new Vector3(0f, 0.5f, 4.5f)), ForceMode.Force);
+                busRigidbody.AddForceAtPosition(transform.up * -pitchSwell, transform.TransformPoint(new Vector3(0f, 0.5f, -4.5f)), ForceMode.Force);
+            }
         }
 
         private void ApplyAntiRollAxle(WheelCollider wL, WheelCollider wR)
@@ -583,11 +644,13 @@ namespace KenyaStreetSim
             bool groundedL = wL.GetGroundHit(out WheelHit hitL);
             bool groundedR = wR.GetGroundHit(out WheelHit hitR);
             if (groundedL)
-                travelL = (-wL.transform.InverseTransformPoint(hitL.point).y - wL.radius) / Mathf.Max(0.05f, wL.suspensionDistance);
+                travelL = Mathf.Clamp01((-wL.transform.InverseTransformPoint(hitL.point).y - wL.radius) / Mathf.Max(0.05f, wL.suspensionDistance));
             if (groundedR)
-                travelR = (-wR.transform.InverseTransformPoint(hitR.point).y - wR.radius) / Mathf.Max(0.05f, wR.suspensionDistance);
+                travelR = Mathf.Clamp01((-wR.transform.InverseTransformPoint(hitR.point).y - wR.radius) / Mathf.Max(0.05f, wR.suspensionDistance));
 
-            float antiRollForce = (travelL - travelR) * antiRollStiffness;
+            float diff = travelL - travelR;
+            if (Mathf.Abs(diff) < 0.015f) return;
+            float antiRollForce = diff * antiRollStiffness;
             if (groundedL) busRigidbody.AddForceAtPosition(wL.transform.up * -antiRollForce, wL.transform.position);
             if (groundedR) busRigidbody.AddForceAtPosition(wR.transform.up * antiRollForce, wR.transform.position);
         }
@@ -657,15 +720,33 @@ namespace KenyaStreetSim
 
         void UpdateAllWheelVisuals()
         {
-            SyncWheel(wc_FL1, vis_FL1); SyncWheel(wc_FR1, vis_FR1);
-            SyncWheel(wc_FL2, vis_FL2); SyncWheel(wc_FR2, vis_FR2);
-            SyncWheel(wc_RL1, vis_RL1); SyncWheel(wc_RR1, vis_RR1);
-            SyncWheel(wc_RL2, vis_RL2); SyncWheel(wc_RR2, vis_RR2);
+            SyncWheel(wc_FL1, vis_FL1, 0); SyncWheel(wc_FR1, vis_FR1, 1);
+            SyncWheel(wc_FL2, vis_FL2, 2); SyncWheel(wc_FR2, vis_FR2, 3);
+            SyncWheel(wc_RL1, vis_RL1, 4); SyncWheel(wc_RR1, vis_RR1, 5);
+            SyncWheel(wc_RL2, vis_RL2, 6); SyncWheel(wc_RR2, vis_RR2, 7);
         }
 
-        void SyncWheel(WheelCollider col, Transform vis)
+        void SyncWheel(WheelCollider col, Transform vis, int idx)
         {
             if (col == null || vis == null) return;
+            if (ets2CoachPhysicsMode && wheelPosInit[idx] && vis.parent != null)
+            {
+                // Lock wheel X/Z directly to interpolated coach chassis (eliminates 50 Hz WheelCollider fore-aft vibration!)
+                Vector3 basePos = wheelBaseLocalPos[idx];
+                float targetY = basePos.y - col.suspensionDistance * 0.45f;
+                if (col.GetGroundHit(out WheelHit hit))
+                {
+                    float hitLocalY = vis.parent.InverseTransformPoint(hit.point).y;
+                    targetY = Mathf.Clamp(hitLocalY + col.radius, basePos.y - col.suspensionDistance * 0.55f, basePos.y + col.suspensionDistance * 0.45f);
+                }
+                float yAlpha = 1f - Mathf.Exp(-20f * Time.deltaTime);
+                wheelSmoothY[idx] = Mathf.Lerp(wheelSmoothY[idx], targetY, yAlpha);
+                vis.localPosition = new(basePos.x, wheelSmoothY[idx], basePos.z);
+
+                wheelSpinDeg[idx] = (wheelSpinDeg[idx] + col.rpm * 6f * Time.deltaTime) % 360f;
+                vis.localRotation = Quaternion.Euler(0f, col.steerAngle, 0f) * Quaternion.Euler(wheelSpinDeg[idx], 0f, 0f);
+                return;
+            }
             col.GetWorldPose(out Vector3 pos, out Quaternion rot);
             vis.position = pos;
             vis.rotation = rot;
@@ -706,11 +787,11 @@ namespace KenyaStreetSim
 
         void UpdateLights()
         {
-            bool braking = IsBraking;
+            bool braking = BrakeLightsActive;
             blinkPhaseOn = Mathf.FloorToInt(Time.time * 2.5f) % 2 == 0;
 
-            SetEmission(headlightMat, Color.white, headlightsOn ? 4f : 0f);
-            SetEmission(taillightMat, Color.red, braking ? 6f : (headlightsOn ? 1.5f : 0f));
+            SetEmission(headlightMat, Color.white, HeadlightsOn ? 4f : (ParkingLightsOn ? 1.2f : 0f));
+            SetEmission(taillightMat, Color.red, braking ? 6f : (ParkingLightsOn ? 1.8f : 0f));
             SetEmission(cabinLightMat, new Color(1f, 0.95f, 0.85f), cabinLightsOn ? 2.5f : 0f);
 
             if (headlightBeams != null)
@@ -718,7 +799,7 @@ namespace KenyaStreetSim
                 for (int i = 0; i < headlightBeams.Length; i++)
                 {
                     if (headlightBeams[i] != null)
-                        headlightBeams[i].enabled = headlightsOn;
+                        headlightBeams[i].enabled = HeadlightsOn;
                 }
             }
 
