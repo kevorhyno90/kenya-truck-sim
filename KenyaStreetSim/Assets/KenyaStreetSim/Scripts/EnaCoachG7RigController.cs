@@ -220,7 +220,7 @@ namespace KenyaStreetSim
 
         public void CycleLightingTime()
         {
-            lightingPreset = (lightingPreset + 1) % 3;
+            lightingPreset = (lightingPreset + 1) % 4;
             ApplyTimeOfDayPreset();
         }
 
@@ -947,12 +947,18 @@ namespace KenyaStreetSim
             };
         }
 
+        private float speedFovCurrent;
+
         private void ApplyCameraFov()
         {
             if (mainCam == null) mainCam = Camera.main;
             if (mainCam == null) return;
             mainCam.nearClipPlane = 0.05f;
-            mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
+            float spd = bus != null ? bus.CurrentSpeedKmh : 0f;
+            float maxBoost = cameraMode == 0 ? 7.5f : (cameraMode == 1 || cameraMode == 6 ? 10.5f : 4.0f);
+            float targetSpeedFov = Mathf.InverseLerp(32f, 115f, spd) * maxBoost;
+            speedFovCurrent = Mathf.Lerp(speedFovCurrent, targetSpeedFov, Time.deltaTime * 4.5f);
+            mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset + speedFovCurrent, 24f, 102f);
             // Hide driver's own seat backrest ONLY when seated inside ETS2 Cockpit POV (prevents headrest clipping!)
             if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0);
         }
@@ -960,14 +966,26 @@ namespace KenyaStreetSim
         private void ApplyTimeOfDayPreset()
         {
             if (mainCam == null) mainCam = Camera.main;
-            // When driving inside the 41-Town First Kenya Map (KenyaTownStreets), let KenyaTimeOfDay drive the panoramic skybox & town lamps!
+            // When driving inside the 41-Town First Kenya Map (KenyaTownStreets), let KenyaTimeOfDay drive the panoramic skybox, NFS post-FX & town lamps!
             if (KenyaTimeOfDay.Instance != null)
             {
                 if (mainCam != null) mainCam.clearFlags = CameraClearFlags.Skybox;
-                var preset = lightingPreset == 0
-                    ? KenyaTimeOfDay.TimePreset.Day
-                    : (lightingPreset == 1 ? KenyaTimeOfDay.TimePreset.Sunset : KenyaTimeOfDay.TimePreset.Night);
-                KenyaTimeOfDay.Instance.ApplyPreset(preset);
+                float targetHour = lightingPreset switch
+                {
+                    0 => 16.45f, // GOLDEN: Signature NFS/Forza late-afternoon golden Kenyan sun!
+                    1 => 11.40f, // NOON: Bright equatorial Kenyan highland sun!
+                    2 => 18.08f, // SUNSET: Dramatic crimson-amber NFS sunset & glowing streetlights!
+                    _ => 21.40f  // NIGHT: NFS Neon Night with crisp HDR headlights, cat's-eyes & city lights!
+                };
+                KenyaTimeOfDay.Instance.SetClockHour(targetHour, silent: true);
+                if (EnaCoachKenyaMapBridge.Instance != null)
+                {
+                    if (lightingPreset == 0) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(-0.04f, 0.34f, 10f);
+                    else if (lightingPreset == 1) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(-0.08f, 0.24f, 3f);
+                    else if (lightingPreset == 2) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(0.10f, 0.56f, 20f);
+                    else EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(0.24f, 0.78f, -8f);
+                    EnaCoachKenyaMapBridge.Instance.RefreshSkyReflectionProbe();
+                }
                 return;
             }
             if (lightingPreset == 0) // Bright Kenyan Daylight
@@ -1369,6 +1387,7 @@ namespace KenyaStreetSim
             float udt = Time.unscaledDeltaTime;
             if (scrollSuppressLookTimer > 0f) scrollSuppressLookTimer = Mathf.Max(0f, scrollSuppressLookTimer - udt);
             if (lookToastTimer > 0f) lookToastTimer = Mathf.Max(0f, lookToastTimer - udt);
+            ApplyCameraFov();
 
             bool rmb = false, rmbDown = false, rmbUp = false;
             bool lmb = false, lmbDown = false, lmbUp = false;
@@ -1712,7 +1731,13 @@ namespace KenyaStreetSim
                 8 => "[9] VIP 2+1 Cabin",
                 _ => "[0] Front 3/4 Showcase"
             };
-            string todLabel = lightingPreset == 0 ? "DAY" : (lightingPreset == 1 ? "SUNSET" : "NIGHT");
+            string todLabel = lightingPreset switch
+            {
+                0 => "GOLDEN",
+                1 => "NOON",
+                2 => "SUNSET",
+                _ => "NIGHT"
+            };
             string ltLabel = bus.LightStage == 0 ? "OFF" : (bus.LightStage == 1 ? "PARK" : "HEAD");
             string lookBadge = ets2MouseLook ? "<color=#42FF7A><b>LOOK:ON</b></color>" : "<color=#FF9944><b>LOOK:OFF</b></color>";
             string info =
@@ -1740,7 +1765,9 @@ namespace KenyaStreetSim
                 string prkTag = bus.ParkingBrakeOn ? "  <color=#FF4433><b>[P]</b></color>" : "";
                 string routeHeader = EnaCoachKenyaMapBridge.IsActiveMapBridge
                     ? $"KENYA ROUTE ADVISOR • {EnaCoachKenyaMapBridge.Instance.CurrentTownLabel}"
-                    : "ETS2 ROUTE ADVISOR • NAIROBI → KISUMU";
+                    : (KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance != null
+                        ? $"NAIROBI 1:1 OSM • {KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance.CurrentSectorName}"
+                        : "ETS2 ROUTE ADVISOR • KENYA");
                 string advisorTxt =
                     $"<size=11><color=#88B4E0><b>{routeHeader}</b></color></size>\n" +
                     $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
@@ -1785,6 +1812,7 @@ namespace KenyaStreetSim
             Btn("WIN[F4]", 60f, driverWindowOpen ? btnOnStyle : btnOffStyle, ToggleDriverWindow);
             Btn("BAY[Y]", 52f, bus.LuggageOpen ? btnOnStyle : btnOffStyle, bus.ToggleLuggage);
             Btn("PRK[P]", 54f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
+            Btn($"RET:{bus.RetarderStage}[J]", 64f, bus.RetarderStage > 0 ? btnAmberStyle : btnOffStyle, bus.CycleRetarder);
             Btn($"SKY:{todLabel}[B]", 100f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
             Btn("HRN[H]", 54f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
             Btn(bus.IsManualGear ? "MAN[F5]" : "AUTO[F5]", 68f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);

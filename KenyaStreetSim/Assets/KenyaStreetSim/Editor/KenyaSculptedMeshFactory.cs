@@ -627,8 +627,43 @@ namespace KenyaStreetSim.Editor
 
                         float n1 = Mathf.Clamp01(Mathf.PerlinNoise(bx * 0.0026f + 13.7f, bz * 0.0026f + 29.1f));
                         float n2 = Mathf.Clamp01(Mathf.PerlinNoise(bx * 0.0082f + 71.3f, bz * 0.0082f + 41.9f));
-                        float ridge = (Mathf.Pow(n1, 1.35f) * 62f + n2 * 16f) * regionScale;
-                        y = (baseY + roadBedSink) + ridge * hillMask;
+                        float ridge = (Mathf.Pow(n1, 1.35f) * 68f + n2 * 18f) * regionScale;
+
+                        // Sculpt iconic unmistakable Kenyan mountain & volcano landmarks clear of highways:
+                        float landmarkPeak = 0f;
+                        if (hillMask > 0.01f)
+                        {
+                            // 1) Mount Longonot Volcanic Cone (visible from Mai Mahiu Escarpment & C88 Naivasha road!)
+                            float dLong = Vector2.Distance(new Vector2(bx, bz), new Vector2(-180f, 300f));
+                            if (dLong < 140f)
+                            {
+                                float cone = Mathf.Exp(-(dLong * dLong) / (2f * 46f * 46f)) * 165f;
+                                float crater = Mathf.Exp(-(dLong * dLong) / (2f * 16f * 16f)) * 42f;
+                                landmarkPeak += Mathf.Max(0f, cone - crater);
+                            }
+                            // 2) Menengai Crater Volcanic Rim (north of Nakuru City!)
+                            float dMen = Vector2.Distance(new Vector2(bx, bz), new Vector2(-425f, 805f));
+                            if (dMen < 155f)
+                            {
+                                float rim = Mathf.Exp(-((dMen - 48f) * (dMen - 48f)) / (2f * 26f * 26f)) * 118f;
+                                landmarkPeak += rim;
+                            }
+                            // 3) Lush Steep Gusii Hills framing Kisii Town amphitheatre!
+                            float dGus1 = Vector2.Distance(new Vector2(bx, bz), new Vector2(-1635f, 265f));
+                            float dGus2 = Vector2.Distance(new Vector2(bx, bz), new Vector2(-1505f, 115f));
+                            if (dGus1 < 120f) landmarkPeak += Mathf.Exp(-(dGus1 * dGus1) / (2f * 42f * 42f)) * 96f;
+                            if (dGus2 < 120f) landmarkPeak += Mathf.Exp(-(dGus2 * dGus2) / (2f * 42f * 42f)) * 88f;
+                            // 4) Nandi Escarpment Wall north of Kisumu & Ahero Rice Plains!
+                            float dNandi = Vector2.Distance(new Vector2(bx, bz), new Vector2(-1280f, 890f));
+                            if (dNandi < 165f) landmarkPeak += Mathf.Exp(-(dNandi * dNandi) / (2f * 60f * 60f)) * 115f;
+                            // 5) Taita Hills soaring beside Voi / Tsavo!
+                            float dTaita = Vector2.Distance(new Vector2(bx, bz), new Vector2(560f, -295f));
+                            if (dTaita < 160f) landmarkPeak += Mathf.Exp(-(dTaita * dTaita) / (2f * 54f * 54f)) * 128f;
+                        }
+
+                        // Carve real river valley gorges cleanly under all 12 Kenyan River Bridges!
+                        float riverCarve = KenyaNetworkData.GetRiverChannelCarveDepth(p);
+                        y = (baseY + roadBedSink) + (ridge + landmarkPeak) * hillMask - riverCarve;
                         if (float.IsNaN(y) || float.IsInfinity(y)) y = baseY - 0.35f;
                     }
 

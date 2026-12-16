@@ -780,16 +780,22 @@ namespace KenyaStreetSim
             if (sharedAiLampMat == null) return;
             aiLampMpb = new MaterialPropertyBlock();
 
-            float halfW = Mathf.Clamp(vehicleHalfWidth * 0.68f, 0.52f, 1.05f);
-            float frontZ = vehicleHalfLength * 0.96f;
-            float rearZ = -vehicleHalfLength * 0.96f;
-            float lampY = vehicleHalfLength > 4.5f ? 0.95f : 0.72f;
-            Vector3 lampScale = vehicleHalfLength > 4.5f ? new Vector3(0.32f, 0.16f, 0.06f) : new Vector3(0.24f, 0.12f, 0.05f);
+            bool isCoach = vehicleHalfLength > 4.5f;
+            float halfW = isCoach ? 0.86f : Mathf.Clamp(vehicleHalfWidth * 0.68f, 0.52f, 1.00f);
+            float frontZ = isCoach ? vehicleHalfLength * 0.89f : vehicleHalfLength * 0.94f;
+            float rearZ = isCoach ? -vehicleHalfLength * 0.91f : -vehicleHalfLength * 0.94f;
+            float lampY = isCoach ? 0.78f : 0.72f;
+            Vector3 lampScale = isCoach ? new Vector3(0.28f, 0.14f, 0.05f) : new Vector3(0.22f, 0.11f, 0.04f);
 
             aiHeadL  = CreateAiLampQuad("AiHeadL",  new Vector3(-halfW, lampY, frontZ), lampScale);
             aiHeadR  = CreateAiLampQuad("AiHeadR",  new Vector3( halfW, lampY, frontZ), lampScale);
             aiBrakeL = CreateAiLampQuad("AiBrakeL", new Vector3(-halfW, lampY + 0.08f, rearZ), lampScale);
             aiBrakeR = CreateAiLampQuad("AiBrakeR", new Vector3( halfW, lampY + 0.08f, rearZ), lampScale);
+            // Hide lamp quads until actually lit (night/dusk/braking) so no unlit grey cubes float on bumpers in daylight!
+            aiHeadL.gameObject.SetActive(false);
+            aiHeadR.gameObject.SetActive(false);
+            aiBrakeL.gameObject.SetActive(false);
+            aiBrakeR.gameObject.SetActive(false);
         }
 
         private Renderer CreateAiLampQuad(string nm, Vector3 localPos, Vector3 scale)
@@ -869,6 +875,9 @@ namespace KenyaStreetSim
         private void SetAiLampEmission(Renderer r, Color emis)
         {
             if (r == null) return;
+            bool lit = emis.maxColorComponent > 0.05f;
+            if (r.gameObject.activeSelf != lit) r.gameObject.SetActive(lit);
+            if (!lit) return;
             r.GetPropertyBlock(aiLampMpb);
             aiLampMpb.SetColor(EmissionColorId, emis);
             r.SetPropertyBlock(aiLampMpb);
@@ -962,15 +971,25 @@ namespace KenyaStreetSim
             bool wantVisible = visualsVisible ? (d2 <= 410f * 410f) : (d2 <= 360f * 360f);
             if (wantVisible == visualsVisible) return;
 
-            visualsVisible = wantVisible;
-            if (cachedRenderers != null)
+            // Never pop a hidden AI vehicle's collider ON directly inside/underneath the player's coach!
+            if (wantVisible && WouldOverlapPlayer(transform.position, transform.rotation))
             {
-                for (int i = 0; i < cachedRenderers.Length; i++)
-                {
-                    if (cachedRenderers[i] != null) cachedRenderers[i].enabled = visualsVisible;
-                }
+                if (cachedCollider != null) cachedCollider.enabled = false;
+                return;
             }
-            if (cachedCollider != null) cachedCollider.enabled = visualsVisible;
+
+            visualsVisible = wantVisible;
+            if (!EnaCoachKenyaMapBridge.IsActiveMapBridge)
+            {
+                if (cachedRenderers != null)
+                {
+                    for (int i = 0; i < cachedRenderers.Length; i++)
+                    {
+                        if (cachedRenderers[i] != null) cachedRenderers[i].enabled = visualsVisible;
+                    }
+                }
+                if (cachedCollider != null) cachedCollider.enabled = visualsVisible;
+            }
         }
 
         /// <summary>
@@ -1242,7 +1261,7 @@ namespace KenyaStreetSim
 
             float forwardDot = Vector3.Dot(toPlayer, transform.forward);
             float lateralDist = Mathf.Abs(Vector3.Dot(toPlayer, transform.right));
-            float playerHalfLen = player.isCoach ? 7.2f : 4.6f;
+            float playerHalfLen = player.isCoach ? 7.6f : 4.6f;
             float combinedLen = vehicleHalfLength + playerHalfLen;
 
             if (player.IsPoliceSirenActive && dist < 44f)
@@ -1255,19 +1274,19 @@ namespace KenyaStreetSim
                 }
             }
 
-            if (forwardDot > 0f && lateralDist < 3.05f)
+            if (forwardDot > 0f && lateralDist < 3.45f)
             {
                 float bumperGap = forwardDot - combinedLen;
-                if (bumperGap < 18f)
+                if (bumperGap < 22f)
                 {
-                    if (bumperGap <= 2.6f)
+                    if (bumperGap <= 3.5f)
                     {
                         speedCap = 0f;
                         hardHalt = true;
                     }
                     else
                     {
-                        float frac = Mathf.InverseLerp(2.6f, 18f, bumperGap);
+                        float frac = Mathf.InverseLerp(3.5f, 22f, bumperGap);
                         speedCap = Mathf.Min(speedCap, Mathf.Max(0f, player.SpeedKmh / 3.6f * 0.9f + cruiseSpeed * frac * 0.65f));
                     }
                     return true;
@@ -1289,8 +1308,8 @@ namespace KenyaStreetSim
             Vector3 cRight = candidateRot * Vector3.right;
             float fwd = Mathf.Abs(Vector3.Dot(diff, cFwd));
             float lat = Mathf.Abs(Vector3.Dot(diff, cRight));
-            float playerHalfLen = player.isCoach ? 7.0f : 4.4f;
-            return fwd < (vehicleHalfLength + playerHalfLen + 0.85f) && lat < 2.70f;
+            float playerHalfLen = player.isCoach ? 7.6f : 4.4f;
+            return fwd < (vehicleHalfLength + playerHalfLen + 1.4f) && lat < 3.25f;
         }
 
         private bool CheckSolidObjectAhead(out float speedCap, out bool hardStop)

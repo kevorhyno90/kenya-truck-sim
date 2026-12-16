@@ -51,8 +51,10 @@ namespace KenyaStreetSim.Editor
                 var tarmacGo = CreateMeshObj($"Tarmac_{def.id}", root, tarmacMesh, matTarmac, addMeshCollider: true);
                 tarmacGo.isStatic = true;
 
-                // Wide Kenyan red murram road shoulder embankment sealing smoothly down (-1.15m) into terrain with ZERO gaps!
-                var shoulderMesh = SaveRoadMesh($"RoadShoulder_{def.id}", BuildVariableRibbonMesh(pts, halfWidths, extraMargin: 11.5f, yOffset: 0.02f, outerEdgeDrop: -1.15f, uvWidthRepeat: 3.5f, uvMetersPerRepeat: 12f, clipRoundaboutRadiusOffset: 2.5f, clipToInnerIslandOnly: false));
+                // Wide profiled Kenyan red murram road shoulder: level drivable red-earth shoulder beside tarmac
+                // (+0.015m, cleanly below +0.05m tarmac) tapering smoothly down (-1.05m) into terrain with ZERO cliffs or gaps!
+                float flatShoulderW = def.roadClass == KenyaNetworkData.RoadClass.CityExpressway6Lane ? 2.0f : 2.8f;
+                var shoulderMesh = SaveRoadMesh($"RoadShoulder_{def.id}", BuildProfiledShoulderMesh(i, pts, halfWidths, flatShoulderWidth: flatShoulderW, outerMargin: 11.5f, flatYOffset: 0.015f, outerDropY: -1.05f, uvMetersPerRepeat: 10f, clipRoundaboutRadiusOffset: 2.5f));
                 CreateMeshObj($"MurramShoulder_{def.id}", root, shoulderMesh, matMurram, addMeshCollider: true).isStatic = true;
 
                 // Left & Right continuous crisp white tarmac edge stripes hugging variable road width!
@@ -276,6 +278,118 @@ namespace KenyaStreetSim.Editor
             }
 
             return FinalizeMesh(verts, uvs, tris.ToArray());
+        }
+
+        /// <summary>
+        /// Builds a 4-vertex-wide profiled Kenyan red murram shoulder embankment:
+        /// level drivable shoulder shelf from -(halfW + flatShoulderWidth) to +(halfW + flatShoulderWidth) at p.y + flatYOffset,
+        /// sloping smoothly down to p.y + outerDropY at ±(halfW + outerMargin) so it seals cleanly into hillsides with zero drop-off cliff.
+        /// </summary>
+        public static Mesh BuildProfiledShoulderMesh(
+            int highwayIdx,
+            List<Vector3> pts,
+            float[] halfWidths,
+            float flatShoulderWidth,
+            float outerMargin,
+            float flatYOffset,
+            float outerDropY,
+            float uvMetersPerRepeat,
+            float clipRoundaboutRadiusOffset)
+        {
+            int n = pts.Count;
+            var verts = new Vector3[n * 4];
+            var uvs = new Vector2[n * 4];
+            var tris = new List<int>((n - 1) * 18);
+
+            float dist = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                if (i > 0) dist += Vector3.Distance(pts[i - 1], pts[i]);
+                Vector3 fwd = GetHorizontalForward(pts, i);
+                Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+
+                float innerHW = halfWidths[i] + flatShoulderWidth;
+                float outerHW = halfWidths[i] + outerMargin;
+
+                Vector3 p = pts[i];
+                Vector3 v0 = p - right * outerHW; v0.y = p.y + outerDropY;
+                Vector3 v1 = p - right * innerHW; v1.y = p.y + flatYOffset;
+                Vector3 v2 = p + right * innerHW; v2.y = p.y + flatYOffset;
+                Vector3 v3 = p + right * outerHW; v3.y = p.y + outerDropY;
+
+                int b = i * 4;
+                verts[b] = v0;
+                verts[b + 1] = v1;
+                verts[b + 2] = v2;
+                verts[b + 3] = v3;
+
+                float vCoord = dist / Mathf.Max(0.5f, uvMetersPerRepeat);
+                uvs[b] = new Vector2(0.0f, vCoord);
+                uvs[b + 1] = new Vector2(1.25f, vCoord);
+                uvs[b + 2] = new Vector2(3.75f, vCoord);
+                uvs[b + 3] = new Vector2(5.0f, vCoord);
+            }
+
+            for (int i = 0; i < n - 1; i++)
+            {
+                Vector2 mid = new Vector2((pts[i].x + pts[i + 1].x) * 0.5f, (pts[i].z + pts[i + 1].z) * 0.5f);
+                if (IsInsideAnyRoundaboutClip(mid, clipRoundaboutRadiusOffset, innerIslandOnly: false)) continue;
+                if (KenyaNetworkData.IsPointOnRiverBridge(highwayIdx, mid)) continue;
+
+                int r0 = i * 4;
+                int r1 = (i + 1) * 4;
+                for (int s = 0; s < 3; s++)
+                {
+                    int c0 = r0 + s;
+                    int c1 = c0 + 1;
+                    int n0 = r1 + s;
+                    int n1 = n0 + 1;
+                    tris.Add(c0); tris.Add(n0); tris.Add(c1);
+                    tris.Add(c1); tris.Add(n0); tris.Add(n1);
+                }
+            }
+
+            return FinalizeMesh(verts, uvs, tris.ToArray());
+        }
+
+        /// <summary>
+        /// In-place rebuilds all RoadShoulder_*.asset meshes with the profiled 4-vertex embankment
+        /// and recooks the MeshColliders on every MurramShoulder_* GameObject in the active scene.
+        /// </summary>
+        public static int RebuildAllMurramShouldersInScene()
+        {
+            if (!Directory.Exists(RoadMeshFolder)) Directory.CreateDirectory(RoadMeshFolder);
+            int rebuilt = 0;
+            for (int i = 0; i < KenyaNetworkData.Highways.Length; i++)
+            {
+                var def = KenyaNetworkData.Highways[i];
+                var pts = KenyaNetworkData.SampleHighway(def, 6.0f);
+                var halfWidths = new float[pts.Count];
+                for (int k = 0; k < pts.Count; k++)
+                    halfWidths[k] = KenyaNetworkData.GetRoadHalfWidthAt(def, new Vector2(pts[k].x, pts[k].z));
+
+                float flatShoulderW = def.roadClass == KenyaNetworkData.RoadClass.CityExpressway6Lane ? 2.0f : 2.8f;
+                var saved = SaveRoadMesh(
+                    $"RoadShoulder_{def.id}",
+                    BuildProfiledShoulderMesh(i, pts, halfWidths, flatShoulderW, 11.5f, 0.015f, -1.05f, 10f, 2.5f));
+
+                var go = GameObject.Find($"MurramShoulder_{def.id}");
+                if (go != null)
+                {
+                    go.transform.localPosition = Vector3.zero;
+                    var mf = go.GetComponent<MeshFilter>();
+                    if (mf != null) mf.sharedMesh = saved;
+                    var mc = go.GetComponent<MeshCollider>();
+                    if (mc != null)
+                    {
+                        mc.sharedMesh = null;
+                        mc.sharedMesh = saved;
+                    }
+                    rebuilt++;
+                }
+            }
+            AssetDatabase.SaveAssets();
+            return rebuilt;
         }
 
         private static Mesh BuildVariableEdgeStripMesh(List<Vector3> pts, float[] halfWidths, float sideSign, float insetFromEdge, float halfWidth, float yOffset)

@@ -93,11 +93,13 @@ namespace KenyaStreetSim
                 cam.farClipPlane = Mathf.Min(cam.farClipPlane, cameraFarClip);
             }
 
-            // Crisp long-range Kenyan daylight visibility — zero close-range haze, smooth horizon blend only beyond 520m!
+            // Crisp long-range Kenyan daylight visibility — guaranteed fogStart < fogEnd at all cameraFarClip values!
+            float fogEnd = Mathf.Max(200f, cameraFarClip * 0.98f);
+            float fogStart = Mathf.Min(fogEnd * 0.65f, Mathf.Max(260f, cameraFarClip * 0.55f));
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = Mathf.Max(520f, cameraFarClip * 0.50f);
-            RenderSettings.fogEndDistance = cameraFarClip * 0.98f;
+            RenderSettings.fogStartDistance = fogStart;
+            RenderSettings.fogEndDistance = fogEnd;
         }
 
         private void BuildSpatialIndex()

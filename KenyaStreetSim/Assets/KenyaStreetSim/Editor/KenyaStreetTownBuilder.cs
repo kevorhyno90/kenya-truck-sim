@@ -162,6 +162,11 @@ namespace KenyaStreetSim.Editor
             //     Narok & Tsavo Animated Wildlife Crossings, and Climbing-Lane Escarpment Signage!
             KenyaWorldFeaturesBuilder.BuildAllKenyaWorldFeatures(worldRoot.transform, matSharedTarmac, matSharedWhite, matSharedSteel);
 
+            // 5d. 12 Real Carved Flowing Kenyan River Bridges, Authentic Town Identities (Kisii/Daraja Mbili/Gusii Stadium,
+            //     Mombasa Tusks, Kericho Tea Factory, Narok Mara Arch, Mai Mahiu Chapel & Viewpoint, SGR Viaduct),
+            //     3 Seamless Nairobi Full-Map Gateways, 46 Town Welcome Signs & Automatic Curve Chevrons!
+            KenyaRealLandmarksAndSignageBuilder.BuildAllRealKenyanLandmarksRiversAndSignage(worldRoot.transform);
+
             // 6. Regional Living Kenyan AI Traffic (Moving City Jams, Boda-Bodas, Kisumu/Mombasa Tuk-Tuks, Highland Milk Tankers,
             //    Coaches, Lorries, Matatus & Non-Drivable AI Kenya Police Patrol Cruisers!)
             int trafficCount = BuildFullKenyaSplineTraffic(worldRoot.transform);

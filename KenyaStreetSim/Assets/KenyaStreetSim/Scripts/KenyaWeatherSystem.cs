@@ -450,15 +450,14 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Synchronized Fog Tightening (fixes Linear vs ExponentialSquared fog mismatch so storm mist genuinely rolls in!)
-            float clearStart = KenyaWorldPerformanceManager.Instance != null
-                ? Mathf.Max(520f, KenyaWorldPerformanceManager.Instance.cameraFarClip * 0.50f)
-                : 540f;
-            float clearEnd = KenyaWorldPerformanceManager.Instance != null
-                ? KenyaWorldPerformanceManager.Instance.cameraFarClip * 0.98f
-                : 1150f;
+            // Synchronized Fog Tightening (guarantees clearStart < clearEnd at every cameraFarClip!)
+            float farClip = KenyaWorldPerformanceManager.Instance != null
+                ? Mathf.Max(260f, KenyaWorldPerformanceManager.Instance.cameraFarClip)
+                : 1180f;
+            float clearEnd = farClip * 0.98f;
+            float clearStart = Mathf.Min(clearEnd * 0.65f, Mathf.Max(260f, farClip * 0.55f));
             RenderSettings.fogStartDistance = Mathf.Lerp(clearStart, 95f, RainIntensity);
-            RenderSettings.fogEndDistance = Mathf.Lerp(clearEnd, 380f, RainIntensity);
+            RenderSettings.fogEndDistance = Mathf.Lerp(clearEnd, Mathf.Min(clearEnd, 380f), RainIntensity);
             RenderSettings.fogDensity = Mathf.Lerp(0.00024f, 0.0022f, RainIntensity);
 
             UpdateWindshieldDrops(loop, speedKmh);

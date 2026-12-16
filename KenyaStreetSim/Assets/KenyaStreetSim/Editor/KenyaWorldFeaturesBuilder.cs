@@ -71,7 +71,7 @@ namespace KenyaStreetSim.Editor
             BuildClimbingLaneSigns(root, matSignBlue, matWarnYellow, matSteel);
             BuildEscarpmentGuardrails(root);
             BuildKenyanBodaBodaStages(root);
-            BuildKenhaRiverBridges(root);
+            // 12 Real Carved Flowing Kenyan River Bridges are now built in KenyaRealLandmarksAndSignageBuilder!
             BuildRiftValleyRockyCliffs(root);
         }
 

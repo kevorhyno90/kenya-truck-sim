@@ -48,11 +48,13 @@ namespace KenyaStreetSim
         private readonly List<Button> routeSelectButtons = new List<Button>();
         private List<Image>[] fullHighwaySegImages;
         private List<Image>[] miniHighwaySegImages;
+        private RectTransform miniMapRotator;
         private int lastHighlightedRoute = int.MinValue;
         private int lastCustomRev = -1;
         private float nextMarkerUpdateTime;
         private Vector2 lastMiniOffset = new Vector2(float.NaN, float.NaN);
         private float lastMiniScale = -1f;
+        private float lastMiniYaw = float.NaN;
 
         private void Awake()
         {
@@ -178,7 +180,7 @@ namespace KenyaStreetSim
                         if (img == null) continue;
                         img.color = c;
                         var sd = img.rectTransform.sizeDelta;
-                        sd.y = onRoute ? 4.4f : 2.2f;
+                        sd.y = onRoute ? 1.85f : 1.05f;
                         img.rectTransform.sizeDelta = sd;
                     }
                 }
@@ -305,6 +307,17 @@ namespace KenyaStreetSim
                     miniMapContent.anchoredPosition = nextOffset;
                     lastMiniOffset = nextOffset;
                 }
+                if (miniMapRotator != null)
+                {
+                    // NFS Heading-Up Radar: smoothly rotates viewport so straight ahead is ALWAYS up when zoomed!
+                    float targetRot = miniMapZoomed ? yaw : 0f;
+                    if (float.IsNaN(lastMiniYaw) || Mathf.Abs(Mathf.DeltaAngle(lastMiniYaw, targetRot)) > 0.6f)
+                    {
+                        float nextRot = float.IsNaN(lastMiniYaw) ? targetRot : Mathf.LerpAngle(lastMiniYaw, targetRot, 0.45f);
+                        miniMapRotator.localRotation = Quaternion.Euler(0f, 0f, nextRot);
+                        lastMiniYaw = nextRot;
+                    }
+                }
 
                 float invMarker = 1f / Mathf.Lerp(1f, curScale, 0.72f);
                 if (miniPlayerArrow != null) miniPlayerArrow.localScale = new Vector3(invMarker, invMarker, 1f);
@@ -330,16 +343,26 @@ namespace KenyaStreetSim
 
             if (miniLocationText != null)
             {
-                var gps = KenyaGpsRouteGuide.Instance;
-                if (gps != null)
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
                 {
-                    string rem = KenyaGpsRouteGuide.FormatDistance(gps.TotalRemainingJourneyMeters);
-                    miniLocationText.text = $"{gps.NextStopName}  •  {rem} LEFT  [M]";
+                    string feat = EnaCoachKenyaMapBridge.Instance != null && !string.IsNullOrEmpty(EnaCoachKenyaMapBridge.Instance.CurrentFeatureTag)
+                        ? EnaCoachKenyaMapBridge.Instance.CurrentFeatureTag
+                        : FindNearestHubName(vehXZ).ToUpperInvariant();
+                    miniLocationText.text = $"{feat}  •  [M] MAP";
                 }
                 else
                 {
-                    string nearestTown = FindNearestHubName(vehXZ);
-                    miniLocationText.text = $"{nearestTown.ToUpperInvariant()}  •  [M] MAP";
+                    var gps = KenyaGpsRouteGuide.Instance;
+                    if (gps != null)
+                    {
+                        string rem = KenyaGpsRouteGuide.FormatDistance(gps.TotalRemainingJourneyMeters);
+                        miniLocationText.text = $"{gps.NextStopName}  •  {rem} LEFT  [M]";
+                    }
+                    else
+                    {
+                        string nearestTown = FindNearestHubName(vehXZ);
+                        miniLocationText.text = $"{nearestTown.ToUpperInvariant()}  •  [M] MAP";
+                    }
                 }
             }
         }
@@ -391,11 +414,25 @@ namespace KenyaStreetSim
 
         private void BuildCornerMiniMap(RectTransform root)
         {
-            // Bottom-left ETS2 Route Advisor GPS Minimap (aligned cleanly at y=22px with unified obsidian hairline glass!)
-            var outer = CreateBorderedCorner("KenyaMiniMap", root, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 22f), new Vector2(304f, 206f), new Color(0.050f, 0.072f, 0.115f, 0.90f), new Color(0.95f, 0.68f, 0.16f, 0.55f), 1.5f);
+            // Bottom-left Need-For-Speed Dark-Glass Neon-Cyan Heading-Up GPS Radar!
+            var outer = CreateBorderedCorner("KenyaMiniMap", root, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(18f, 40f), new Vector2(304f, 206f), new Color(0.028f, 0.048f, 0.082f, 0.92f), new Color(0.00f, 0.88f, 1.00f, 0.62f), 1.5f);
             miniMapRoot = outer.gameObject;
 
-            miniLocationText = CreateText("MiniHeader", outer, "NAIROBI CBD  •  [TAB] MAP", 12.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Center);
+            // Sleek NFS glowing electric-cyan top header bar accent
+            var topGlow = new GameObject("NfsTopAccent", typeof(RectTransform), typeof(Image));
+            topGlow.transform.SetParent(outer, false);
+            var tgRt = topGlow.GetComponent<RectTransform>();
+            tgRt.anchorMin = new Vector2(0f, 1f);
+            tgRt.anchorMax = new Vector2(1f, 1f);
+            tgRt.pivot = new Vector2(0.5f, 1f);
+            tgRt.anchoredPosition = Vector2.zero;
+            tgRt.sizeDelta = new Vector2(0f, 3f);
+            var tgImg = topGlow.GetComponent<Image>();
+            tgImg.sprite = solidSprite;
+            tgImg.color = new Color(0.00f, 0.92f, 1.00f, 0.95f);
+            tgImg.raycastTarget = false;
+
+            miniLocationText = CreateText("MiniHeader", outer, "NAIROBI CBD  •  [M] MAP", 12.5f, FontStyles.Bold, new Color(0.75f, 0.96f, 1.00f, 1f), TextAlignmentOptions.Center);
             miniLocationText.textWrappingMode = TextWrappingModes.NoWrap;
             miniLocationText.overflowMode = TextOverflowModes.Truncate;
             SetBox(miniLocationText.rectTransform, 0f, -6f, 290f, 22f, new Vector2(0.5f, 1f));
@@ -410,10 +447,21 @@ namespace KenyaStreetSim
             vpRt.sizeDelta = miniMapSize;
             var vpImg = viewportGo.GetComponent<Image>();
             vpImg.sprite = solidSprite;
-            vpImg.color = Palette.Hex("#0E151E");
+            vpImg.color = new Color(0.032f, 0.056f, 0.094f, 1f);
+
+            // Heading-up rotator pivot (smoothly aligns forward travel straight UP like NFS Heat / Unbound!)
+            var rotGo = new GameObject("MiniHeadingRotator", typeof(RectTransform));
+            rotGo.transform.SetParent(viewportGo.transform, false);
+            var rotRt = rotGo.GetComponent<RectTransform>();
+            rotRt.anchorMin = new Vector2(0.5f, 0.5f);
+            rotRt.anchorMax = new Vector2(0.5f, 0.5f);
+            rotRt.pivot = new Vector2(0.5f, 0.5f);
+            rotRt.anchoredPosition = Vector2.zero;
+            rotRt.sizeDelta = miniMapSize;
+            miniMapRotator = rotRt;
 
             var contentGo = new GameObject("MiniPlotContent", typeof(RectTransform));
-            contentGo.transform.SetParent(viewportGo.transform, false);
+            contentGo.transform.SetParent(rotRt, false);
             var plotRt = contentGo.GetComponent<RectTransform>();
             plotRt.anchorMin = new Vector2(0.5f, 0.5f);
             plotRt.anchorMax = new Vector2(0.5f, 0.5f);
@@ -422,45 +470,58 @@ namespace KenyaStreetSim
             plotRt.sizeDelta = miniMapSize;
             miniMapContent = plotRt;
 
-            // Draw stylized water landmarks for Lake Victoria (far west: Sori -> Homa Bay -> Kisumu) & Indian Ocean (Mombasa -> Kilifi -> Malindi)
-            DrawMapWaterBlob(plotRt, new Vector2(-2020f, 440f), 60f, Palette.Hex("#173B5E"), miniMapSize);
-            DrawMapWaterBlob(plotRt, new Vector2(-2040f, 80f), 46f, Palette.Hex("#173B5E"), miniMapSize);
-            DrawMapWaterBlob(plotRt, new Vector2(1240f, -340f), 62f, Palette.Hex("#144963"), miniMapSize);
-            DrawMapWaterBlob(plotRt, new Vector2(1355f, 10f), 50f, Palette.Hex("#144963"), miniMapSize);
+            // Draw stylized water landmarks for Lake Victoria & Indian Ocean (scaled 1:1 with KenyaNetworkData.MapScale!)
+            DrawMapWaterBlob(plotRt, KenyaNetworkData.ScaleXZ(-2020f, 440f), 60f, Palette.Hex("#0D2B4A"), miniMapSize);
+            DrawMapWaterBlob(plotRt, KenyaNetworkData.ScaleXZ(-2040f,  80f), 46f, Palette.Hex("#0D2B4A"), miniMapSize);
+            DrawMapWaterBlob(plotRt, KenyaNetworkData.ScaleXZ( 1240f,-340f), 62f, Palette.Hex("#0B354D"), miniMapSize);
+            DrawMapWaterBlob(plotRt, KenyaNetworkData.ScaleXZ( 1355f,  10f), 50f, Palette.Hex("#0B354D"), miniMapSize);
 
-            // Draw all 15 connected Kenyan highways (tracked for live route highlighting!)
-            DrawAllHighways(plotRt, miniMapSize, thickness: 2.5f, miniHighwaySegImages);
+            // Draw all 15 connected Kenyan highways + 12 named Kenyan rivers (sleek crisp NFS widths!)
+            DrawKenyanRiversOnMap(plotRt, miniMapSize, isFullMap: false);
+            DrawAllHighways(plotRt, miniMapSize, thickness: 1.15f, miniHighwaySegImages);
 
-            // Draw roundabout rings so upcoming roundabouts stand out clearly on the zoomed GPS!
+            // Sleek roundabout rings
             for (int r = 0; r < KenyaNetworkData.Roundabouts.Length; r++)
             {
                 var rb = KenyaNetworkData.Roundabouts[r];
-                var rDot = CreateCircleMarker($"MiniRbt_{r}", plotRt, WorldToMapPos(rb.center, miniMapSize), 6.5f, Palette.Hex("#F59E0B"));
+                var rDot = CreateCircleMarker($"MiniRbt_{r}", plotRt, WorldToMapPos(rb.center, miniMapSize), 2.6f, new Color(0.0f, 0.85f, 1.0f, 0.80f));
                 rDot.raycastTarget = false;
             }
 
-            // Draw town hub dots
+            // Compact town hub dots (crisp even at 6x NFS zoom!)
             for (int i = 0; i < KenyaNetworkData.Hubs.Length; i++)
             {
                 var h = KenyaNetworkData.Hubs[i];
-                var dot = CreateCircleMarker($"MiniHub_{i}", plotRt, WorldToMapPos(h.xz, miniMapSize), 4.5f, Palette.EnaBodyWhite);
+                var dot = CreateCircleMarker($"MiniHub_{i}", plotRt, WorldToMapPos(h.xz, miniMapSize), 1.9f, new Color(0.82f, 0.92f, 1.0f, 0.85f));
                 dot.raycastTarget = false;
             }
 
-            // Active destination ring & live player marker
-            var ringImg = CreateCircleMarker("MiniTargetRing", plotRt, Vector2.zero, 15f, Palette.WithAlpha(Palette.UiAccentGreen, 0.85f));
+            // Active destination ring & crisp NFS neon-cyan player marker + radar cone
+            var ringImg = CreateCircleMarker("MiniTargetRing", plotRt, Vector2.zero, 12f, new Color(0.05f, 0.98f, 0.56f, 0.90f));
             miniTargetRing = ringImg.rectTransform;
 
-            var playerImg = CreateCircleMarker("MiniPlayerDot", plotRt, Vector2.zero, 11f, Palette.UiAccentAmber);
+            var playerImg = CreateCircleMarker("MiniPlayerDot", plotRt, Vector2.zero, 8.5f, new Color(0.00f, 0.95f, 1.00f, 1f));
             miniPlayerArrow = playerImg.rectTransform;
+
+            var cone = new GameObject("RadarCone", typeof(RectTransform), typeof(Image));
+            cone.transform.SetParent(miniPlayerArrow, false);
+            var crt = cone.GetComponent<RectTransform>();
+            crt.anchoredPosition = new Vector2(0f, 9f);
+            crt.sizeDelta = new Vector2(14f, 16f);
+            var cImg = cone.GetComponent<Image>();
+            cImg.sprite = circleSprite;
+            cImg.color = new Color(0.00f, 0.90f, 1.00f, 0.24f);
+            cImg.raycastTarget = false;
+
             var nose = new GameObject("ArrowTip", typeof(RectTransform), typeof(Image));
             nose.transform.SetParent(miniPlayerArrow, false);
             var nrt = nose.GetComponent<RectTransform>();
-            nrt.anchoredPosition = new Vector2(0f, 6f);
-            nrt.sizeDelta = new Vector2(5f, 7f);
+            nrt.anchoredPosition = new Vector2(0f, 5.5f);
+            nrt.sizeDelta = new Vector2(4.2f, 6.5f);
             var nImg = nose.GetComponent<Image>();
             nImg.sprite = solidSprite;
-            nImg.color = Palette.UiAccentRed;
+            nImg.color = Color.white;
+            nImg.raycastTarget = false;
         }
 
         private void BuildFullInteractiveMap(RectTransform root)
@@ -475,12 +536,20 @@ namespace KenyaStreetSim
 
             var modal = CreateBorderedAnchored("KenyaMapModal", scrim.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(1540f, 780f), Palette.Hex("#141B25"), Palette.UiAccentAmber, 3f);
 
-            var title = CreateText("MapTitle", modal, "KENYA BUS & FRR PARCEL ROUTES  —  INTERACTIVE GUIDED GPS MAP", 31f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
-            SetBox(title.rectTransform, 32f, -20f, 1220f, 44f, new Vector2(0f, 1f));
+            var title = CreateText("MapTitle", modal, "KENYA NATIONAL ATLAS  —  46 TOWNS, 12 RIVERS & FULL 1:1 NAIROBI", 27f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            SetBox(title.rectTransform, 32f, -22f, 940f, 40f, new Vector2(0f, 1f));
 
-            var sub = CreateText("MapSub", modal, "Select a Kenyan Bus or FRR Parcel Route on the right to highlight its guided path & PAX / PARCEL pickup points  •  Press [M] or [ESC] to Close", 16.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Left);
-            SetBox(sub.rectTransform, 32f, -66f, 1320f, 26f, new Vector2(0f, 1f));
+            var sub = CreateText("MapSub", modal, "Click any Kenyan Town to jump there, select a Route on the right, or enter Full 1:1 Real Nairobi City  •  [M] or [ESC] to Close", 15.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Left);
+            SetBox(sub.rectTransform, 32f, -66f, 1080f, 26f, new Vector2(0f, 1f));
 
+            CreateButton("EnterNairobiFullBtn", modal, "ENTER 1:1 FULL NAIROBI CITY", new Vector2(418f, 340f), new Vector2(296f, 44f), Palette.Hex("#0A7EA8"), Palette.UiTextPrimary, () =>
+            {
+                SetFullMapOpen(false);
+                if (EnaCoachKenyaMapBridge.Instance != null)
+                    EnaCoachKenyaMapBridge.Instance.EnterFullNairobiCityNow(0);
+                else
+                    KenyaWorldPortalManager.EnterFullNairobiCity(0, 0, 0);
+            });
             CreateButton("CloseMapBtn", modal, "CLOSE  [M]", new Vector2(665f, 340f), new Vector2(165f, 44f), Palette.UiAccentRed, Palette.UiTextPrimary, () => SetFullMapOpen(false));
 
             // Left: Large interactive Kenya Map Plot
@@ -488,22 +557,23 @@ namespace KenyaStreetSim
             fullMapPlot = plotFrame;
             fullPlotSize = new Vector2(1060f, 610f);
 
-            // Geographic stylized water silhouettes on the full map (Lake Victoria West: Sori -> Homa Bay -> Kisumu; Indian Ocean East: Mombasa -> Kilifi -> Malindi)
-            DrawMapWaterBlob(fullMapPlot, new Vector2(-2030f, 540f), 175f, Palette.Hex("#153A5C"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, new Vector2(-2050f, 240f), 165f, Palette.Hex("#153A5C"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, new Vector2(-2060f, -60f), 145f, Palette.Hex("#153A5C"), fullPlotSize);
+            // Geographic stylized water silhouettes scaled 1:1 with KenyaNetworkData.MapScale (Lake Victoria far West, Indian Ocean far East!)
+            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(-2030f, 540f), 175f, Palette.Hex("#153A5C"), fullPlotSize);
+            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(-2050f, 240f), 165f, Palette.Hex("#153A5C"), fullPlotSize);
+            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(-2060f, -60f), 145f, Palette.Hex("#153A5C"), fullPlotSize);
             var lakeLbl = CreateText("LakeVictoriaLbl", fullMapPlot, "LAKE\nVICTORIA", 14f, FontStyles.Bold, Palette.Hex("#7EC3EE"), TextAlignmentOptions.Center);
-            lakeLbl.rectTransform.anchoredPosition = WorldToMapPos(new Vector2(-2015f, 440f), fullPlotSize);
+            lakeLbl.rectTransform.anchoredPosition = WorldToMapPos(KenyaNetworkData.ScaleXZ(-1985f, 440f), fullPlotSize);
             lakeLbl.rectTransform.sizeDelta = new Vector2(105f, 42f);
 
-            DrawMapWaterBlob(fullMapPlot, new Vector2(1265f, -345f), 195f, Palette.Hex("#134D69"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, new Vector2(1375f, -120f), 185f, Palette.Hex("#134D69"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, new Vector2(1395f,  140f), 165f, Palette.Hex("#134D69"), fullPlotSize);
+            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(1265f, -345f), 195f, Palette.Hex("#134D69"), fullPlotSize);
+            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(1375f, -120f), 185f, Palette.Hex("#134D69"), fullPlotSize);
+            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(1395f,  140f), 165f, Palette.Hex("#134D69"), fullPlotSize);
             var oceanLbl = CreateText("IndianOceanLbl", fullMapPlot, "INDIAN\nOCEAN", 14.5f, FontStyles.Bold, Palette.Hex("#7BE0EC"), TextAlignmentOptions.Center);
-            oceanLbl.rectTransform.anchoredPosition = WorldToMapPos(new Vector2(1310f, -260f), fullPlotSize);
+            oceanLbl.rectTransform.anchoredPosition = WorldToMapPos(KenyaNetworkData.ScaleXZ(1265f, -210f), fullPlotSize);
             oceanLbl.rectTransform.sizeDelta = new Vector2(110f, 44f);
 
-            // Draw all 15 connected Kenyan highways + 10 roundabouts (tracked for bright Cyan/Orange route highlight!)
+            // Draw all 12 real Kenyan rivers + 15 connected Kenyan highways + 10 roundabouts!
+            DrawKenyanRiversOnMap(fullMapPlot, fullPlotSize, isFullMap: true);
             DrawAllHighways(fullMapPlot, fullPlotSize, thickness: 5.5f, fullHighwaySegImages);
 
             foreach (var rb in KenyaNetworkData.Roundabouts)
@@ -699,6 +769,35 @@ namespace KenyaStreetSim
                     {
                         bucket[h].Add(segImg);
                     }
+                }
+            }
+        }
+
+        private void DrawKenyanRiversOnMap(RectTransform parent, Vector2 mapSize, bool isFullMap)
+        {
+            Color riverCol = isFullMap ? new Color(0.14f, 0.62f, 0.90f, 0.85f) : new Color(0.12f, 0.56f, 0.86f, 0.72f);
+            float riverThick = isFullMap ? 4.2f : 1.35f;
+            float spanWorld = isFullMap ? 280f : 220f;
+
+            for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+            {
+                if (!KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 c, out _, out Vector3 rDir, out _)) continue;
+                Vector2 cXZ = new Vector2(c.x, c.z);
+                Vector2 dir2 = new Vector2(rDir.x, rDir.z).normalized;
+                Vector2 pA = WorldToMapPos(cXZ - dir2 * spanWorld, mapSize);
+                Vector2 pB = WorldToMapPos(cXZ + dir2 * spanWorld, mapSize);
+                DrawUiSegment(parent, pA, pB, riverThick, riverCol);
+
+                if (isFullMap)
+                {
+                    Vector2 cMap = WorldToMapPos(cXZ, mapSize);
+                    CreateCircleMarker($"RiverPin_{r}", parent, cMap, 8.5f, new Color(0.28f, 0.86f, 1.0f, 0.95f));
+                    string shortRiver = KenyaNetworkData.RiverCrossings[r].riverName
+                        .Replace("RIVER ", "R. ").Replace(" BRIDGE", "");
+                    var lbl = CreateText($"RiverLbl_{r}", parent, shortRiver, 8.5f, FontStyles.Bold, new Color(0.55f, 0.88f, 1.0f, 0.92f), TextAlignmentOptions.Center);
+                    lbl.rectTransform.anchoredPosition = cMap + new Vector2(0f, -11f);
+                    lbl.rectTransform.sizeDelta = new Vector2(120f, 16f);
+                    lbl.raycastTarget = false;
                 }
             }
         }

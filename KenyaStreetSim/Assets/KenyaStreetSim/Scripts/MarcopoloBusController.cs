@@ -50,6 +50,7 @@ namespace KenyaStreetSim
         private float gearShiftCooldownTimer = 0f;
         private bool signalTurnCommitted = false;
         [HideInInspector] public float scriptThrottleOverride = 0f;
+        [HideInInspector] public bool scriptBrakeOverride = false;
 
         [Header("8x2 Wheel Colliders (4 Front Steer, 4 Rear Drive)")]
         public WheelCollider wc_FL1;
@@ -145,7 +146,7 @@ namespace KenyaStreetSim
         public float SmoothedSteer => smoothedSteer;
         public float ThrottleInput => throttleInput;
         public bool IsBraking => isBraking || parkingBrakeOn;
-        public bool BrakeLightsActive => isBraking || parkingBrakeOn || (retarderStage > 0 && CurrentSpeedKmh > 5f);
+        public bool BrakeLightsActive => isBraking || parkingBrakeOn || (retarderStage > 0 && fuelPedal01 < 0.08f && CurrentSpeedKmh > 10f);
         public bool ReverseLightsActive => gearLabel == "R";
         public bool BlinkPhaseOn => blinkPhaseOn;
         public bool DoorOpen => doorOpen;
@@ -446,7 +447,7 @@ namespace KenyaStreetSim
         {
             float rawInput = Mathf.Abs(scriptThrottleOverride) > 0.01f ? scriptThrottleOverride : ReadThrottle();
             float rawSteer = ReadSteer();
-            bool spaceBrake = BrakeHeld();
+            bool spaceBrake = scriptBrakeOverride || BrakeHeld();
             float fdt = Time.fixedDeltaTime;
 
             float rawFuel = rawInput > 0f ? rawInput : 0f;
@@ -464,33 +465,48 @@ namespace KenyaStreetSim
                 rawFuel = Mathf.Clamp(err * 0.10f, 0f, 0.85f);
             }
 
-            // Real-bus brake-to-stop latch: pressing brake stops smoothly to 0 km/h and holds (never slams into reverse!)
+            // Normal real-bus / ETS2 progressive service braking:
+            // - Pressing [S]/[Down] while moving forward OR holding [Space] brakes ONLY while actively held.
+            // - Releasing [S]/[Down] or [Space] IMMEDIATELY releases the air brakes so the bus glides freely!
+            // - Holding [S] continuously through 0 km/h holds cleanly at stop (never slams into reverse until [S] is released and pressed again).
+            bool brakingWithS = false;
+            bool brakingWithWWhileReversing = false;
+
             if (rawFuel > 0.05f && !spaceBrake)
             {
                 brakeToStopLatched = false;
                 wantsReverseFromStop = false;
                 if (parkingBrakeOn) parkingBrakeOn = false;
+                if (fwdMs < -0.4f) brakingWithWWhileReversing = true;
             }
             else if (spaceBrake)
             {
-                brakeToStopLatched = true;
                 wantsReverseFromStop = false;
+                if (fwdMs > 0.25f) brakeToStopLatched = true;
             }
             else if (rawBrakeKey > 0.05f)
             {
                 if (fwdMs > 0.25f)
                 {
+                    brakingWithS = true;
                     brakeToStopLatched = true;
                     wantsReverseFromStop = false;
                 }
-                else if (!brakeToStopLatched)
+                else if (brakeToStopLatched)
+                {
+                    // Still holding [S] after braking down to 0 km/h -> stay gently stopped until [S] is released once
+                    brakingWithS = true;
+                    wantsReverseFromStop = false;
+                }
+                else
                 {
                     wantsReverseFromStop = true;
                 }
             }
             else
             {
-                if (speedKmh < 1.2f) brakeToStopLatched = false;
+                // Pedal released -> immediately clear reverse guard & release service brakes!
+                brakeToStopLatched = false;
                 wantsReverseFromStop = false;
             }
 
@@ -544,11 +560,13 @@ namespace KenyaStreetSim
             if (steeringWheel != null)
                 steeringWheel.localRotation = steerBaseRot * Quaternion.Euler(0f, 0f, -smoothedSteer * 450f);
 
-            isBraking = spaceBrake || brakeToStopLatched || (rawFuel > 0.05f && fwdMs < -0.4f);
+            isBraking = spaceBrake || brakingWithS || brakingWithWWhileReversing;
+            float brakeBuildRate = ets2CoachPhysicsMode ? 1.45f : 2.2f;
+            float brakeReleaseRate = ets2CoachPhysicsMode ? 5.5f : 6.0f;
             if (isBraking || parkingBrakeOn)
-                brakePressure01 = Mathf.MoveTowards(brakePressure01, 1f, 2.6f * fdt);
+                brakePressure01 = Mathf.MoveTowards(brakePressure01, 1f, brakeBuildRate * fdt);
             else
-                brakePressure01 = Mathf.MoveTowards(brakePressure01, 0f, 4.6f * fdt);
+                brakePressure01 = Mathf.MoveTowards(brakePressure01, 0f, brakeReleaseRate * fdt);
 
             float smoothBrakeCurve = Mathf.SmoothStep(0f, 1f, brakePressure01);
 
@@ -631,19 +649,25 @@ namespace KenyaStreetSim
             if (wc_RL2 != null) wc_RL2.motorTorque = torque;
             if (wc_RR2 != null) wc_RR2.motorTorque = torque;
 
-            // Smooth progressive all-wheel pneumatic air brakes + retarder + natural gradual coasting on gas release
-            float retarderBrake = (!parkingBrakeOn && !isBraking && retarderStage > 0 && speedKmh > 8f)
-                ? (retarderStage == 2 ? brakeTorque * 0.24f : brakeTorque * 0.12f)
+            // Real Scania Opticruise hydraulic retarder: automatically suspends whenever driver steps on gas [W],
+            // smoothly slows the 14.5t coach on rear driven axles only when foot is lifted off accelerator!
+            bool retarderApplying = !parkingBrakeOn && !isBraking && retarderStage > 0 && fuelPedal01 < 0.08f && speedKmh > 10f;
+            float retarderBrake = retarderApplying
+                ? (retarderStage == 2 ? brakeTorque * 0.14f : brakeTorque * 0.07f)
                 : 0f;
-            float brake = parkingBrakeOn
+            float serviceBrakeTorque = spaceBrake
+                ? brakeTorque * Mathf.Lerp(0.14f, 1.00f, smoothBrakeCurve)
+                : brakeTorque * Mathf.Lerp(0.08f, 0.78f, smoothBrakeCurve);
+            float baseBrake = parkingBrakeOn
                 ? brakeTorque * 1.25f
-                : (isBraking ? brakeTorque * Mathf.Lerp(0.16f, 1.0f, smoothBrakeCurve)
-                             : (speedKmh < 0.85f && torque == 0f ? brakeTorque * 0.38f : retarderBrake));
+                : (isBraking ? serviceBrakeTorque
+                             : (speedKmh < 0.85f && torque == 0f ? brakeTorque * 0.38f : 0f));
 
-            ApplyBrake(wc_FL1, brake); ApplyBrake(wc_FR1, brake);
-            ApplyBrake(wc_FL2, brake); ApplyBrake(wc_FR2, brake);
-            ApplyBrake(wc_RL1, brake); ApplyBrake(wc_RR1, brake);
-            ApplyBrake(wc_RL2, brake); ApplyBrake(wc_RR2, brake);
+            ApplyBrake(wc_FL1, baseBrake); ApplyBrake(wc_FR1, baseBrake);
+            ApplyBrake(wc_FL2, baseBrake); ApplyBrake(wc_FR2, baseBrake);
+            float rearBrake = Mathf.Max(baseBrake, retarderBrake);
+            ApplyBrake(wc_RL1, rearBrake); ApplyBrake(wc_RR1, rearBrake);
+            ApplyBrake(wc_RL2, rearBrake); ApplyBrake(wc_RR2, rearBrake);
 
             // Gentle realistic gradual coasting when gas pedal is released (true 14.5-ton highway momentum glide!)
             if (busRigidbody != null && !isBraking && !parkingBrakeOn && torque == 0f && speedKmh > 0.9f)

@@ -73,6 +73,54 @@ namespace KenyaStreetSim
             public float innerRadius;
         }
 
+        public struct RiverCrossingDef
+        {
+            public string id;
+            public string riverName;
+            public string highwayCode;
+            public int highwayIndex;
+            public float normProgress;
+            public float bridgeHalfLength;
+            public float riverHalfWidth;
+            public Color waterColor;
+        }
+
+        public struct NairobiGatewayDef
+        {
+            public string id;
+            public string title;
+            public string highwayCode;
+            public int highwayIndex;
+            public float normProgress;
+            public int nairobiJumpPresetIndex; // Matching real OSM NairobiHubWorld entry preset!
+            public string nairobiEntryName;
+        }
+
+        // 12 Iconic Real Kenyan Rivers & Bridges spanning the National Highway Network!
+        public static readonly RiverCrossingDef[] RiverCrossings =
+        {
+            new RiverCrossingDef { id = "DarajaMbili",  riverName = "RIVER DARAJA MBILI (KISII)", highwayCode = "B3",   highwayIndex =  7, normProgress = 0.945f, bridgeHalfLength = 19f, riverHalfWidth = 10f, waterColor = new Color(0.28f, 0.36f, 0.24f, 1f) },
+            new RiverCrossingDef { id = "EwasoNyiro",   riverName = "RIVER EWASO NYIRO (NAROK)",  highwayCode = "B3",   highwayIndex =  7, normProgress = 0.365f, bridgeHalfLength = 22f, riverHalfWidth = 12f, waterColor = new Color(0.38f, 0.32f, 0.22f, 1f) },
+            new RiverCrossingDef { id = "Nyangores",    riverName = "RIVER NYANGORES (BOMET)",    highwayCode = "B3",   highwayIndex =  7, normProgress = 0.560f, bridgeHalfLength = 20f, riverHalfWidth = 11f, waterColor = new Color(0.18f, 0.42f, 0.34f, 1f) },
+            new RiverCrossingDef { id = "RiverKuja",    riverName = "RIVER KUJA (MIGORI)",        highwayCode = "A1",   highwayIndex =  1, normProgress = 0.720f, bridgeHalfLength = 22f, riverHalfWidth = 12f, waterColor = new Color(0.24f, 0.40f, 0.32f, 1f) },
+            new RiverCrossingDef { id = "SonduMiriu",   riverName = "RIVER SONDU MIRIU",          highwayCode = "A1",   highwayIndex =  4, normProgress = 0.465f, bridgeHalfLength = 24f, riverHalfWidth = 13f, waterColor = new Color(0.16f, 0.44f, 0.48f, 1f) },
+            new RiverCrossingDef { id = "RiverNyando",  riverName = "RIVER NYANDO (AHERO)",       highwayCode = "A1",   highwayIndex =  4, normProgress = 0.735f, bridgeHalfLength = 22f, riverHalfWidth = 12f, waterColor = new Color(0.22f, 0.38f, 0.34f, 1f) },
+            new RiverCrossingDef { id = "RiverNzoia",   riverName = "RIVER NZOIA (WEBUYE)",       highwayCode = "A104", highwayIndex = 13, normProgress = 0.785f, bridgeHalfLength = 25f, riverHalfWidth = 14f, waterColor = new Color(0.20f, 0.42f, 0.44f, 1f) },
+            new RiverCrossingDef { id = "RiverMalewa",  riverName = "RIVER MALEWA (NAIVASHA)",    highwayCode = "A104", highwayIndex = 12, normProgress = 0.385f, bridgeHalfLength = 20f, riverHalfWidth = 11f, waterColor = new Color(0.18f, 0.44f, 0.52f, 1f) },
+            new RiverCrossingDef { id = "StonyAthi",    riverName = "STONY ATHI RIVER",           highwayCode = "A109", highwayIndex = 14, normProgress = 0.125f, bridgeHalfLength = 22f, riverHalfWidth = 11f, waterColor = new Color(0.36f, 0.34f, 0.24f, 1f) },
+            new RiverCrossingDef { id = "TsavoRiver",   riverName = "TSAVO RIVER (TSAVO PARK)",   highwayCode = "A109", highwayIndex = 14, normProgress = 0.390f, bridgeHalfLength = 24f, riverHalfWidth = 13f, waterColor = new Color(0.46f, 0.28f, 0.18f, 1f) },
+            new RiverCrossingDef { id = "NyaliCreek",   riverName = "NYALI BRIDGE (TUDOR CREEK)", highwayCode = "B8",   highwayIndex = 14, normProgress = 0.765f, bridgeHalfLength = 28f, riverHalfWidth = 16f, waterColor = new Color(0.08f, 0.48f, 0.62f, 1f) },
+            new RiverCrossingDef { id = "KilifiCreek",  riverName = "KILIFI CREEK BRIDGE",        highwayCode = "B8",   highwayIndex = 14, normProgress = 0.875f, bridgeHalfLength = 28f, riverHalfWidth = 16f, waterColor = new Color(0.06f, 0.52f, 0.66f, 1f) },
+        };
+
+        // 3 Seamless Nairobi Metropolitan City Entry Gateways linking KenyaTownStreets <-> Full 1:1 OSM NairobiHubWorld!
+        public static readonly NairobiGatewayDef[] NairobiGateways =
+        {
+            new NairobiGatewayDef { id = "Nairobi_WaiyakiWay", title = "NAIROBI CITY GATEWAY • WAIYAKI WAY / WESTLANDS", highwayCode = "A104", highwayIndex = 12, normProgress = 0.045f, nairobiJumpPresetIndex = 3, nairobiEntryName = "WAIYAKI WAY • WESTLANDS / GTC" },
+            new NairobiGatewayDef { id = "Nairobi_MombasaRd",  title = "NAIROBI CITY GATEWAY • MOMBASA RD / EXPRESSWAY", highwayCode = "A109", highwayIndex = 14, normProgress = 0.035f, nairobiJumpPresetIndex = 5, nairobiEntryName = "MOMBASA RD • JKIA / EXPRESSWAY" },
+            new NairobiGatewayDef { id = "Nairobi_ThikaRd",    title = "NAIROBI CITY GATEWAY • THIKA SUPERHIGHWAY",     highwayCode = "A2",   highwayIndex =  0, normProgress = 0.520f, nairobiJumpPresetIndex = 6, nairobiEntryName = "MUSEUM HILL • THIKA RD / CBD" },
+        };
+
         // Massive BUSSID-Scale National Republic of Kenya Multiplier (3.0x):
         // Turns Kenya into an ~11.0 km x 6.7 km playable country (~4.1 km Nairobi->Mombasa through 8 towns,
         // ~10.2 km Migori->Narok->Nairobi->Mombasa epic evening-to-morning expedition!)
@@ -263,10 +311,14 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2(-1592f,  166f), // Exits Kisii Rbt south
+                    new Vector2(-1604f,  122f), // Suneka ridge climb bend
                     new Vector2(-1620f,   75f), // Suneka
+                    new Vector2(-1635f,   18f), // Rolling South Nyanza curve
                     new Vector2(-1642f,  -32f), // Approaches Rongo Rbt
                     new Vector2(-1648f,  -78f), // Exits Rongo Rbt south
+                    new Vector2(-1668f, -142f), // SONY Sugar cane sweep
                     new Vector2(-1660f, -205f), // Awendo
+                    new Vector2(-1650f, -288f), // River Kuja valley bend
                     new Vector2(-1670f, -370f), // Migori / Sirare
                     new Vector2(-1675f, -455f)
                 }
@@ -308,7 +360,7 @@ namespace KenyaStreetSim
                 }
             },
 
-            // 4: A1 Kisii – Oyugis – Sondu – Katito – Ahero Rbt – Kisumu Rbt (with Sondu Escarpment Climbing Lane!)
+            // 4: A1 Kisii – Oyugis – Sondu – Katito – Ahero Rbt – Kisumu Rbt (with Sondu Escarpment Climbing Lane & Hairpins!)
             new HighwayDef
             {
                 id = "A1_Kisii_Sondu_Ahero_Kisumu",
@@ -320,8 +372,12 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2(-1578f,  216f), // Exits Kisii Rbt north
+                    new Vector2(-1566f,  282f), // Gusii highland winding ridge
                     new Vector2(-1545f,  345f), // Oyugis
+                    new Vector2(-1505f,  408f), // Sondu Escarpment S-bend 1
+                    new Vector2(-1478f,  442f), // Sondu Escarpment S-bend 2
                     new Vector2(-1455f,  470f), // Sondu (Escarpment Climbing Lane!)
+                    new Vector2(-1430f,  535f), // Nyakach descent sweeping bend
                     new Vector2(-1445f,  595f), // Katito (Kendu Bay merges!)
                     new Vector2(-1358f,  696f), // Approaches Ahero Rbt
                     new Vector2(-1358f,  734f), // Exits Ahero Rbt NW -> Kisumu
@@ -370,7 +426,7 @@ namespace KenyaStreetSim
                 }
             },
 
-            // 7: B3 South Rift & Escarpment: Nairobi Rbt -> Mai Mahiu Rbt -> Narok -> Bomet -> Kaplong Rbt -> Sotik -> Chebilat -> Keroka -> Kisii Rbt!
+            // 7: B3 South Rift & Escarpment: Nairobi Rbt -> Mai Mahiu Escarpment Switchbacks -> Narok -> Bomet -> Kaplong -> Sotik -> Chebilat -> Keroka -> Gusii Hills -> Kisii!
             new HighwayDef
             {
                 id = "B3_Nairobi_MaiMahiu_Narok_Bomet_Kisii",
@@ -381,18 +437,24 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2(  -28f,  170f), // Exits Nairobi Rbt west
-                    new Vector2( -145f,  174f), // Rift Escarpment descent!
+                    new Vector2(  -82f,  188f), // Limuru / Rift Escarpment upper curve
+                    new Vector2( -145f,  150f), // Mai Mahiu Escarpment mid hairpin overlooking Longonot!
+                    new Vector2( -206f,  184f), // Travelers Chapel lower switchback bend!
                     new Vector2( -255f,  170f), // Enters Mai Mahiu Rbt
                     new Vector2( -305f,  166f), // Exits Mai Mahiu Rbt west
-                    new Vector2( -475f,  135f), // Suswa / Mara Wildlife Corridor!
+                    new Vector2( -415f,  148f), // Suswa volcanic plains curve
+                    new Vector2( -525f,  120f), // Ntulele escarpment sweep
                     new Vector2( -640f,  115f), // Narok Town
-                    new Vector2( -810f,  148f),
+                    new Vector2( -750f,  136f), // Ewaso Nyiro / Mulot curve
+                    new Vector2( -855f,  172f), // Longisa rolling bend
                     new Vector2( -960f,  195f), // Bomet Town
                     new Vector2(-1062f,  246f), // Enters Kaplong Rbt
                     new Vector2(-1108f,  253f), // Exits Kaplong Rbt west
                     new Vector2(-1215f,  240f), // Sotik
                     new Vector2(-1335f,  225f), // Chebilat (Tea Plantations!)
                     new Vector2(-1455f,  205f), // Keroka Market
+                    new Vector2(-1498f,  220f), // Keumbu Gusii Hills S-curve 1
+                    new Vector2(-1532f,  182f), // Daraja Mbili Valley curve into Kisii!
                     new Vector2(-1558f,  192f)  // Enters Kisii Rbt
                 }
             },
@@ -429,7 +491,7 @@ namespace KenyaStreetSim
                 }
             },
 
-            // 10: B1 Kaplong Rbt -> Kericho -> Total (Mau Summit Rbt)! (Lush Tea Estates + Climbing Lanes!)
+            // 10: B1 Kaplong Rbt -> Kericho -> Total (Mau Summit Rbt)! (Lush Tea Estates + Winding Climbing Lanes!)
             new HighwayDef
             {
                 id = "B1_Kaplong_Kericho_Total",
@@ -440,9 +502,11 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2(-1082f,  280f), // Exits Kaplong Rbt north
-                    new Vector2(-1072f,  405f), // Kericho South Tea Estates
+                    new Vector2(-1094f,  352f), // Litein tea hills bend
+                    new Vector2(-1064f,  436f), // Kericho South Tea Estates curve
                     new Vector2(-1055f,  520f), // Kericho Town
-                    new Vector2( -935f,  655f), // Kericho North Tea Hills
+                    new Vector2( -992f,  595f), // Kericho Tea Factory sweep
+                    new Vector2( -918f,  668f), // Londiani / Mau hills climb curve
                     new Vector2( -806f,  750f)  // Enters Total (Mau Summit) Rbt!
                 }
             },
@@ -459,16 +523,17 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2(-1065f,  528f), // Branches NW from Kericho
+                    new Vector2(-1142f,  576f), // Fort Ternan tea valley bend
                     new Vector2(-1205f,  635f), // Muhoroni / Nyando escarpment
                     new Vector2(-1316f,  706f)  // Enters Ahero Rbt!
                 }
             },
 
-            // 12: A104 Great Rift Highway: Nairobi Rbt -> Naivasha -> Nakuru Rbt -> Salgaa Climbing Lane -> Total (Mau Summit Rbt)!
+            // 12: A104 Great Rift Highway: Nairobi Rbt -> Limuru/Kinungi -> Naivasha -> Nakuru -> Salgaa Climbing Lane -> Total (Mau Summit)!
             new HighwayDef
             {
                 id = "A104_Nairobi_Naivasha_Nakuru_Total",
-                displayName = "A104 Nairobi – Naivasha – Nakuru – Salgaa – Total",
+                displayName = "A104 Nairobi – Limuru – Naivasha – Nakuru – Salgaa – Total",
                 routeCode = "A104",
                 mapColor = new Color(0.14f, 0.72f, 0.44f, 1f),
                 roadClass = RoadClass.Climbing3Lane, // Nakuru–Salgaa–Total climbing lane + 6-lane Nakuru approach!
@@ -476,17 +541,21 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2(  -14f,  198f), // Exits Nairobi Rbt NW
-                    new Vector2( -115f,  330f), // Limuru / Kinungi Escarpment!
+                    new Vector2(  -68f,  272f), // Limuru / Uplands highland climb bend
+                    new Vector2( -132f,  332f), // Kinungi Rift Escarpment sweeping curve!
+                    new Vector2( -185f,  398f), // Naivasha approach descent
                     new Vector2( -245f,  455f), // Naivasha
-                    new Vector2( -345f,  575f), // Gilgil / Kikopey
+                    new Vector2( -338f,  568f), // Gilgil / Kikopey sweep
                     new Vector2( -408f,  654f), // Enters Nakuru Rbt
                     new Vector2( -452f,  682f), // Exits Nakuru Rbt west (Salgaa climb!)
-                    new Vector2( -620f,  732f), // Salgaa Steep Climbing Lane!
+                    new Vector2( -536f,  706f), // Salgaa lower climb bend
+                    new Vector2( -626f,  744f), // Salgaa Steep Climbing Lane S-bend!
+                    new Vector2( -696f,  748f), // Kibunja crest bend
                     new Vector2( -758f,  762f)  // Enters Total (Mau Summit) Rbt!
                 }
             },
 
-            // 13: A104 Northern Corridor: Total (Mau Summit Rbt) -> Timboroa -> Eldoret City -> Webuye Rbt -> Bungoma!
+            // 13: A104 Northern Corridor: Total (Mau Summit Rbt) -> Timboroa 2,700m -> Eldoret City -> Webuye Rbt -> Bungoma!
             new HighwayDef
             {
                 id = "A104_Total_Eldoret_Webuye_Bungoma",
@@ -498,11 +567,14 @@ namespace KenyaStreetSim
                 controlPoints = new[]
                 {
                     new Vector2( -792f,  792f), // Exits Total Rbt NW -> Timboroa!
-                    new Vector2( -855f,  965f), // Timboroa High-Altitude Climbing Lane!
+                    new Vector2( -822f,  876f), // Timboroa Forest climb curve 1
+                    new Vector2( -872f,  958f), // Timboroa 2,700m High-Altitude Summit S-bend!
+                    new Vector2( -886f, 1052f), // Burnt Forest descent sweep
                     new Vector2( -920f, 1145f), // Eldoret City (4-6 Lane Corridor!)
                     new Vector2(-1085f, 1260f), // Turbo / Kipkaren
                     new Vector2(-1242f, 1335f), // Enters Webuye Rbt
                     new Vector2(-1290f, 1340f), // Exits Webuye Rbt west -> Bungoma!
+                    new Vector2(-1436f, 1316f), // River Nzoia crossing sweep
                     new Vector2(-1575f, 1288f)  // Connects into Bungoma -> Malaba!
                 }
             },
@@ -546,23 +618,25 @@ namespace KenyaStreetSim
             }
         }
 
-        // Smooth Gaussian highlands replicating Kenya's real altitude profile:
-        // Coast (~1m) -> Nairobi Highlands (~18m) -> Drop into Mai Mahiu/Naivasha/Nakuru Rift Floor (~5m) ->
-        // Steep Climb up Salgaa -> Mau Summit/Total (~28m) & Timboroa/Eldoret (~21m) & Kericho/Chebilat/Kisii (~21m) ->
-        // Steep Drop down Sondu Escarpment to flat Lake Victoria Basin (Katito/Ahero/Kisumu/Homa Bay/Sori ~2m)!
+        // Authentic Kenyan 3D Topography (4% - 7% real drivable escarpment climbs & valley descents!):
+        // Coast (~1.5m) -> Nairobi Highlands (~54m) -> Limuru Crest (~72m) -> Dramatic Mai Mahiu/Naivasha Rift Drop (~22m) ->
+        // Steep Salgaa Climb -> Mau Summit/Total (~76m) & Timboroa 2,700m Summit (~82m) & Kericho/Bomet/Keroka Tea Hills (~66m) ->
+        // Kisii Valley Bowl (~46m framed by 68m Gusii Hills) -> Steep Sondu Escarpment Drop to Lake Victoria Plains (~4m)!
         private static readonly ElevationPlateau[] Plateaus =
         {
-            new ElevationPlateau(    0f,   120f, 320f,  16.5f), // Nairobi & Thika Central Highlands
-            new ElevationPlateau( -260f,   400f, 240f,  -5.5f), // Great Rift Valley Floor Trench (Mai Mahiu -> Naivasha -> Nakuru!)
-            new ElevationPlateau( -640f,   115f, 220f,   7.5f), // Narok Savanna Plateau
-            new ElevationPlateau( -785f,   765f, 240f,  26.5f), // Mau Summit / Total / Salgaa High Ridge (Steep Climb!)
-            new ElevationPlateau( -920f,  1145f, 300f,  20.0f), // Timboroa / Eldoret / Kitale North Rift Highlands
-            new ElevationPlateau(-1125f,   375f, 340f,  21.5f), // Kericho / Kaplong / Bomet / Sotik / Chebilat Tea Highlands
-            new ElevationPlateau(-1505f,   210f, 210f,  17.5f), // Keroka / Kisii Gusii Hills (drops steeply at Sondu!)
-            new ElevationPlateau(-1365f,  1170f, 250f,  13.0f), // Vihiga / Kakamega / Webuye Western Highlands
-            new ElevationPlateau(-1585f,  1285f, 220f,  10.5f), // Bungoma / Malaba gentle slope
-            new ElevationPlateau(  355f,   -25f, 260f,   7.5f), // Emali / Mtito Andei gradual slope down to Tsavo
-            new ElevationPlateau(-1620f,   560f, 380f,  -4.5f), // Lake Victoria Basin flattening (Kisumu/Ahero/Katito/Homa Bay/Sori)
+            new ElevationPlateau(    0f,   120f, 275f,  52.0f), // Nairobi & Thika Central Highlands (1,700m)
+            new ElevationPlateau(  -88f,   275f, 118f,  26.0f), // Limuru / Uplands / Kinungi Escarpment Crest (2,300m!)
+            new ElevationPlateau( -265f,   355f, 175f, -26.0f), // Great Rift Valley Floor Trench (Mai Mahiu -> Naivasha -> Nakuru!)
+            new ElevationPlateau( -640f,   115f, 210f,  34.0f), // Narok Savanna Plateau
+            new ElevationPlateau( -785f,   765f, 215f,  64.0f), // Mau Summit / Total / Salgaa Steep 3-Lane Climb!
+            new ElevationPlateau( -895f,  1065f, 250f,  56.0f), // Timboroa 2,700m Forest Summit & Eldoret/Kitale Highlands
+            new ElevationPlateau(-1125f,   375f, 315f,  60.0f), // Kericho / Kaplong / Bomet / Sotik / Chebilat Tea Highlands
+            new ElevationPlateau(-1470f,   210f, 160f,  42.0f), // Keroka / Keumbu Gusii Hills Ridge
+            new ElevationPlateau(-1585f,   190f,  64f, -14.0f), // Kisii Town Valley Bowl (Daraja Mbili nestled between Gusii hills!)
+            new ElevationPlateau(-1365f,  1170f, 235f,  38.0f), // Vihiga / Kakamega / Webuye Western Highlands
+            new ElevationPlateau(-1585f,  1285f, 210f,  28.0f), // Bungoma / Malaba slope
+            new ElevationPlateau(  355f,   -25f, 255f,  22.0f), // Emali / Mtito Andei gradual slope down to Tsavo & Coast
+            new ElevationPlateau(-1620f,   560f, 355f, -16.0f), // Lake Victoria / Kano Plains Basin flattening (~3.5m)
         };
 
         /// <summary>
@@ -571,7 +645,7 @@ namespace KenyaStreetSim
         /// </summary>
         public static float GetElevationAt(Vector2 xz)
         {
-            float sum = 1.2f; // Coastal sea-level base (Mombasa / Kilifi / Malindi / Lake Victoria)
+            float sum = 1.4f; // Coastal sea-level base (Mombasa / Kilifi / Malindi / Lake Victoria)
             for (int i = 0; i < Plateaus.Length; i++)
             {
                 var pl = Plateaus[i];
@@ -580,11 +654,129 @@ namespace KenyaStreetSim
                 float inv2 = 1f / (2f * pl.radius * pl.radius);
                 sum += pl.height * Mathf.Exp(-(dx * dx + dz * dz) * inv2);
             }
-            // Keep Lake Victoria & Indian Ocean flat coastal plains strictly >= 0.8m
-            return Mathf.Max(0.8f, sum);
+            // Keep Lake Victoria & Indian Ocean flat coastal plains strictly >= 0.9m
+            return Mathf.Max(0.9f, sum);
         }
 
         public static float GetElevationAt(float x, float z) => GetElevationAt(new Vector2(x, z));
+
+        /// <summary>Approximate real-world Kenyan altitude above sea level (meters ASL) for ETS2/BUSSID HUD & signage.</summary>
+        public static int GetRealWorldAltitudeMeters(Vector2 xz)
+        {
+            float y = GetElevationAt(xz);
+            return Mathf.Clamp(Mathf.RoundToInt((y - 1.2f) * 32f + 15f), 5, 2750);
+        }
+
+        private struct CachedRiverPose
+        {
+            public Vector3 center;
+            public Vector3 roadFwd;
+            public Vector3 riverDir;
+            public float roadHalfW;
+            public float bridgeHalfLen;
+            public float riverHalfW;
+        }
+        private static CachedRiverPose[] cachedRiverPoses;
+
+        private static void EnsureRiverPoses()
+        {
+            if (cachedRiverPoses != null && cachedRiverPoses.Length == RiverCrossings.Length) return;
+            EnsureCachedSamples();
+            cachedRiverPoses = new CachedRiverPose[RiverCrossings.Length];
+            for (int i = 0; i < RiverCrossings.Length; i++)
+            {
+                var rc = RiverCrossings[i];
+                var pts = cachedDenseSamples[Mathf.Clamp(rc.highwayIndex, 0, cachedDenseSamples.Length - 1)];
+                int idx = Mathf.Clamp(Mathf.RoundToInt(rc.normProgress * (pts.Count - 1)), 2, pts.Count - 3);
+                Vector3 c = pts[idx];
+                Vector3 fwd = pts[idx + 1] - pts[idx - 1];
+                fwd.y = 0f;
+                fwd = fwd.sqrMagnitude > 0.001f ? fwd.normalized : Vector3.forward;
+                Vector3 rDir = Vector3.Cross(Vector3.up, fwd).normalized;
+                float hw = GetRoadHalfWidthAt(Highways[rc.highwayIndex], new Vector2(c.x, c.z));
+                cachedRiverPoses[i] = new CachedRiverPose
+                {
+                    center = c,
+                    roadFwd = fwd,
+                    riverDir = rDir,
+                    roadHalfW = hw,
+                    bridgeHalfLen = rc.bridgeHalfLength,
+                    riverHalfW = rc.riverHalfWidth
+                };
+            }
+        }
+
+        public static bool GetRiverCrossingPose(int riverIdx, out Vector3 center, out Vector3 roadFwd, out Vector3 riverDir, out float roadHalfW)
+        {
+            EnsureRiverPoses();
+            if (riverIdx < 0 || riverIdx >= cachedRiverPoses.Length)
+            {
+                center = Vector3.zero; roadFwd = Vector3.forward; riverDir = Vector3.right; roadHalfW = 7f;
+                return false;
+            }
+            var rp = cachedRiverPoses[riverIdx];
+            center = rp.center; roadFwd = rp.roadFwd; riverDir = rp.riverDir; roadHalfW = rp.roadHalfW;
+            return true;
+        }
+
+        /// <summary>True when a highway sample point lies across a river bridge deck (so dirt murram shoulder opens cleanly over the river!).</summary>
+        public static bool IsPointOnRiverBridge(int highwayIdx, Vector2 xz)
+        {
+            EnsureRiverPoses();
+            for (int i = 0; i < RiverCrossings.Length; i++)
+            {
+                if (RiverCrossings[i].highwayIndex != highwayIdx) continue;
+                var rp = cachedRiverPoses[i];
+                Vector2 rel = xz - new Vector2(rp.center.x, rp.center.z);
+                float alongRoad = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.roadFwd.x, rp.roadFwd.z)));
+                float acrossRoad = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.riverDir.x, rp.riverDir.z)));
+                if (alongRoad <= rp.bridgeHalfLen && acrossRoad <= rp.roadHalfW + 14f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Returns negative gorge carve depth (meters, 0 to -4.8m) for terrain under all 12 Kenyan rivers.</summary>
+        public static float GetRiverChannelCarveDepth(Vector2 xz)
+        {
+            EnsureRiverPoses();
+            float maxCarve = 0f;
+            for (int i = 0; i < RiverCrossings.Length; i++)
+            {
+                var rp = cachedRiverPoses[i];
+                Vector2 rel = xz - new Vector2(rp.center.x, rp.center.z);
+                float alongRiver = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.riverDir.x, rp.riverDir.z)));
+                if (alongRiver > 155f) continue;
+                float acrossChannel = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.roadFwd.x, rp.roadFwd.z)));
+                float bankEnd = rp.riverHalfW + 18f;
+                if (acrossChannel >= bankEnd) continue;
+
+                float bankT = 1f - Mathf.Clamp01((acrossChannel - rp.riverHalfW * 0.55f) / Mathf.Max(4f, bankEnd - rp.riverHalfW * 0.55f));
+                bankT = bankT * bankT * (3f - 2f * bankT);
+                float endFade = 1f - Mathf.Clamp01((alongRiver - 115f) / 40f);
+                float carve = 4.8f * bankT * endFade;
+                if (carve > maxCarve) maxCarve = carve;
+            }
+            return maxCarve;
+        }
+
+        public static bool GetNairobiGatewayPose(int gwIdx, out Vector3 center, out Vector3 roadFwd, out float roadHalfW)
+        {
+            EnsureCachedSamples();
+            if (gwIdx < 0 || gwIdx >= NairobiGateways.Length)
+            {
+                center = Vector3.zero; roadFwd = Vector3.forward; roadHalfW = 10.6f;
+                return false;
+            }
+            var gw = NairobiGateways[gwIdx];
+            var pts = cachedDenseSamples[Mathf.Clamp(gw.highwayIndex, 0, cachedDenseSamples.Length - 1)];
+            int idx = Mathf.Clamp(Mathf.RoundToInt(gw.normProgress * (pts.Count - 1)), 2, pts.Count - 3);
+            center = pts[idx];
+            Vector3 fwd = pts[idx + 1] - pts[idx - 1];
+            fwd.y = 0f;
+            roadFwd = fwd.sqrMagnitude > 0.001f ? fwd.normalized : Vector3.forward;
+            roadHalfW = GetRoadHalfWidthAt(Highways[gw.highwayIndex], new Vector2(center.x, center.z));
+            return true;
+        }
 
         /// <summary>
         /// Returns true road half-width (meters) along a highway:
@@ -625,6 +817,7 @@ namespace KenyaStreetSim
         public static void InvalidateCache()
         {
             cachedDenseSamples = null;
+            cachedRiverPoses = null;
         }
 
         private static void EnsureCachedSamples()

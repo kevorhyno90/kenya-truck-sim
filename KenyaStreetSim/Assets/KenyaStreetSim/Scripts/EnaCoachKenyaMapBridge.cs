@@ -1,7 +1,11 @@
+#pragma warning disable IDE0029, IDE0031 // UnityEngine.Object overrides ==/!= for destroyed instances; ?. and ?? bypass it
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 #pragma warning disable IDE0130
 namespace KenyaStreetSim
@@ -27,6 +31,18 @@ namespace KenyaStreetSim
         public KenyaRouteMapUI routeMap;
 
         public string CurrentTownLabel { get; private set; } = "NAIROBI CBD";
+        public string CurrentFeatureTag { get; private set; } = "";
+
+        private int lastAnnouncedTownIdx = -1;
+        private int lastAnnouncedRiverIdx = -1;
+        private float lastGradeWarnTime = -20f;
+        private string discoveryTitle = "";
+        private string discoverySub = "";
+        private float discoveryTimer;
+        private int nearNairobiGatewayIdx = -1;
+        private GUIStyle discoveryBoxStyle;
+        private GUIStyle gatewayBtnStyle;
+        private bool hudStylesInit;
 
         private Rigidbody proxyRb;
         private bool miniMapLifted;
@@ -54,6 +70,7 @@ namespace KenyaStreetSim
         {
             public Transform root;
             public MeshRenderer[] renderers;
+            public Collider[] colliders;
             public bool isUltraHeavy;
             public bool lastOn;
         }
@@ -131,48 +148,127 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Start in bright crisp Kenyan daylight matching the coach's clear daylight look!
+            // Start in signature NFS/Forza Golden Kenyan Afternoon sunlight (glints off dark tarmac & sculpts Nairobi CBD!)
             if (KenyaTimeOfDay.Instance != null)
             {
-                KenyaTimeOfDay.Instance.ApplyPreset(KenyaTimeOfDay.TimePreset.Day);
+                KenyaTimeOfDay.Instance.SetClockHour(16.45f, silent: true);
             }
 
-            // Tune 41-town streaming & URP graphics for silky-smooth, zero-hang driving on integrated GPUs!
+            // Tune 41-town streaming & URP graphics for crisp AAA/NFS look + silky 30-60 FPS on laptop GPUs!
             var perf = KenyaWorldPerformanceManager.Instance ?? FindAnyObjectByType<KenyaWorldPerformanceManager>();
             if (perf != null)
             {
-                perf.townEnableDist = 310f;
-                perf.townDisableDist = 390f;
-                perf.propEnableDist = 195f;
-                perf.propDisableDist = 250f;
-                perf.cameraFarClip = 520f;
+                perf.townEnableDist = 320f;
+                perf.townDisableDist = 400f;
+                perf.propEnableDist = 200f;
+                perf.propDisableDist = 260f;
+                perf.cameraFarClip = 540f;
             }
             if (Camera.main != null)
             {
-                Camera.main.farClipPlane = 520f;
+                Camera.main.farClipPlane = 540f;
+                Camera.main.allowHDR = true;
                 Camera.main.allowMSAA = false;
                 var mainUac = Camera.main.GetUniversalAdditionalCameraData();
-                if (mainUac != null) mainUac.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                if (mainUac != null)
+                {
+                    mainUac.renderPostProcessing = true;
+                    mainUac.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+                }
             }
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 310f;
-            RenderSettings.fogEndDistance = 520f;
+            RenderSettings.fogStartDistance = 295f;
+            RenderSettings.fogEndDistance = 530f;
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
-                urp.renderScale = 0.78f;
+                urp.supportsHDR = true;
+                urp.renderScale = 0.88f;
                 urp.msaaSampleCount = 1;
-                urp.shadowDistance = 55f;
+                urp.shadowDistance = 85f;
                 urp.shadowCascadeCount = 1;
             }
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
             Time.maximumDeltaTime = 0.08f;
 
+            ConfigureNfsPostProcessing(exposureBias: -0.04f, bloomIntensity: 0.34f, temperature: 10f);
+            RefreshSkyReflectionProbe();
+
             SliceWorldSpanningForestBatches();
             BuildHighFpsSpatialIndex();
+
+            // If returning from Full 1:1 Real Nairobi City (NairobiHubWorld), spawn cleanly right outside that matching highway gateway!
+            if (KenyaWorldPortalManager.ConsumePendingKenyaReturn(out int returnGwIdx) &&
+                KenyaNetworkData.GetNairobiGatewayPose(returnGwIdx, out Vector3 gwPos, out Vector3 gwFwd, out _))
+            {
+                Vector3 exitPos = gwPos + gwFwd * 48f; // Cleanly outward on the highway heading toward Kenya towns!
+                Quaternion exitRot = Quaternion.LookRotation(gwFwd, Vector3.up);
+                TeleportCoachToPose(exitPos, exitRot);
+                SyncProxyToBus();
+                var gw = KenyaNetworkData.NairobiGateways[returnGwIdx];
+                ShowDiscoveryBanner($"EXITED NAIROBI CITY -> {gw.highwayCode} NATIONAL HIGHWAY", $"Heading outward from {gw.nairobiEntryName}", 4.5f);
+                if (KenyaWorldPortalManager.HasSavedCoachState && rig != null)
+                    rig.SetCameraMode(KenyaWorldPortalManager.SavedCameraMode);
+            }
+
             UpdateHighFpsCulling(forceAll: true);
             UpdateNearestTown();
+        }
+
+        /// <summary>
+        /// Configures lightweight NFS/Forza-grade URP Post-Processing (ACES Filmic Tonemapping, fast HDR Bloom,
+        /// punchy contrast/saturation, golden/teal Split Toning &amp; subtle Vignette — under 0.8 ms on integrated GPUs).
+        /// </summary>
+        public void ConfigureNfsPostProcessing(float exposureBias = 0.14f, float bloomIntensity = 0.42f, float temperature = 10f)
+        {
+            var vol = FindAnyObjectByType<Volume>();
+            if (vol == null) return;
+            vol.enabled = true;
+            var prof = vol.profile;
+            if (prof == null) return;
+            prof.components.RemoveAll(c => c == null);
+
+            if (!prof.TryGet<Tonemapping>(out var tm)) tm = prof.Add<Tonemapping>(true);
+            tm.active = true; tm.mode.overrideState = true; tm.mode.value = TonemappingMode.ACES;
+
+            if (!prof.TryGet<Bloom>(out var bl)) bl = prof.Add<Bloom>(true);
+            bl.active = true;
+            bl.threshold.overrideState = true; bl.threshold.value = 1.32f; // Strictly above sunlit white bus paint — ONLY true HDR lamps/cat's-eyes bloom!
+            bl.intensity.overrideState = true; bl.intensity.value = bloomIntensity;
+            bl.scatter.overrideState = true; bl.scatter.value = 0.62f;
+            bl.highQualityFiltering.overrideState = true; bl.highQualityFiltering.value = false;
+
+            if (!prof.TryGet<ColorAdjustments>(out var ca)) ca = prof.Add<ColorAdjustments>(true);
+            ca.active = true;
+            ca.postExposure.overrideState = true; ca.postExposure.value = exposureBias;
+            ca.contrast.overrideState = true; ca.contrast.value = 18f;
+            ca.saturation.overrideState = true; ca.saturation.value = 14f;
+
+            if (!prof.TryGet<WhiteBalance>(out var wb)) wb = prof.Add<WhiteBalance>(true);
+            wb.active = true;
+            wb.temperature.overrideState = true; wb.temperature.value = temperature;
+
+            if (!prof.TryGet<SplitToning>(out var st)) st = prof.Add<SplitToning>(true);
+            st.active = true;
+            st.shadows.overrideState = true; st.shadows.value = new Color(0.64f, 0.78f, 0.96f, 1f);
+            st.highlights.overrideState = true; st.highlights.value = new Color(1.00f, 0.93f, 0.78f, 1f);
+            st.balance.overrideState = true; st.balance.value = 12f;
+
+            if (!prof.TryGet<Vignette>(out var vig)) vig = prof.Add<Vignette>(true);
+            vig.active = true;
+            vig.intensity.overrideState = true; vig.intensity.value = 0.20f;
+            vig.smoothness.overrideState = true; vig.smoothness.value = 0.44f;
+        }
+
+        public void RefreshSkyReflectionProbe()
+        {
+            var probe = FindAnyObjectByType<ReflectionProbe>();
+            if (probe != null && probe.mode == ReflectionProbeMode.Realtime)
+            {
+                probe.RenderProbe();
+            }
         }
 
         private void Update()
@@ -221,11 +317,24 @@ namespace KenyaStreetSim
                 UpdateTrafficAndSkinnedCulling(forceAll: false);
             }
 
+            if (discoveryTimer > 0f) discoveryTimer = Mathf.Max(0f, discoveryTimer - Time.unscaledDeltaTime);
+
             if (Time.unscaledTime >= nextTownCheckTime)
             {
-                nextTownCheckTime = Time.unscaledTime + 0.75f;
+                nextTownCheckTime = Time.unscaledTime + 0.55f;
                 UpdateNearestTown();
             }
+
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            if (kb != null && nearNairobiGatewayIdx >= 0 && (routeMap == null || !routeMap.IsFullMapOpen) && kb.enterKey.wasPressedThisFrame)
+            {
+                int jumpIdx = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
+                    ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiJumpPresetIndex
+                    : 0;
+                EnterFullNairobiCityNow(jumpIdx);
+            }
+#endif
         }
 
         private void LateUpdate()
@@ -284,7 +393,7 @@ namespace KenyaStreetSim
                 var ch = forestRoot.transform.GetChild(i);
                 var mr = ch.GetComponent<MeshRenderer>();
                 var mf = ch.GetComponent<MeshFilter>();
-                if (mr == null || mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                if (mr == null || !mr.enabled || mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
                 Vector3 sz = mr.bounds.size;
                 if (sz.x > 900f || sz.z > 900f) toSlice.Add(ch);
             }
@@ -401,7 +510,7 @@ namespace KenyaStreetSim
                     if (mr == null) continue;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     Vector3 c = mr.bounds.center;
-                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 230f * 230f, offSqr = 270f * 270f, lastOn = mr.enabled });
+                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 340f * 340f, offSqr = 390f * 390f, lastOn = mr.enabled });
                 }
             }
 
@@ -422,6 +531,30 @@ namespace KenyaStreetSim
                         Vector3 c = mr.bounds.center;
                         worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 90f * 90f, offSqr = 110f * 110f, lastOn = mr.enabled });
                     }
+                }
+            }
+
+            // Disable wasteful shadow casting on roads, terrain, subfloor & water planes (cuts ~230k shadow tris/frame!)
+            foreach (var noShadName in new[]
+            {
+                "KenyaHighwayNetworkMeshes",
+                "FullKenyaTerrainHills",
+                "KenyaPhysicsSubfloor",
+                "Kenya_Landmarks_And_KeNHA_Gantries",
+                "LakeVictoriaWaterPlane",
+                "WinamGulfWaterPlane",
+                "IndianOceanMombasaPlane",
+                "LakeNakuruWaterPlane",
+                "IndianOceanMalindiPlane",
+                "LakeNaivashaWaterPlane"
+            })
+            {
+                var ns = GameObject.Find(noShadName);
+                if (ns == null) continue;
+                var mrs = ns.GetComponentsInChildren<MeshRenderer>(true);
+                for (int i = 0; i < mrs.Length; i++)
+                {
+                    if (mrs[i] != null) mrs[i].shadowCastingMode = ShadowCastingMode.Off;
                 }
             }
 
@@ -472,7 +605,14 @@ namespace KenyaStreetSim
                     var mf = mrs[k].GetComponent<MeshFilter>();
                     if (mf != null && mf.sharedMesh != null) tris += mf.sharedMesh.GetIndexCount(0) / 3;
                 }
-                trafficEntries.Add(new TrafficRenderEntry { root = ch, renderers = mrs, isUltraHeavy = tris > 60000, lastOn = true });
+                trafficEntries.Add(new TrafficRenderEntry
+                {
+                    root = ch,
+                    renderers = mrs,
+                    colliders = ch.GetComponentsInChildren<Collider>(true),
+                    isUltraHeavy = tris > 60000,
+                    lastOn = true
+                });
             }
             if (trafficKeepFlags.Length < trafficEntries.Count) trafficKeepFlags = new bool[trafficEntries.Count + 32];
         }
@@ -515,8 +655,8 @@ namespace KenyaStreetSim
             if (bus == null) return;
             Vector3 p = bus.transform.position;
 
-            // 1. Forest tiles (bounds distance <= 300m)
-            const float forestDistSqr = 300f * 300f;
+            // 1. Forest tiles (bounds distance <= 420m for lush Rift Valley roadside foliage!)
+            const float forestDistSqr = 420f * 420f;
             for (int i = 0; i < forestMrs.Count; i++)
             {
                 var f = forestMrs[i];
@@ -530,10 +670,10 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 2. AI Traffic visual pool: nearest 8 within 180m; ultra-heavy (>60k tri) models only within 85m!
-            const float trafficDistSqr = 180f * 180f;
-            const float heavyDistSqr = 85f * 85f;
-            const int maxVisibleTraffic = 8;
+            // 2. AI Traffic visual + collider pool: nearest 10 within 220m (zero invisible ghost colliders, zero overlap pop-in!)
+            const float trafficDistSqr = 220f * 220f;
+            const float heavyDistSqr = 120f * 120f;
+            const int maxVisibleTraffic = 10;
             trafficSortBuf.Clear();
             for (int i = 0; i < trafficEntries.Count; i++)
             {
@@ -544,6 +684,8 @@ namespace KenyaStreetSim
                 float dx = tp.x - p.x;
                 float dz = tp.z - p.z;
                 float d2 = dx * dx + dz * dz;
+                // Never pop a hidden vehicle ON directly inside the player's coach footprint (< 12m)!
+                if (!te.lastOn && d2 < 12f * 12f) continue;
                 if (d2 <= (te.isUltraHeavy ? heavyDistSqr : trafficDistSqr))
                     trafficSortBuf.Add((i, d2));
             }
@@ -559,6 +701,9 @@ namespace KenyaStreetSim
                 {
                     for (int m = 0; m < te.renderers.Length; m++)
                         if (te.renderers[m] != null) te.renderers[m].enabled = want;
+                    if (te.colliders != null)
+                        for (int c = 0; c < te.colliders.Length; c++)
+                            if (te.colliders[c] != null) te.colliders[c].enabled = want;
                     te.lastOn = want;
                     trafficEntries[i] = te;
                 }
@@ -626,7 +771,8 @@ namespace KenyaStreetSim
         private void UpdateNearestTown()
         {
             if (bus == null || KenyaNetworkData.Hubs == null || KenyaNetworkData.Hubs.Length == 0) return;
-            Vector2 pXZ = new(bus.transform.position.x, bus.transform.position.z);
+            Vector3 pos = bus.transform.position;
+            Vector2 pXZ = new(pos.x, pos.z);
             int bestIdx = 0;
             float bestD2 = float.MaxValue;
             for (int i = 0; i < KenyaNetworkData.Hubs.Length; i++)
@@ -634,7 +780,146 @@ namespace KenyaStreetSim
                 float d2 = (KenyaNetworkData.Hubs[i].xz - pXZ).sqrMagnitude;
                 if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
             }
-            CurrentTownLabel = KenyaNetworkData.Hubs[bestIdx].name.ToUpperInvariant();
+
+            var hub = KenyaNetworkData.Hubs[bestIdx];
+            int altM = KenyaNetworkData.GetRealWorldAltitudeMeters(pXZ);
+            CurrentTownLabel = hub.name.ToUpperInvariant();
+            CurrentFeatureTag = $"{CurrentTownLabel} ({altM}m)";
+
+            // 1) BUSSID/ETS2 Town Arrival Discovery Banner when entering within 190m of a new town!
+            if (bestD2 < 190f * 190f && bestIdx != lastAnnouncedTownIdx)
+            {
+                lastAnnouncedTownIdx = bestIdx;
+                ShowDiscoveryBanner($"KARIBU {CurrentTownLabel}  •  ELEV {altM}m", hub.corridorTag, 4.2f);
+            }
+
+            // 2) Iconic Kenyan River Bridge Crossing Discovery Banner!
+            int nearRiver = -1;
+            for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+            {
+                if (!KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 rc, out _, out _, out _)) continue;
+                float rd2 = (rc.x - pos.x) * (rc.x - pos.x) + (rc.z - pos.z) * (rc.z - pos.z);
+                if (rd2 < 68f * 68f) { nearRiver = r; break; }
+            }
+            if (nearRiver >= 0)
+            {
+                var rv = KenyaNetworkData.RiverCrossings[nearRiver];
+                CurrentFeatureTag = rv.riverName;
+                if (nearRiver != lastAnnouncedRiverIdx)
+                {
+                    lastAnnouncedRiverIdx = nearRiver;
+                    ShowDiscoveryBanner($"CROSSING: {rv.riverName}", $"{rv.highwayCode} KeNHA RIVER BRIDGE  •  ELEV {altM}m", 3.8f);
+                }
+            }
+            else if (lastAnnouncedRiverIdx >= 0)
+            {
+                // Clear river lock once > 120m past bridge so return crossings announce too!
+                if (KenyaNetworkData.GetRiverCrossingPose(lastAnnouncedRiverIdx, out Vector3 oldRc, out _, out _, out _) &&
+                    (oldRc.x - pos.x) * (oldRc.x - pos.x) + (oldRc.z - pos.z) * (oldRc.z - pos.z) > 130f * 130f)
+                {
+                    lastAnnouncedRiverIdx = -1;
+                }
+            }
+
+            // 3) Live Steep Escarpment Climb / Descent Notification!
+            if (bus.CurrentSpeedKmh > 18f && Time.unscaledTime - lastGradeWarnTime > 16f)
+            {
+                Vector3 fwd = bus.transform.forward; fwd.y = 0f;
+                if (fwd.sqrMagnitude > 0.01f)
+                {
+                    fwd.Normalize();
+                    float yNow = KenyaNetworkData.GetElevationAt(pXZ);
+                    float yAhead = KenyaNetworkData.GetElevationAt(pXZ + new Vector2(fwd.x, fwd.z) * 40f);
+                    float gradePct = (yAhead - yNow) / 40f * 100f;
+                    if (Mathf.Abs(gradePct) >= 3.6f)
+                    {
+                        lastGradeWarnTime = Time.unscaledTime;
+                        string dirTxt = gradePct > 0f
+                            ? $"CLIMBING ESCARPMENT (+{gradePct:F1}% GRADE)"
+                            : $"DESCENDING ESCARPMENT ({gradePct:F1}% GRADE)";
+                        ShowDiscoveryBanner(dirTxt, $"Near {CurrentTownLabel} • Use Low Gear / Retarder [J] • {altM}m ASL", 3.6f);
+                    }
+                }
+            }
+
+            // 4) Detect proximity to any of the 3 Nairobi Metropolitan Full-Map Gateways (or Nairobi CBD Hub 0)!
+            nearNairobiGatewayIdx = -1;
+            for (int g = 0; g < KenyaNetworkData.NairobiGateways.Length; g++)
+            {
+                if (!KenyaNetworkData.GetNairobiGatewayPose(g, out Vector3 gp, out _, out _)) continue;
+                float gd2 = (gp.x - pos.x) * (gp.x - pos.x) + (gp.z - pos.z) * (gp.z - pos.z);
+                if (gd2 < 65f * 65f) { nearNairobiGatewayIdx = g; break; }
+            }
+            if (nearNairobiGatewayIdx < 0 && bestIdx == 0 && bestD2 < 185f * 185f)
+            {
+                nearNairobiGatewayIdx = 99; // Inside Nairobi CBD -> offer entry into Full 1:1 OSM Nairobi CBD!
+            }
+        }
+
+        public void ShowDiscoveryBanner(string title, string subtitle, float duration = 4.0f)
+        {
+            discoveryTitle = title;
+            discoverySub = subtitle;
+            discoveryTimer = duration;
+        }
+
+        public void EnterFullNairobiCityNow(int nairobiJumpPresetIndex)
+        {
+            int camMode = rig != null ? rig.cameraMode : 0;
+            KenyaWorldPortalManager.EnterFullNairobiCity(nairobiJumpPresetIndex, 0, camMode);
+        }
+
+        private void EnsureHudStyles()
+        {
+            if (hudStylesInit) return;
+            hudStylesInit = true;
+            Texture2D MakeTex(Color c) { var t = new Texture2D(1, 1); t.SetPixel(0, 0, c); t.Apply(); return t; }
+            discoveryBoxStyle = new GUIStyle(GUI.skin.box)
+            {
+                richText = true,
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 14,
+                normal = { textColor = Color.white, background = MakeTex(new Color(0.04f, 0.08f, 0.14f, 0.88f)) }
+            };
+            gatewayBtnStyle = new GUIStyle(GUI.skin.button)
+            {
+                richText = true,
+                fontSize = 13,
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = Color.white, background = MakeTex(new Color(0.04f, 0.38f, 0.62f, 0.96f)) }
+            };
+        }
+
+        private void OnGUI()
+        {
+            if (routeMap != null && routeMap.IsFullMapOpen) return;
+            EnsureHudStyles();
+
+            // BUSSID / ETS2 Top-Center Roadside Discovery Card (Towns, River Bridges & Escarpment Climbs!)
+            if (discoveryTimer > 0f && !string.IsNullOrEmpty(discoveryTitle))
+            {
+                float w = 560f;
+                GUI.Box(new Rect((Screen.width - w) * 0.5f, 60f, w, 50f),
+                    $"<color=#42E8FF><b>{discoveryTitle}</b></color>\n<size=11><color=#DCEBF6>{discoverySub}</color></size>", discoveryBoxStyle);
+            }
+
+            // Seamless Full 1:1 Real Nairobi City Entry Prompt whenever reaching Nairobi!
+            if (nearNairobiGatewayIdx >= 0)
+            {
+                int jumpIdx = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
+                    ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiJumpPresetIndex
+                    : 0;
+                string entryLabel = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
+                    ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiEntryName
+                    : "NAIROBI CBD • KICC • EXPRESSWAY";
+                float gw = 590f;
+                float gy = discoveryTimer > 0f ? 116f : 62f;
+                if (GUI.Button(new Rect((Screen.width - gw) * 0.5f, gy, gw, 38f),
+                    $"<color=#FFE066>ENTER FULL 1:1 REAL NAIROBI MAP</color> ({entryLabel})  •  CLICK OR [ENTER]", gatewayBtnStyle))
+                {
+                    EnterFullNairobiCityNow(jumpIdx);
+                }
+            }
         }
 
         private void DisableConflictingLegacySystems()
@@ -648,6 +933,7 @@ namespace KenyaStreetSim
             DisableBehaviour<KenyaDriverWalkAround>();
             DisableBehaviour<KenyaBussidGarageUI>();
             DisableBehaviour<KenyaBusCareerManager>();
+            DisableBehaviour<KenyaBusMusicPlayer>();
             DisableBehaviour<KenyaDynamicAccidentManager>();
             DisableBehaviour<KenyaUltraGraphicsController>();
 

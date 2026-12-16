@@ -73217,7 +73217,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 767002125}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 8534012e70ccb1a4d976dc0bf4de5da2, type: 3}
   m_Name: 
@@ -73313,9 +73313,9 @@ Camera:
     y: 0
     width: 1
     height: 1
-  near clip plane: 0.12
-  far clip plane: 2400
-  field of view: 54
+  near clip plane: 0.05
+  far clip plane: 540
+  field of view: 79
   orthographic: 0
   orthographic size: 5
   m_Depth: 0
@@ -77581,7 +77581,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 821683576}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 879f0ec3a8c230840bcbdbdae951a1c7, type: 3}
   m_Name: 
@@ -77642,7 +77642,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 821683576}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e770426149ad7c440917e9c5972c5247, type: 3}
   m_Name: 
@@ -77700,7 +77700,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 821683576}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e8749bfc69cd5cd469c7f4767ee869e1, type: 3}
   m_Name: 
@@ -77784,7 +77784,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 821683576}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: f78b192ca6e1ef9438f0802fd442d58c, type: 3}
   m_Name: 
@@ -95177,7 +95177,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1055424648
 Transform:
   m_ObjectHideFlags: 0
@@ -170871,6 +170871,107 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1303348061}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1001 &2040054403
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 670288714204079967, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_Name
+      value: ENA_Coach_MarcopoloG7_Drivable
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -272.51437
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 38.37944
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 392.64258
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 0.84868824
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0.5288934
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6162130083629229644, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 670288714204079967, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2040054407}
+  m_SourcePrefab: {fileID: 100100000, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+--- !u!1 &2040054404 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 670288714204079967, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+  m_PrefabInstance: {fileID: 2040054403}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &2040054405 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 6126031790420125041, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+  m_PrefabInstance: {fileID: 2040054403}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2040054404}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c43602edfb81ab848ae1bd8e3d76a5f2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::KenyaStreetSim.EnaCoachG7RigController
+--- !u!114 &2040054406 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 4824230344988282980, guid: 8846f8827e68015449943020df8a4b81, type: 3}
+  m_PrefabInstance: {fileID: 2040054403}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2040054404}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 06cc49b2aa9ccdd46a57cd8370bf8c4c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::KenyaStreetSim.MarcopoloBusController
+--- !u!114 &2040054407
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2040054404}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40cf1460c1997f14f885ad8fb34e515d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge
+  bus: {fileID: 2040054406}
+  rig: {fileID: 2040054405}
 --- !u!1 &2041072393
 GameObject:
   m_ObjectHideFlags: 0
@@ -212174,3 +212275,4 @@ SceneRoots:
   - {fileID: 821683593}
   - {fileID: 125286800}
   - {fileID: 1225989392}
+  - {fileID: 2040054403}

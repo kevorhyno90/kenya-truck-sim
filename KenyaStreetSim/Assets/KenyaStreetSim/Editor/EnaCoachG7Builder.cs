@@ -223,15 +223,90 @@ namespace KenyaStreetSim.Editor
             EditorSceneManager.SaveScene(scene, FirstKenyaMapScenePath);
             AssetDatabase.SaveAssets();
 
-            // Put KenyaTownStreets.unity first in Build Settings
+            // Put KenyaTownStreets.unity first & ensure NairobiHubWorld.unity is enabled in Build Settings for seamless portals!
+            const string nairobiPath = "Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity";
             var buildScenes = new List<EditorBuildSettingsScene> { new(FirstKenyaMapScenePath, true) };
+            if (File.Exists(nairobiPath)) buildScenes.Add(new(nairobiPath, true));
             foreach (var s in EditorBuildSettings.scenes)
             {
-                if (s != null && s.path != FirstKenyaMapScenePath) buildScenes.Add(s);
+                if (s != null && s.path != FirstKenyaMapScenePath && s.path != nairobiPath) buildScenes.Add(s);
             }
             EditorBuildSettings.scenes = buildScenes.ToArray();
 
             string msg = $"OK: Installed ENA Coach Marcopolo G7 (KDL 166V) into First Kenya Map ({FirstKenyaMapScenePath}) @ {spawnPos:F2} yaw={spawnRot.eulerAngles.y:F1} deg!";
+            Debug.Log($"[EnaCoachG7Builder] {msg}");
+            return msg;
+        }
+
+        [MenuItem("Kenya Street Sim/ENA Coach G7/Install ENA Coach G7 into Full 1:1 Nairobi Map (NairobiHubWorld)")]
+        public static string InstallIntoNairobiHubWorld()
+        {
+            const string nairobiPath = "Assets/KenyaStreetSim/Scenes/NairobiHubWorld.unity";
+            var coachPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            if (coachPrefab == null)
+            {
+                BuildAll();
+                coachPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+            }
+            if (coachPrefab == null) throw new System.Exception($"Missing ENA Coach prefab at {PrefabPath}");
+            if (!File.Exists(nairobiPath)) throw new System.Exception($"NairobiHubWorld scene not found at {nairobiPath}");
+
+            var scene = EditorSceneManager.OpenScene(nairobiPath, OpenSceneMode.Single);
+            var oldBus = GameObject.Find("ENA_Coach_MarcopoloG7_Drivable");
+            if (oldBus != null) Object.DestroyImmediate(oldBus);
+
+            var oldFleet = GameObject.Find("PlayerFleet");
+            if (oldFleet != null) oldFleet.SetActive(false);
+
+            var layout = KenyaStreetSim.NairobiHub.NairobiHubLayoutData.GetOrBuild();
+            Vector3 spawnPos = new(0f, 1.0f, 0f);
+            float yawDeg = 68f;
+            if (layout != null && layout.jumpPresets.Count > 0)
+            {
+                spawnPos = layout.jumpPresets[0].position;
+                yawDeg = layout.jumpPresets[0].yawDeg;
+            }
+            Physics.SyncTransforms();
+            if (Physics.Raycast(spawnPos + Vector3.up * 24f, Vector3.down, out RaycastHit hit, 50f, ~0, QueryTriggerInteraction.Ignore))
+                spawnPos.y = hit.point.y + 0.16f;
+            else
+                spawnPos.y += 0.20f;
+
+            var busObj = (GameObject)PrefabUtility.InstantiatePrefab(coachPrefab, scene);
+            busObj.name = "ENA_Coach_MarcopoloG7_Drivable";
+            busObj.transform.SetPositionAndRotation(spawnPos, Quaternion.Euler(0f, yawDeg, 0f));
+
+            var nBridge = busObj.GetComponent<KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge>()
+                       ?? busObj.AddComponent<KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge>();
+            nBridge.bus = busObj.GetComponent<MarcopoloBusController>();
+            nBridge.rig = busObj.GetComponent<EnaCoachG7RigController>();
+
+            var mainCam = Camera.main;
+            if (mainCam != null)
+            {
+                var oldCam = mainCam.GetComponent<KenyaStreetCamera>();
+                if (oldCam != null) oldCam.enabled = false;
+                mainCam.nearClipPlane = 0.05f;
+                mainCam.farClipPlane = 540f;
+                mainCam.fieldOfView = 79f;
+                mainCam.allowHDR = true;
+            }
+
+            // Disable conflicting legacy Nairobi Hub HUD/audio scripts cleanly (keep full 1:1 OSM roads/buildings/landmarks/weather!)
+            var oldHub = Object.FindAnyObjectByType<KenyaStreetSim.NairobiHub.NairobiHubController>();
+            if (oldHub != null) oldHub.enabled = false;
+            var oldMir = Object.FindAnyObjectByType<KenyaStreetSim.NairobiHub.NairobiAaaMirrorsHud>();
+            if (oldMir != null) oldMir.enabled = false;
+            var oldAud = Object.FindAnyObjectByType<KenyaStreetAudio>();
+            if (oldAud != null) oldAud.enabled = false;
+            var oldMus = Object.FindAnyObjectByType<KenyaBusMusicPlayer>();
+            if (oldMus != null) oldMus.enabled = false;
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene, nairobiPath);
+            AssetDatabase.SaveAssets();
+
+            string msg = $"OK: Installed ENA Coach Marcopolo G7 (KDL 166V) into Full 1:1 Real Nairobi ({nairobiPath}) @ {spawnPos:F1}!";
             Debug.Log($"[EnaCoachG7Builder] {msg}");
             return msg;
         }
