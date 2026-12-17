@@ -787,6 +787,7 @@ namespace KenyaStreetSim.Editor
                     Vector3 pt = samples[i];
                     Vector2 ptXZ = new Vector2(pt.x, pt.z);
                     if (!KenyaNetworkData.IsClearOfAllRoundabouts(ptXZ, 44f)) continue;
+                    if (KenyaNetworkData.IsPointOnRiverBridge(st.hIdx, ptXZ)) continue;
                     bool nearTown = false;
                     for (int h = 0; h < KenyaNetworkData.Hubs.Length; h++)
                     {
@@ -803,8 +804,8 @@ namespace KenyaStreetSim.Editor
 
                     for (int side = -1; side <= 1; side += 2)
                     {
-                        Vector3 gp = pt + right * (side * (localHw + 1.45f));
-                        if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(gp.x, gp.z)) < 0.85f) continue;
+                        Vector3 gp = pt + right * (side * (localHw + 2.15f));
+                        if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(gp.x, gp.z)) < 1.35f) continue;
                         gp.y = KenyaNetworkData.GetElevationAt(gp.x, gp.z) - 0.04f;
 
                         Quaternion rot = Quaternion.LookRotation(fwdNorm, Vector3.up);

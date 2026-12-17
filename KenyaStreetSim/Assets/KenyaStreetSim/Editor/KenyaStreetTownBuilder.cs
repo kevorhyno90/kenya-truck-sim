@@ -98,10 +98,12 @@ namespace KenyaStreetSim.Editor
         private static Texture2D texBusContactShadow;
         private static Texture2D texKenyaBiomeMap, texTerrainMicroAlb, texTerrainMicroNrm;
         private static Texture2D texSkyDay, texSkySunset, texSkyNight;
+        private static readonly List<Vector2> placedStationCenters = new();
 
         [MenuItem("Kenya Street Sim/Build Full Kenya ENA Coach Map")]
         public static string BuildKenyaTownScene()
         {
+            placedStationCenters.Clear();
             EnsureFolders();
             KenyaPbrTextureGenerator.GenerateAllTextures();
             KenyaSculptedMeshFactory.BuildAllMeshes();
@@ -174,8 +176,9 @@ namespace KenyaStreetSim.Editor
             // Static Police Roadblocks REMOVED per user preference — Kenya Police now perform live highway patrols in AI cruisers!
             int roadblockCount = 0;
 
-            // 7. Real 3D Sidewalk-Only Nairobi Pedestrians (ZERO highway jaywalkers — cities use elevated Metallic Footbridges!)
+            // 7. Real 3D Sidewalk-Only Nairobi Pedestrians + Living Crowds across 16 Major Kenyan Towns & Markets!
             BuildNairobiPedestrians(worldRoot.transform, nairobiLight);
+            BuildLivingKenyanTownCrowds(worldRoot.transform);
 
             // 8. PLAYABLE LONG-DISTANCE FLAGSHIP COACHES ONLY: Scania MF 1200 & MAN Lion's Coach!
             //    Start parked cleanly INSIDE Nairobi Main Off-Road Bus Station Departure Bay (NOT on the road!)
@@ -425,7 +428,18 @@ namespace KenyaStreetSim.Editor
         {
             importedVehiclePrefabs = LoadModelsInFolder(ImportedVehiclesFolder);
             realTrafficDropPrefabs = LoadModelsInFolder(RealTrafficDropFolder);
-            importedPeoplePrefabs = LoadModelsInFolder(ImportedPeopleFolder);
+
+            // Prefer realistic rigged Kenyan walking GLBs inside Resources/RealHumans before falling back to ImportedModels/People
+            importedPeoplePrefabs = new List<GameObject>(8);
+            for (int i = 0; i < 8; i++)
+            {
+                var realHuman = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Pax_Walking_{i}.glb");
+                if (realHuman != null) importedPeoplePrefabs.Add(realHuman);
+            }
+            if (importedPeoplePrefabs.Count == 0)
+            {
+                importedPeoplePrefabs = LoadModelsInFolder(ImportedPeopleFolder);
+            }
         }
 
         private static List<GameObject> LoadModelsInFolder(string folder)
@@ -892,9 +906,11 @@ namespace KenyaStreetSim.Editor
             var terrainGo = CreateCustomMesh("FullKenyaTerrainHills", parent, Vector3.zero, Quaternion.identity, Vector3.one, KenyaSculptedMeshFactory.RiftValleyTerrainMesh, matTerrain, withMeshCollider: true);
             terrainGo.isStatic = true;
 
-            // Deep safety physics floor well below lowest coastal water level across full scaled-up Kenya
+            // Deep invisible safety physics floor well below carved coastal creek & river beds (never pokes through water!)
             float ms = KenyaNetworkData.MapScale;
-            CreateBox("KenyaPhysicsSubfloor", parent, new Vector3(-360f * ms, -4.2f, 570f * ms), new Vector3(4400f * ms, 0.5f, 2900f * ms), matTerrain, withCollider: true);
+            var subfloor = CreateBox("KenyaPhysicsSubfloor", parent, new Vector3(-360f * ms, -18.0f, 570f * ms), new Vector3(4400f * ms, 0.5f, 2900f * ms), matTerrain, withCollider: true);
+            var sfMr = subfloor.GetComponent<MeshRenderer>();
+            if (sfMr != null) Object.DestroyImmediate(sfMr);
 
             // Shimmering Lake Victoria, Lake Naivasha, Lake Nakuru & Indian Ocean scaled 1:1 with KenyaNetworkData.MapScale!
             CreateBox("LakeVictoriaWaterPlane", parent, new Vector3(-2120f * ms, 0.35f, 340f * ms), new Vector3(540f * ms, 0.2f, 1360f * ms), matLakeWater, false);
@@ -2038,43 +2054,9 @@ namespace KenyaStreetSim.Editor
             BuildKenhaGantry(root, new Vector3(1145f * ms, 0f, -165f * ms), 32f,
                 "B8 NORTH COAST HIGHWAY  •  INDIAN OCEAN\nKILIFI CREEK  •  MALINDI BEACH TERMINUS AHEAD", matSteel, matKenhaGreen, matWhite, 11.2f);
 
-            // 3. ICONIC MOMBASA TUSKS ARCH (Moi Avenue Twin Crossed Ivory Tusks at Mombasa Hub!)
-            var tusks = new GameObject("Mombasa_Iconic_Tusks_Arch").transform;
-            tusks.SetParent(root, false);
+            // 3. Mombasa Moi Avenue Elephant Tusks Arch is built cleanly (road-tangent aligned, wide & unobstructed)
+            //    by KenyaRealLandmarksAndSignageBuilder.BuildMombasaElephantTusksAndPort (no narrow colliding duplicate here!).
             Vector2 msaXZ = KenyaNetworkData.Hubs[38].xz;
-            float msaY = KenyaNetworkData.GetElevationAt(msaXZ);
-            tusks.position = new Vector3(msaXZ.x, msaY, msaXZ.y);
-            tusks.rotation = Quaternion.Euler(0f, 116f, 0f);
-
-            const int tuskSegs = 8;
-            for (int pair = -1; pair <= 1; pair += 2)
-            {
-                float zOff = pair * 1.15f;
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    Vector2 p0 = new Vector2(side * 11.8f, 0.0f);
-                    Vector2 p1 = new Vector2(side * 9.2f, 8.2f);
-                    Vector2 p2 = new Vector2(-side * 1.5f, 13.5f);
-
-                    for (int s = 0; s < tuskSegs; s++)
-                    {
-                        float t0 = (float)s / tuskSegs;
-                        float t1 = (float)(s + 1) / tuskSegs;
-                        Vector2 a = (1f - t0) * (1f - t0) * p0 + 2f * (1f - t0) * t0 * p1 + t0 * t0 * p2;
-                        Vector2 b = (1f - t1) * (1f - t1) * p0 + 2f * (1f - t1) * t1 * p1 + t1 * t1 * p2;
-                        Vector2 mid = (a + b) * 0.5f;
-                        Vector2 d = b - a;
-                        float segLen = d.magnitude + 0.24f;
-                        float angleDeg = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f;
-                        float w = Mathf.Lerp(1.12f, 0.26f, (t0 + t1) * 0.5f);
-
-                        var seg = CreateBox($"Tusk_{pair}_{side}_{s}", tusks, new Vector3(mid.x, mid.y, zOff), new Vector3(w, segLen, w * 0.72f), matIvory, withCollider: s <= 2);
-                        seg.transform.localRotation = Quaternion.Euler(0f, 0f, angleDeg);
-                    }
-                }
-            }
-            CreateBox("MombasaSignBacking", tusks, new Vector3(0f, 9.8f, -1.55f), new Vector3(10.8f, 1.35f, 0.14f), matBlack, false);
-            CreateWorldSignText("MombasaWelcomeText", tusks, "KARIBU MOMBASA  •  MOI AVENUE", new Vector3(0f, 9.8f, -1.66f), new Vector2(10.4f, 1.2f), 3.8f, Palette.UiAccentAmber, Quaternion.identity, noWrap: true);
 
             // Lush Real Sculpted Coastal Coconut Palm Boulevard flanking Mombasa Moi Avenue — strictly verified OFF all tarmac!
             var matPalmBark = GetMat("AcaciaBarkPBR", new Color(0.76f, 0.70f, 0.62f), 0.08f, 0f, null, texBarkAlb, texBarkNrm, new Vector2(1f, 3f), 1.35f);
@@ -3120,6 +3102,147 @@ namespace KenyaStreetSim.Editor
             }
         }
 
+        private static void BuildLivingKenyanTownCrowds(Transform parent)
+        {
+            var root = new GameObject("Kenya_Living_Town_Crowds").transform;
+            root.SetParent(parent, false);
+
+            var makangaPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Conductor_Makanga.glb");
+            var matHair = GetMat("KenyaHumanHair", Palette.Hex("#181512"), 0.14f);
+
+            // 16 major Kenyan towns & markets (Kisii/Daraja Mbili, Narok, Bomet, Kericho, Nakuru, Eldoret, Kisumu/Kibuye,
+            // Ahero, Sondu, Keroka, Naivasha, Mai Mahiu, Mombasa, Voi, Mtito Andei, Migori)
+            (int hubIdx, int walkers, int makangas)[] towns =
+            {
+                ( 9, 10, 2), // Kisii Town / Daraja Mbili
+                ( 3,  8, 1), // Narok Town
+                ( 4,  6, 1), // Bomet Town
+                (34,  8, 1), // Kericho Town
+                (32, 10, 2), // Nakuru City
+                (35, 10, 2), // Eldoret City
+                (23, 10, 2), // Kisumu City / Kibuye
+                (22,  6, 1), // Ahero Junction
+                (20,  6, 1), // Sondu Town
+                ( 8,  6, 1), // Keroka Town
+                (31,  8, 1), // Naivasha Town
+                ( 2,  8, 1), // Mai Mahiu
+                (38, 10, 2), // Mombasa City
+                (37,  6, 1), // Voi / Tsavo
+                (36,  6, 1), // Mtito Andei
+                (13,  6, 1), // Migori / Sirare
+            };
+
+            int seed = 1400;
+            var riverZones = new List<(Vector2 xz, float rad)>(KenyaNetworkData.RiverCrossings.Length);
+            for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+            {
+                if (KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 rcPos, out _, out _, out _))
+                    riverZones.Add((new Vector2(rcPos.x, rcPos.z), KenyaNetworkData.RiverCrossings[r].bridgeHalfLength + 10f));
+            }
+            bool IsNearBridge(Vector2 xz)
+            {
+                for (int r = 0; r < riverZones.Count; r++)
+                    if ((xz - riverZones[r].xz).sqrMagnitude < riverZones[r].rad * riverZones[r].rad) return true;
+                return false;
+            }
+
+            for (int t = 0; t < towns.Length; t++)
+            {
+                int hIdx = towns[t].hubIdx;
+                if (hIdx < 0 || hIdx >= KenyaNetworkData.Hubs.Length) continue;
+                var hub = KenyaNetworkData.Hubs[hIdx];
+
+                // Spawn sidewalk/market walking commuters strictly clear of tarmac & roundabouts
+                int placed = 0;
+                for (int attempt = 0; attempt < towns[t].walkers * 3 && placed < towns[t].walkers; attempt++)
+                {
+                    float side = (attempt % 2 == 0) ? -1f : 1f;
+                    int slot = attempt / 2;
+                    float arcOff = ((slot % 2 == 0) ? -1f : 1f) * (36f + (slot / 2) * 16f);
+                    if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, arcOff, out Vector3 ptA, out Vector3 fwdA)) continue;
+                    Vector2 aRoadXZ = new(ptA.x, ptA.z);
+                    if (!KenyaNetworkData.IsClearOfAllRoundabouts(aRoadXZ, 30f) || IsNearBridge(aRoadXZ)) continue;
+
+                    float hw = KenyaNetworkData.IsInsideMajorCityCorridor(aRoadXZ) ? 11.4f : 8.8f;
+                    Vector3 rightA = Vector3.Cross(Vector3.up, fwdA).normalized;
+                    float lat = hw + 3.4f + (slot % 2) * 0.9f;
+                    Vector3 pA = ptA + rightA * (side * lat);
+                    Vector2 pAXZ = new(pA.x, pA.z);
+                    if (KenyaNetworkData.DistanceToAnyTarmacEdge(pAXZ) < 2.1f) continue;
+
+                    float patrolLen = 14f + (seed % 3) * 4f;
+                    float dirSign = (attempt % 4 < 2) ? 1f : -1f;
+                    if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, arcOff + dirSign * patrolLen, out Vector3 ptB, out Vector3 fwdB)) continue;
+                    Vector3 rightB = Vector3.Cross(Vector3.up, fwdB).normalized;
+                    Vector3 pB = ptB + rightB * (side * lat);
+                    Vector2 pBXZ = new(pB.x, pB.z);
+                    Vector2 midXZ = (pAXZ + pBXZ) * 0.5f;
+                    if (!KenyaNetworkData.IsClearOfAllRoundabouts(pBXZ, 30f) ||
+                        IsNearBridge(pBXZ) || IsNearBridge(midXZ) ||
+                        KenyaNetworkData.DistanceToAnyTarmacEdge(pBXZ) < 2.1f ||
+                        KenyaNetworkData.DistanceToAnyTarmacEdge(midXZ) < 2.1f) continue;
+
+                    pA.y = KenyaNetworkData.GetElevationAt(pA.x, pA.z) + 0.08f;
+                    pB.y = KenyaNetworkData.GetElevationAt(pB.x, pB.z) + 0.08f;
+                    float yaw = Mathf.Atan2(pB.x - pA.x, pB.z - pA.z) * Mathf.Rad2Deg;
+                    var ped = CreateArticulatedPedestrianLocal(root, $"TownWalker_{hub.name}_{placed}", pA, yaw, seed++);
+                    ped.mode = KenyaPedestrianAI.BehaviorMode.SidewalkPatrol;
+                    ped.pointA = pA;
+                    ped.pointB = pB;
+                    ped.walkSpeed = 1.18f + (seed % 5) * 0.14f;
+                    placed++;
+                }
+
+                // Spawn standing posed makangas / stage conductors facing the highway edge (keep conductor vest!)
+                if (makangaPrefab != null)
+                {
+                    int mPlaced = 0;
+                    for (int m = 0; m < towns[t].makangas * 3 && mPlaced < towns[t].makangas; m++)
+                    {
+                        float side = (m % 2 == 0) ? -1f : 1f;
+                        float arcOff = ((mPlaced % 2 == 0) ? 1f : -1f) * (44f + m * 14f);
+                        if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, arcOff, out Vector3 pt, out Vector3 fwd)) continue;
+                        Vector2 rXZ = new(pt.x, pt.z);
+                        if (!KenyaNetworkData.IsClearOfAllRoundabouts(rXZ, 30f) || IsNearBridge(rXZ)) continue;
+                        float hw = KenyaNetworkData.IsInsideMajorCityCorridor(rXZ) ? 11.4f : 8.8f;
+                        Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
+                        Vector3 pos = pt + right * (side * (hw + 3.1f));
+                        if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(pos.x, pos.z)) < 1.9f) continue;
+                        pos.y = KenyaNetworkData.GetElevationAt(pos.x, pos.z) + 0.06f;
+
+                        var inst = (GameObject)PrefabUtility.InstantiatePrefab(makangaPrefab);
+                        inst.name = $"TownMakanga_{hub.name}_{mPlaced}";
+                        inst.transform.SetParent(root, true);
+                        Quaternion faceRoad = Quaternion.LookRotation(-right * side, Vector3.up) * Quaternion.Euler(0f, (mPlaced % 2 == 0 ? 12f : -12f), 0f);
+                        inst.transform.SetPositionAndRotation(pos, faceRoad);
+                        inst.transform.localScale = Vector3.one * 0.96f;
+                        foreach (var col in inst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+
+                        Color skin = Palette.SkinTones[Mathf.Abs(seed) % Palette.SkinTones.Length];
+                        var matSkin = GetMat($"KenyaHumanSkin_{ColorUtility.ToHtmlStringRGB(skin)}", skin, 0.16f);
+                        foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                        {
+                            r.shadowCastingMode = ShadowCastingMode.Off;
+                            r.receiveShadows = false;
+                            if (r is SkinnedMeshRenderer smr) { smr.quality = SkinQuality.Bone2; smr.updateWhenOffscreen = false; }
+                            var mats = r.sharedMaterials;
+                            bool changed = false;
+                            for (int k = 0; k < mats.Length; k++)
+                            {
+                                if (mats[k] == null) continue;
+                                string mn = mats[k].name.ToLowerInvariant();
+                                if (mn.Contains("skin")) { mats[k] = matSkin; changed = true; }
+                                else if (mn.Contains("hair") || mn.Contains("eyebrow")) { mats[k] = matHair; changed = true; }
+                            }
+                            if (changed) r.sharedMaterials = mats;
+                        }
+                        seed++;
+                        mPlaced++;
+                    }
+                }
+            }
+        }
+
         private static void BuildKenyaPetrolStation(Transform parent, Vector3 pos, float yawDeg, string townLabel, int brandKind, List<Light> pointLights, List<Renderer> glowRenderers)
         {
             bool safe = KenyaCommercialManagerWindow.UseCommercialSafeBrands;
@@ -3531,12 +3654,46 @@ namespace KenyaStreetSim.Editor
                     }
                 }
 
-                // Apply authentic Kenyan skin tones & dark hair onto the rigged character's Skin/Hair materials!
+                // Apply authentic matte Kenyan skin tones, dark hair & grounded everyday Kenyan fabrics (no glossy cartoon plastic!)
                 Color skin = Palette.SkinTones[Mathf.Abs(seed) % Palette.SkinTones.Length];
-                var matKenyaSkin = GetMat($"KenyaHumanSkin_{ColorUtility.ToHtmlStringRGB(skin)}", skin, 0.24f);
-                var matKenyaHair = GetMat("KenyaHumanHair", Palette.Hex("#181512"), 0.18f);
+                var matKenyaSkin = GetMat($"KenyaHumanSkin_{ColorUtility.ToHtmlStringRGB(skin)}", skin, 0.16f);
+                var matKenyaHair = GetMat("KenyaHumanHair", Palette.Hex("#181512"), 0.14f);
+
+                Color[] realTops =
+                {
+                    new(0.14f, 0.20f, 0.30f), // Deep navy
+                    new(0.24f, 0.25f, 0.27f), // Charcoal
+                    new(0.54f, 0.24f, 0.16f), // Terracotta / kitenge rust
+                    new(0.22f, 0.34f, 0.22f), // Olive / highland green
+                    new(0.46f, 0.14f, 0.18f), // Deep maroon
+                    new(0.20f, 0.32f, 0.44f), // Faded denim blue
+                    new(0.79f, 0.76f, 0.70f), // Off-white cotton
+                    new(0.38f, 0.28f, 0.19f), // Warm khaki / brown
+                    new(0.66f, 0.46f, 0.16f), // Ochre / mustard
+                    new(0.18f, 0.18f, 0.20f), // Matte black
+                };
+                Color[] realBottoms =
+                {
+                    new(0.13f, 0.16f, 0.22f), // Dark navy trouser
+                    new(0.19f, 0.20f, 0.22f), // Charcoal trouser
+                    new(0.22f, 0.30f, 0.40f), // Classic denim jeans
+                    new(0.28f, 0.24f, 0.19f), // Earthy brown / khaki trouser
+                };
+                Color topCol = realTops[Mathf.Abs(seed * 3 + 1) % realTops.Length];
+                Color botCol = realBottoms[Mathf.Abs(seed * 5 + 2) % realBottoms.Length];
+                var matTop = GetMat($"KenyaClothTop_{ColorUtility.ToHtmlStringRGB(topCol)}", topCol, 0.10f);
+                var matBot = GetMat($"KenyaClothBot_{ColorUtility.ToHtmlStringRGB(botCol)}", botCol, 0.09f);
+
                 foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
                 {
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                    if (r is SkinnedMeshRenderer smr)
+                    {
+                        smr.quality = SkinQuality.Bone2;
+                        smr.updateWhenOffscreen = false;
+                    }
+                    string rn = r.name.ToLowerInvariant();
                     var mats = r.sharedMaterials;
                     bool changed = false;
                     for (int m = 0; m < mats.Length; m++)
@@ -3545,6 +3702,18 @@ namespace KenyaStreetSim.Editor
                         string mn = mats[m].name.ToLowerInvariant();
                         if (mn.Contains("skin")) { mats[m] = matKenyaSkin; changed = true; }
                         else if (mn.Contains("hair") || mn.Contains("eyebrow")) { mats[m] = matKenyaHair; changed = true; }
+                        else if (mn.Contains("eye") || mn.Contains("teeth") || mn.Contains("vest") || mn.Contains("gold")) continue;
+                        else if (mn.Contains("purple") || mn.Contains("pink") || mn.Contains("lightblue") || mn.Contains("cyan") ||
+                                 mn.Contains("magenta") || mn.Contains("orange") || mn.Contains("yellow") || mn.Contains("red") ||
+                                 mn.Contains("blue") || mn.Contains("green") || mn.Contains("shirt") || mn.Contains("sweater") ||
+                                 mn.Contains("jacket") || mn.Contains("pant") || mn.Contains("trouser") || mn.Contains("jeans") ||
+                                 mn.Contains("short") || mn.Contains("skirt") || mn.Contains("dress") || mn.Contains("torso") ||
+                                 mn.Contains("cloth") || mn.Contains("suit"))
+                        {
+                            bool isLeg = rn.Contains("leg") || rn.Contains("pant") || mn.Contains("pant") || mn.Contains("trouser") || mn.Contains("jeans") || mn.Contains("short") || mn.Contains("skirt");
+                            mats[m] = isLeg ? matBot : matTop;
+                            changed = true;
+                        }
                     }
                     if (changed) r.sharedMaterials = mats;
                 }

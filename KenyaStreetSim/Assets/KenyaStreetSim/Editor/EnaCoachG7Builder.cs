@@ -181,6 +181,10 @@ namespace KenyaStreetSim.Editor
             bridge.proxyVehicle = proxyVeh;
             bridge.routeMap = routeMap;
 
+            var crew = busObj.GetComponent<EnaCoachPassengerCrew>() ?? busObj.AddComponent<EnaCoachPassengerCrew>();
+            crew.bus = bridge.bus;
+            crew.rig = bridge.rig;
+
             if (loop != null)
             {
                 loop.externalPlayerCoachMode = true;
@@ -280,6 +284,10 @@ namespace KenyaStreetSim.Editor
                        ?? busObj.AddComponent<KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge>();
             nBridge.bus = busObj.GetComponent<MarcopoloBusController>();
             nBridge.rig = busObj.GetComponent<EnaCoachG7RigController>();
+
+            var crew = busObj.GetComponent<EnaCoachPassengerCrew>() ?? busObj.AddComponent<EnaCoachPassengerCrew>();
+            crew.bus = nBridge.bus;
+            crew.rig = nBridge.rig;
 
             var mainCam = Camera.main;
             if (mainCam != null)

@@ -720,7 +720,7 @@ namespace KenyaStreetSim
         }
 
         /// <summary>True when a highway sample point lies across a river bridge deck (so dirt murram shoulder opens cleanly over the river!).</summary>
-        public static bool IsPointOnRiverBridge(int highwayIdx, Vector2 xz)
+        public static bool IsPointOnRiverBridge(int highwayIdx, Vector2 xz, float trimEnds = 0f)
         {
             EnsureRiverPoses();
             for (int i = 0; i < RiverCrossings.Length; i++)
@@ -730,12 +730,13 @@ namespace KenyaStreetSim
                 Vector2 rel = xz - new Vector2(rp.center.x, rp.center.z);
                 float alongRoad = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.roadFwd.x, rp.roadFwd.z)));
                 float acrossRoad = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.riverDir.x, rp.riverDir.z)));
-                if (alongRoad <= rp.bridgeHalfLen && acrossRoad <= rp.roadHalfW + 14f) return true;
+                float effHalf = Mathf.Max(2f, rp.bridgeHalfLen - trimEnds);
+                if (alongRoad <= effHalf && acrossRoad <= rp.roadHalfW + 14f) return true;
             }
             return false;
         }
 
-        /// <summary>Returns negative gorge carve depth (meters, 0 to -4.8m) for terrain under all 12 Kenyan rivers.</summary>
+        /// <summary>Returns positive gorge carve depth (meters, 0 to 8.4m) for coarse terrain beneath all 12 sculpted Kenyan rivers.</summary>
         public static float GetRiverChannelCarveDepth(Vector2 xz)
         {
             EnsureRiverPoses();
@@ -745,15 +746,16 @@ namespace KenyaStreetSim
                 var rp = cachedRiverPoses[i];
                 Vector2 rel = xz - new Vector2(rp.center.x, rp.center.z);
                 float alongRiver = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.riverDir.x, rp.riverDir.z)));
-                if (alongRiver > 155f) continue;
+                if (alongRiver > 185f) continue;
                 float acrossChannel = Mathf.Abs(Vector2.Dot(rel, new Vector2(rp.roadFwd.x, rp.roadFwd.z)));
-                float bankEnd = rp.riverHalfW + 18f;
+                float bankEnd = rp.riverHalfW + 38f;
                 if (acrossChannel >= bankEnd) continue;
 
-                float bankT = 1f - Mathf.Clamp01((acrossChannel - rp.riverHalfW * 0.55f) / Mathf.Max(4f, bankEnd - rp.riverHalfW * 0.55f));
+                float bankT = 1f - Mathf.Clamp01((acrossChannel - rp.riverHalfW * 0.90f) / Mathf.Max(6f, bankEnd - rp.riverHalfW * 0.90f));
                 bankT = bankT * bankT * (3f - 2f * bankT);
-                float endFade = 1f - Mathf.Clamp01((alongRiver - 115f) / 40f);
-                float carve = 4.8f * bankT * endFade;
+                float endFade = 1f - Mathf.Clamp01((alongRiver - 130f) / 55f);
+                endFade = endFade * endFade * (3f - 2f * endFade);
+                float carve = 8.4f * bankT * endFade;
                 if (carve > maxCarve) maxCarve = carve;
             }
             return maxCarve;
@@ -813,20 +815,38 @@ namespace KenyaStreetSim
         public static bool IsInsideMajorCityCorridor(Vector2 xz) => GetMajorCityBlend(xz) > 0.5f;
 
         private static List<Vector3>[] cachedDenseSamples;
+        private static Vector2[] cachedHighwayMinXZ;
+        private static Vector2[] cachedHighwayMaxXZ;
 
         public static void InvalidateCache()
         {
             cachedDenseSamples = null;
+            cachedHighwayMinXZ = null;
+            cachedHighwayMaxXZ = null;
             cachedRiverPoses = null;
         }
 
         private static void EnsureCachedSamples()
         {
-            if (cachedDenseSamples != null && cachedDenseSamples.Length == Highways.Length) return;
+            if (cachedDenseSamples != null && cachedDenseSamples.Length == Highways.Length && cachedHighwayMinXZ != null) return;
             cachedDenseSamples = new List<Vector3>[Highways.Length];
+            cachedHighwayMinXZ = new Vector2[Highways.Length];
+            cachedHighwayMaxXZ = new Vector2[Highways.Length];
             for (int h = 0; h < Highways.Length; h++)
             {
-                cachedDenseSamples[h] = SampleHighway(Highways[h], 8f);
+                var pts = SampleHighway(Highways[h], 8f);
+                cachedDenseSamples[h] = pts;
+                Vector2 mn = new Vector2(float.MaxValue, float.MaxValue);
+                Vector2 mx = new Vector2(float.MinValue, float.MinValue);
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    if (pts[i].x < mn.x) mn.x = pts[i].x;
+                    if (pts[i].z < mn.y) mn.y = pts[i].z;
+                    if (pts[i].x > mx.x) mx.x = pts[i].x;
+                    if (pts[i].z > mx.y) mx.y = pts[i].z;
+                }
+                cachedHighwayMinXZ[h] = mn;
+                cachedHighwayMaxXZ[h] = mx;
             }
         }
 
@@ -1071,6 +1091,14 @@ namespace KenyaStreetSim
 
             for (int h = 0; h < cachedDenseSamples.Length; h++)
             {
+                if (cachedHighwayMinXZ != null && minClearance < 10000f)
+                {
+                    float pad = Mathf.Max(0f, minClearance) + 16f;
+                    Vector2 mn = cachedHighwayMinXZ[h];
+                    Vector2 mx = cachedHighwayMaxXZ[h];
+                    if (xz.x < mn.x - pad || xz.x > mx.x + pad || xz.y < mn.y - pad || xz.y > mx.y + pad)
+                        continue;
+                }
                 var def = Highways[h];
                 var samples = cachedDenseSamples[h];
                 for (int i = 0; i < samples.Count - 1; i++)

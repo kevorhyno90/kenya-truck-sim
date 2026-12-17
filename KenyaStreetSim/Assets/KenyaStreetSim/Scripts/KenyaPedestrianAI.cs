@@ -57,6 +57,7 @@ namespace KenyaStreetSim
         private Quaternion restArmL, restForeL, restArmR, restForeR;
         private Quaternion restLegL, restShinL, restLegR, restShinR;
         private bool cachedRest;
+        private SkinnedMeshRenderer cachedSmr;
 
         private void Start()
         {
@@ -64,6 +65,7 @@ namespace KenyaStreetSim
             initialHomeRot = transform.rotation;
             walkCyclePhase = Random.Range(0f, Mathf.PI * 2f);
             idlePhase = Random.Range(0f, Mathf.PI * 2f);
+            cachedSmr = GetComponentInChildren<SkinnedMeshRenderer>(true);
             if (bodyPivot != null)
             {
                 baseBodyY = bodyPivot.localPosition.y;
@@ -138,6 +140,9 @@ namespace KenyaStreetSim
 
         private void Update()
         {
+            // Zero-CPU sleep when distant pedestrian renderer is culled (> 80m away from player coach!)
+            if (cachedSmr != null && !cachedSmr.enabled && !loaderOverrideActive && !walkingToDoor) return;
+
             // Dedicated Station Luggage & Parcel Loader animation (walking with bags/parcels OR raising hand high when done!)
             if (loaderOverrideActive)
             {
@@ -278,6 +283,7 @@ namespace KenyaStreetSim
             if (Physics.SphereCast(origin, 0.45f, dir, out RaycastHit hit, 3.8f, ~0, QueryTriggerInteraction.Ignore))
             {
                 if (hit.collider.GetComponentInParent<KenyaStreetVehicle>() != null ||
+                    hit.collider.GetComponentInParent<MarcopoloBusController>() != null ||
                     hit.collider.GetComponentInParent<KenyaTrafficVehicle>() != null ||
                     hit.collider.GetComponentInParent<KenyaSplineTraffic>() != null)
                 {
@@ -303,9 +309,9 @@ namespace KenyaStreetSim
                 ApplyWorldBoneDelta(torsoBone, restTorso, 0f, 3f, torsoYaw);
                 ApplyWorldBoneDelta(headBone, restHead, 0f, 0f, -torsoYaw * 0.6f);
 
-                // Drop T-pose arms down cleanly along sides (+74 / -74 deg around forward), then swing forward/back
-                ApplyWorldBoneDelta(leftArm, restArmL,  74f, -swing * 0.72f, 0f);
-                ApplyWorldBoneDelta(rightArm, restArmR, -74f,  swing * 0.72f, 0f);
+                // Drop T-pose arms down naturally along sides (+79 / -79 deg around forward), then swing forward/back
+                ApplyWorldBoneDelta(leftArm, restArmL,  79f, -swing * 0.62f, 0f);
+                ApplyWorldBoneDelta(rightArm, restArmR, -79f,  swing * 0.62f, 0f);
                 ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -18f - Mathf.Max(0f, -s) * 14f, 0f);
                 ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -18f - Mathf.Max(0f,  s) * 14f, 0f);
 
@@ -342,8 +348,8 @@ namespace KenyaStreetSim
                 ApplyWorldBoneDelta(torsoBone, restTorso, 0f, gentleSway * 0.4f, 0f);
                 ApplyWorldBoneDelta(headBone, restHead, 0f, 0f, headLook);
 
-                ApplyWorldBoneDelta(leftArm, restArmL,  76f,  gentleSway, 0f);
-                ApplyWorldBoneDelta(rightArm, restArmR, -76f, -gentleSway, 0f);
+                ApplyWorldBoneDelta(leftArm, restArmL,  81f,  gentleSway, 0f);
+                ApplyWorldBoneDelta(rightArm, restArmR, -81f, -gentleSway, 0f);
                 ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -14f, 0f);
                 ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -14f, 0f);
 

@@ -143,12 +143,17 @@ namespace KenyaStreetSim.Editor
                 CreateMeshObj("RoundaboutMidLine", rGo, rMarkMid, matYellowLine, false).isStatic = true;
 
                 // Central raised circular Kenyan landscaped island (curb + lush grass dome)
+                // Replace default CapsuleCollider (which expands into a 20-26m tall invisible sphere on flattened cylinders!) with a tight MeshCollider!
                 var islandCurb = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 islandCurb.name = "IslandCurb";
                 islandCurb.transform.SetParent(rGo, false);
                 islandCurb.transform.localPosition = new Vector3(0f, 0.18f, 0f);
                 islandCurb.transform.localScale = new Vector3(rb.innerRadius * 2f, 0.22f, rb.innerRadius * 2f);
                 islandCurb.GetComponent<Renderer>().sharedMaterial = matCurb;
+                var curbCap = islandCurb.GetComponent<Collider>();
+                if (curbCap != null) Object.DestroyImmediate(curbCap);
+                var curbMc = islandCurb.AddComponent<MeshCollider>();
+                curbMc.convex = true;
 
                 var islandGrass = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 islandGrass.name = "IslandLawn";
@@ -187,25 +192,34 @@ namespace KenyaStreetSim.Editor
             }
             if (touchingHighways >= 2) return;
 
-            Vector3 fwd = isEnd ? (pts[idx] - pts[idx - 1]) : (pts[0] - pts[1]);
-            fwd.y = 0f;
+            Vector3 fwd3 = isEnd ? (pts[idx] - pts[idx - 1]) : (pts[0] - pts[1]);
+            Vector3 fwd = new Vector3(fwd3.x, 0f, fwd3.z);
             if (fwd.sqrMagnitude < 0.001f) fwd = Vector3.forward;
             fwd.Normalize();
+            Vector3 slopeFwd = fwd3.sqrMagnitude > 0.001f ? fwd3.normalized : fwd;
+            // Clamp endpoint pitch gently so turnaround pad stays flush on sloped highway termini
+            slopeFwd.y = Mathf.Clamp(slopeFwd.y, -0.09f, 0.09f);
+            slopeFwd.Normalize();
             float hw = halfWidths[idx];
 
             var endGo = new GameObject($"HighwayEndTurnaround_{(isEnd ? "End" : "Start")}_{p.x:0}_{p.z:0}").transform;
             endGo.SetParent(parent, false);
             endGo.position = new Vector3(p.x, KenyaNetworkData.GetElevationAt(p.x, p.z), p.z);
-            endGo.rotation = Quaternion.LookRotation(fwd, Vector3.up);
+            endGo.rotation = Quaternion.LookRotation(slopeFwd, Vector3.up);
             endGo.gameObject.isStatic = true;
 
             // Smooth paved turnaround pad + solid concrete jersey barrier + yellow chevron reflectors so road ends cleanly!
+            // Replace default CapsuleCollider (expands into a 23-30m invisible sphere on flattened cylinders!) with a tight MeshCollider!
             var pad = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             pad.name = "TurnaroundTarmacPad";
             pad.transform.SetParent(endGo, false);
             pad.transform.localPosition = new Vector3(0f, 0.03f, 0f);
             pad.transform.localScale = new Vector3((hw + 4.5f) * 2f, 0.08f, (hw + 4.5f) * 2f);
             pad.GetComponent<Renderer>().sharedMaterial = matTarmac;
+            var padCap = pad.GetComponent<Collider>();
+            if (padCap != null) Object.DestroyImmediate(padCap);
+            var padMc = pad.AddComponent<MeshCollider>();
+            padMc.convex = true;
 
             var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
             wall.name = "TerminalBorderBarrier";
@@ -334,7 +348,7 @@ namespace KenyaStreetSim.Editor
             {
                 Vector2 mid = new Vector2((pts[i].x + pts[i + 1].x) * 0.5f, (pts[i].z + pts[i + 1].z) * 0.5f);
                 if (IsInsideAnyRoundaboutClip(mid, clipRoundaboutRadiusOffset, innerIslandOnly: false)) continue;
-                if (KenyaNetworkData.IsPointOnRiverBridge(highwayIdx, mid)) continue;
+                if (KenyaNetworkData.IsPointOnRiverBridge(highwayIdx, mid, trimEnds: 2.0f)) continue;
 
                 int r0 = i * 4;
                 int r1 = (i + 1) * 4;

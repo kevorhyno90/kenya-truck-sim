@@ -394,11 +394,13 @@ namespace KenyaStreetSim.Editor
 
                     float bx = p.x / ms;
                     float bz = p.z / ms;
-                    bool isCoast = (bx > 820f && bz < 220f);
+                    bool isCoast = (bx > 820f && bz < 220f && p.y < 16f);
                     bool isTsavo = (bx > 210f && bx <= 840f && bz < 120f);
-                    bool isLakeShore = (bx < -1420f && bz > -260f && bz < 920f);
+                    // Restrict Lake Victoria palms strictly to warm low lakefront plains (never in 1,700m cool Kisii hills!)
+                    bool isLakeShore = (p.y < 14f && bx < -1420f && bz > -260f && bz < 920f);
                     bool isMontaneForest = (bx > -990f && bx < -640f && bz > 650f && bz < 1120f) || (bx > -170f && bx < 160f && bz > 195f && bz < 460f);
                     bool isKakamega = (bx < -1180f && bx > -1520f && bz > 940f && bz < 1420f);
+                    bool isGusiiOrTeaHighland = !isLakeShore && ((bx > -1675f && bx < -920f && bz > 10f && bz < 620f) || p.y > 38f);
 
                     for (int side = -1; side <= 1; side += 2)
                     {
@@ -472,6 +474,26 @@ namespace KenyaStreetSim.Editor
                                 AddInst(rainTrunk, matAcaciaBark, m);
                                 AddInst(rainCrown, matRainLeaf, m);
                             }
+                            else if (isGusiiOrTeaHighland)
+                            {
+                                // Kisii / Keroka / Kericho / Bomet / Limuru: lush highland eucalyptus/pine, rainforest & jacaranda!
+                                double rollH = rng.NextDouble();
+                                if (rollH < 0.42)
+                                {
+                                    AddInst(coniferTrunk, matConiferBark, m);
+                                    AddInst(coniferCrown, matConiferLeaf, m);
+                                }
+                                else if (rollH < 0.86)
+                                {
+                                    AddInst(rainTrunk, matAcaciaBark, Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * (scl * 0.82f)));
+                                    AddInst(rainCrown, matRainLeaf, Matrix4x4.TRS(new Vector3(wp.x, gy - 0.20f, wp.y), Quaternion.Euler(0f, yaw, 0f), Vector3.one * (scl * 0.82f)));
+                                }
+                                else
+                                {
+                                    AddInst(jacarandaTrunk, matAcaciaBark, m);
+                                    AddInst(jacarandaCrown, matJacarandaLf, m);
+                                }
+                            }
                             else
                             {
                                 // Mix East African Umbrella Acacias with occasional blooming purple Jacarandas & Broadleaf shade trees!
@@ -513,7 +535,7 @@ namespace KenyaStreetSim.Editor
                             float gyG = SampleGroundY(gXZ.x, gXZ.y);
                             float gScl = 0.85f + (float)rng.NextDouble() * 0.85f;
                             Matrix4x4 mg = Matrix4x4.TRS(new Vector3(gXZ.x, gyG - 0.05f, gXZ.y), Quaternion.Euler(0f, (float)(rng.NextDouble() * 360.0), 0f), Vector3.one * gScl);
-                            AddInst(grassTuftMesh, (isTsavo || (p.x > -720f && p.x < -210f && p.z < 520f)) ? matSavannaGrass : matRoadGrass, mg);
+                            AddInst(grassTuftMesh, (isTsavo || (bx > -720f && bx < -210f && bz < 520f)) ? matSavannaGrass : matRoadGrass, mg);
                             totalInstances++;
                         }
                     }

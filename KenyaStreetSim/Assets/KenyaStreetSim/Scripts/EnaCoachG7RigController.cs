@@ -980,7 +980,7 @@ namespace KenyaStreetSim
                 KenyaTimeOfDay.Instance.SetClockHour(targetHour, silent: true);
                 if (EnaCoachKenyaMapBridge.Instance != null)
                 {
-                    if (lightingPreset == 0) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(-0.04f, 0.34f, 10f);
+                    if (lightingPreset == 0) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(-0.06f, 0.30f, 7f);
                     else if (lightingPreset == 1) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(-0.08f, 0.24f, 3f);
                     else if (lightingPreset == 2) EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(0.10f, 0.56f, 20f);
                     else EnaCoachKenyaMapBridge.Instance.ConfigureNfsPostProcessing(0.24f, 0.78f, -8f);

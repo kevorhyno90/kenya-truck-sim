@@ -193,7 +193,7 @@ namespace KenyaStreetSim
             Application.targetFrameRate = 60;
             Time.maximumDeltaTime = 0.08f;
 
-            ConfigureNfsPostProcessing(exposureBias: -0.04f, bloomIntensity: 0.34f, temperature: 10f);
+            ConfigureNfsPostProcessing(exposureBias: -0.06f, bloomIntensity: 0.30f, temperature: 7f);
             RefreshSkyReflectionProbe();
 
             SliceWorldSpanningForestBatches();
@@ -221,7 +221,7 @@ namespace KenyaStreetSim
         /// Configures lightweight NFS/Forza-grade URP Post-Processing (ACES Filmic Tonemapping, fast HDR Bloom,
         /// punchy contrast/saturation, golden/teal Split Toning &amp; subtle Vignette — under 0.8 ms on integrated GPUs).
         /// </summary>
-        public void ConfigureNfsPostProcessing(float exposureBias = 0.14f, float bloomIntensity = 0.42f, float temperature = 10f)
+        public void ConfigureNfsPostProcessing(float exposureBias = -0.06f, float bloomIntensity = 0.30f, float temperature = 7f)
         {
             var vol = FindAnyObjectByType<Volume>();
             if (vol == null) return;
@@ -235,16 +235,16 @@ namespace KenyaStreetSim
 
             if (!prof.TryGet<Bloom>(out var bl)) bl = prof.Add<Bloom>(true);
             bl.active = true;
-            bl.threshold.overrideState = true; bl.threshold.value = 1.32f; // Strictly above sunlit white bus paint — ONLY true HDR lamps/cat's-eyes bloom!
+            bl.threshold.overrideState = true; bl.threshold.value = 1.35f; // Strictly above sunlit white bus paint — ONLY true HDR lamps/cat's-eyes bloom!
             bl.intensity.overrideState = true; bl.intensity.value = bloomIntensity;
-            bl.scatter.overrideState = true; bl.scatter.value = 0.62f;
+            bl.scatter.overrideState = true; bl.scatter.value = 0.56f;
             bl.highQualityFiltering.overrideState = true; bl.highQualityFiltering.value = false;
 
             if (!prof.TryGet<ColorAdjustments>(out var ca)) ca = prof.Add<ColorAdjustments>(true);
             ca.active = true;
             ca.postExposure.overrideState = true; ca.postExposure.value = exposureBias;
-            ca.contrast.overrideState = true; ca.contrast.value = 18f;
-            ca.saturation.overrideState = true; ca.saturation.value = 14f;
+            ca.contrast.overrideState = true; ca.contrast.value = 14f;
+            ca.saturation.overrideState = true; ca.saturation.value = 6f;
 
             if (!prof.TryGet<WhiteBalance>(out var wb)) wb = prof.Add<WhiteBalance>(true);
             wb.active = true;
@@ -252,14 +252,14 @@ namespace KenyaStreetSim
 
             if (!prof.TryGet<SplitToning>(out var st)) st = prof.Add<SplitToning>(true);
             st.active = true;
-            st.shadows.overrideState = true; st.shadows.value = new Color(0.64f, 0.78f, 0.96f, 1f);
-            st.highlights.overrideState = true; st.highlights.value = new Color(1.00f, 0.93f, 0.78f, 1f);
-            st.balance.overrideState = true; st.balance.value = 12f;
+            st.shadows.overrideState = true; st.shadows.value = new Color(0.76f, 0.84f, 0.94f, 1f);
+            st.highlights.overrideState = true; st.highlights.value = new Color(1.00f, 0.95f, 0.86f, 1f);
+            st.balance.overrideState = true; st.balance.value = 6f;
 
             if (!prof.TryGet<Vignette>(out var vig)) vig = prof.Add<Vignette>(true);
             vig.active = true;
-            vig.intensity.overrideState = true; vig.intensity.value = 0.20f;
-            vig.smoothness.overrideState = true; vig.smoothness.value = 0.44f;
+            vig.intensity.overrideState = true; vig.intensity.value = 0.14f;
+            vig.smoothness.overrideState = true; vig.smoothness.value = 0.46f;
         }
 
         public void RefreshSkyReflectionProbe()
@@ -498,7 +498,8 @@ namespace KenyaStreetSim
                 "Kenya_10_Roadside_Markets",
                 "Kenya_Narok_Tsavo_Wildlife_Crossings",
                 "Kenya_Rift_Volcanic_Cliffs",
-                "Kenya_Climbing_Lane_Signs"
+                "Kenya_Climbing_Lane_Signs",
+                "Kenya_CurveChevrons_And_GradeWarnings"
             })
             {
                 var g = GameObject.Find(rootName);
@@ -511,6 +512,39 @@ namespace KenyaStreetSim
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     Vector3 c = mr.bounds.center;
                     worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 340f * 340f, offSqr = 390f * 390f, lastOn = mr.enabled });
+                }
+            }
+
+            // Bounds-aware culling for chunked KeNHA rumble strips, delineator guideposts & rural KPLC utility poles
+            var roadsideRoot = GameObject.Find("Kenya_Roadside_Rumble_Delineators_KPLC");
+            if (roadsideRoot != null)
+            {
+                var mrs = roadsideRoot.GetComponentsInChildren<MeshRenderer>(true);
+                for (int i = 0; i < mrs.Length; i++)
+                {
+                    var mr = mrs[i];
+                    if (mr == null) continue;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    Bounds b = mr.bounds;
+                    float radXZ = Mathf.Sqrt(b.extents.x * b.extents.x + b.extents.z * b.extents.z);
+                    float onR = 360f + radXZ;
+                    float offR = 420f + radXZ;
+                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(b.center.x, b.center.z), onSqr = onR * onR, offSqr = offR * offR, lastOn = mr.enabled });
+                }
+            }
+
+            // Tight culling for static posed makanga/conductor meshes in the 16 living Kenyan towns (walkers are culled via SkinnedMeshRenderer below)
+            var crowdRoot = GameObject.Find("Kenya_Living_Town_Crowds");
+            if (crowdRoot != null)
+            {
+                var mrs = crowdRoot.GetComponentsInChildren<MeshRenderer>(true);
+                for (int i = 0; i < mrs.Length; i++)
+                {
+                    var mr = mrs[i];
+                    if (mr == null) continue;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    Vector3 c = mr.bounds.center;
+                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 110f * 110f, offSqr = 135f * 135f, lastOn = mr.enabled });
                 }
             }
 

@@ -203,26 +203,111 @@ namespace KenyaStreetSim.Editor
             Transform stationRoot, Material matTarmac, Material matWhiteLine, Material matSignGreen, Material matSteel,
             float highwaySideSign = -1f, string inLabel = "IN >\nFUEL")
         {
-            // Angled ENTRY & EXIT slip-lanes connecting station forecourt cleanly to the adjacent highway!
+            // Flush 4-corner elevation-conforming ENTRY & EXIT slip-lane ramps connecting the station forecourt
+            // smoothly down to the exact adjacent highway shoulder elevation (outer edge sits 0.03m BELOW tarmac ->
+            // mathematically impossible to protrude above sloped highways or catch a coach bumper!).
             var slips = new GameObject("Petrol_IN_OUT_SlipLanes").transform;
             slips.SetParent(stationRoot, false);
 
             float sx = highwaySideSign;
             float signYaw = sx < 0f ? 90f : -90f;
-            var entryRamp = CreatePrimitiveBox("SlipLane_IN", slips, new Vector3(sx * 11.2f, 0.04f, -14.8f), new Vector3(7.4f, 0.14f, 15.5f), matTarmac, true);
-            entryRamp.transform.localRotation = Quaternion.Euler(0f, sx * 24f, 0f);
-            var exitRamp = CreatePrimitiveBox("SlipLane_OUT", slips, new Vector3(sx * 11.2f, 0.04f, 14.8f), new Vector3(7.4f, 0.14f, 15.5f), matTarmac, true);
-            exitRamp.transform.localRotation = Quaternion.Euler(0f, -sx * 24f, 0f);
 
-            // White road guide stripes along IN & OUT slip-lanes
-            var arrIn = CreatePrimitiveBox("Arrow_IN", slips, new Vector3(sx * 10.8f, 0.12f, -14.5f), new Vector3(0.45f, 0.02f, 5.2f), matWhiteLine, false);
-            arrIn.transform.localRotation = Quaternion.Euler(0f, sx * 24f, 0f);
-            var arrOut = CreatePrimitiveBox("Arrow_OUT", slips, new Vector3(sx * 10.8f, 0.12f, 14.5f), new Vector3(0.45f, 0.02f, 5.2f), matWhiteLine, false);
-            arrOut.transform.localRotation = Quaternion.Euler(0f, -sx * 24f, 0f);
+            void BuildConformingRamp(string rampName, float zSign)
+            {
+                // Inner edge meets the station forecourt apron; outer edge fans toward the highway and clamps at tarmac edge
+                Vector3 inAL = new(sx * 7.8f, 0.08f, zSign * 10.2f);
+                Vector3 inBL = new(sx * 7.8f, 0.08f, zSign * 18.0f);
+                Vector3 outAL = new(sx * 16.5f, 0.02f, zSign * 12.6f);
+                Vector3 outBL = new(sx * 16.5f, 0.02f, zSign * 21.8f);
 
-            // Reflective roadside "IN >" and "OUT >" signage posts!
-            BuildSmallDirectionalPost(slips, "Sign_IN", new Vector3(sx * 12.2f, 0f, -18.5f), signYaw, inLabel, matSignGreen, matSteel);
-            BuildSmallDirectionalPost(slips, "Sign_OUT", new Vector3(sx * 12.2f, 0f, 18.5f), signYaw, "OUT >\nEXIT", matSignGreen, matSteel);
+                Vector3 inAW = stationRoot.TransformPoint(inAL);
+                Vector3 inBW = stationRoot.TransformPoint(inBL);
+                Vector3 outAW = stationRoot.TransformPoint(outAL);
+                Vector3 outBW = stationRoot.TransformPoint(outBL);
+
+                // Pull outer corners cleanly back along inner->outer if they cross into the highway tarmac!
+                static Vector3 ClampOutsideTarmac(Vector3 innerW, Vector3 outerW, float minEdge)
+                {
+                    Vector2 iXZ = new(innerW.x, innerW.z);
+                    Vector2 oXZ = new(outerW.x, outerW.z);
+                    if (KenyaNetworkData.DistanceToAnyTarmacEdge(iXZ) <= minEdge)
+                        return innerW;
+                    if (KenyaNetworkData.DistanceToAnyTarmacEdge(oXZ) >= minEdge)
+                        return outerW;
+                    float lo = 0f, hi = 1f;
+                    for (int it = 0; it < 10; it++)
+                    {
+                        float mid = (lo + hi) * 0.5f;
+                        Vector2 mXZ = Vector2.Lerp(iXZ, oXZ, mid);
+                        if (KenyaNetworkData.DistanceToAnyTarmacEdge(mXZ) >= minEdge) lo = mid;
+                        else hi = mid;
+                    }
+                    return Vector3.Lerp(innerW, outerW, lo);
+                }
+
+                outAW = ClampOutsideTarmac(inAW, outAW, 0.15f);
+                outBW = ClampOutsideTarmac(inBW, outBW, 0.15f);
+
+                // Skip degenerate ramp if station edge is already flush with tarmac
+                if (Vector2.Distance(new Vector2(inAW.x, inAW.z), new Vector2(outAW.x, outAW.z)) < 1.2f ||
+                    Vector2.Distance(new Vector2(inBW.x, inBW.z), new Vector2(outBW.x, outBW.z)) < 1.2f)
+                    return;
+
+                // Outer edge conforms flush to road elevation + 0.02m (strictly below +0.05m tarmac!)
+                outAW.y = KenyaNetworkData.GetElevationAt(outAW.x, outAW.z) + 0.02f;
+                outBW.y = KenyaNetworkData.GetElevationAt(outBW.x, outBW.z) + 0.02f;
+
+                // Convert back to stationRoot local space and build a watertight smooth 4-corner quad mesh (zero vertical step lip!)
+                Vector3 v0 = stationRoot.InverseTransformPoint(inAW);
+                Vector3 v1 = stationRoot.InverseTransformPoint(inBW);
+                Vector3 v2 = stationRoot.InverseTransformPoint(outBW);
+                Vector3 v3 = stationRoot.InverseTransformPoint(outAW);
+
+                var mesh = new Mesh { name = $"{stationRoot.name}_{rampName}_Mesh" };
+                mesh.vertices = new[] { v0, v1, v2, v3 };
+                mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1.8f), new Vector2(1.4f, 1.8f), new Vector2(1.4f, 0f) };
+                // Ensure upward normal regardless of side/zSign
+                Vector3 cross = Vector3.Cross(v1 - v0, v2 - v0);
+                mesh.triangles = cross.y >= 0f
+                    ? new[] { 0, 1, 2, 0, 2, 3 }
+                    : new[] { 0, 2, 1, 0, 3, 2 };
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+
+                var go = new GameObject(rampName);
+                go.transform.SetParent(slips, false);
+                go.isStatic = true;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = matTarmac;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                var mc = go.AddComponent<MeshCollider>();
+                mc.sharedMesh = mesh;
+
+                // Thin flush guide stripe floating +0.025m on top of the conforming ramp (no collider!)
+                Vector3 cMid = (v0 + v1 + v2 + v3) * 0.25f + Vector3.up * 0.025f;
+                Vector3 dir = ((v2 + v3) * 0.5f - (v0 + v1) * 0.5f);
+                if (dir.sqrMagnitude > 0.2f)
+                {
+                    var stripe = CreatePrimitiveBox(zSign < 0f ? "Arrow_IN" : "Arrow_OUT", slips, cMid, new Vector3(0.36f, 0.015f, dir.magnitude * 0.65f), matWhiteLine, false);
+                    stripe.transform.localRotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+                }
+            }
+
+            BuildConformingRamp("SlipLane_IN", -1f);
+            BuildConformingRamp("SlipLane_OUT", 1f);
+
+            // Grounded reflective roadside "IN >" and "OUT >" signage posts — only placed when strictly clear of tarmac!
+            void TryPlaceGroundedSign(string sName, float zSign, string txt)
+            {
+                Vector3 wPos = stationRoot.TransformPoint(new Vector3(sx * 10.5f, 0f, zSign * 20.5f));
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wPos.x, wPos.z)) < 2.2f) return;
+                wPos.y = KenyaNetworkData.GetElevationAt(wPos.x, wPos.z);
+                Vector3 lPos = stationRoot.InverseTransformPoint(wPos);
+                BuildSmallDirectionalPost(slips, sName, lPos, signYaw, txt, matSignGreen, matSteel);
+            }
+            TryPlaceGroundedSign("Sign_IN", -1f, inLabel);
+            TryPlaceGroundedSign("Sign_OUT", 1f, "OUT >\nEXIT");
         }
 
         private static void BuildSmallDirectionalPost(Transform parent, string name, Vector3 localPos, float yaw, string txt, Material matBoard, Material matSteel)
@@ -334,13 +419,17 @@ namespace KenyaStreetSim.Editor
             inst.transform.SetParent(holder, false);
             inst.transform.localPosition = Vector3.zero;
             inst.transform.localRotation = Quaternion.identity;
+            // Slight widening on 6-lane corridors so stair towers sit cleanly 2.3m+ outside tarmac edge on curves
+            float fbHw = KenyaNetworkData.IsInsideMajorCityCorridor(new Vector2(roadPt.x, roadPt.z)) ? 10.8f : 8.5f;
+            float pierX = fbHw >= 10f ? 14.6f : 13.4f;
+            if (fbHw >= 10f) inst.transform.localScale = new Vector3(1.09f, 1f, 1f);
 
             // Add solid physical colliders to BOTH footbridge side stair towers & overhead span so vehicles NEVER pass through them!
             for (int s = -1; s <= 1; s += 2)
             {
                 var pierCol = new GameObject($"FootbridgePierCol_{s}");
                 pierCol.transform.SetParent(holder, false);
-                pierCol.transform.localPosition = new Vector3(s * 13.4f, 3.2f, 0f);
+                pierCol.transform.localPosition = new Vector3(s * pierX, 3.2f, 0f);
                 pierCol.isStatic = true;
                 var bcP = pierCol.AddComponent<BoxCollider>();
                 bcP.size = new Vector3(2.8f, 6.4f, 7.6f);
