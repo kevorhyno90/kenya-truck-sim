@@ -125,7 +125,7 @@ namespace KenyaStreetSim.Editor
             foreach (var s in Object.FindObjectsByType<KenyaSchoolCrossingZone>(FindObjectsInactive.Include))
                 infraClearZones.Add((new Vector2(s.transform.position.x, s.transform.position.z), 32f));
             foreach (var b in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
-                infraClearZones.Add((new Vector2(b.transform.position.x, b.transform.position.z), 32f));
+                infraClearZones.Add((new Vector2(b.transform.position.x, b.transform.position.z), KenyaEnaTerminalBuilder.IsFlagshipHub(b.stageIndex) ? 62f : 44f));
             foreach (var f in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
                 infraClearZones.Add((new Vector2(f.transform.position.x, f.transform.position.z), 30f));
             foreach (var g in Object.FindObjectsByType<KenyaServiceGarageZone>(FindObjectsInactive.Include))

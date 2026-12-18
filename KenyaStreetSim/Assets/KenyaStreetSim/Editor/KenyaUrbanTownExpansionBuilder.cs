@@ -90,7 +90,7 @@ namespace KenyaStreetSim.Editor
             // Collect existing stations, petrol stations, hotels, schools, airports & landmark buildings so zero overlap occurs!
             var keepClear = new List<(Vector2 xz, float r)>(192);
             foreach (var z in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
-                keepClear.Add((new(z.transform.position.x, z.transform.position.z), KenyaEnaTerminalBuilder.IsFlagshipHub(z.stageIndex) ? 56f : 38f));
+                keepClear.Add((new(z.transform.position.x, z.transform.position.z), KenyaEnaTerminalBuilder.IsFlagshipHub(z.stageIndex) ? 66f : 46f));
             foreach (var z in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
                 keepClear.Add((new(z.transform.position.x, z.transform.position.z), 36f));
             foreach (var z in Object.FindObjectsByType<KenyaServiceGarageZone>(FindObjectsInactive.Include))
@@ -205,7 +205,7 @@ namespace KenyaStreetSim.Editor
                             Vector3 basePos = new(wp.x, gy, wp.z);
 
                             // Deep hillside foundation plinth so zero buildings ever float on Kisii/Eldoret/Kericho slopes
-                            batch.AddBox(6, basePos + Vector3.up * -1.8f, bR, bF, new(bw + 0.4f, 3.8f, bd + 0.4f), 0.2f);
+                            batch.AddBox(6, basePos + Vector3.up * -3.1f, bR, bF, new(bw + 0.4f, 6.4f, bd + 0.4f), 0.2f);
                             // Main shaft
                             batch.AddBox(wallSlot, basePos + Vector3.up * (bh * 0.5f), bR, bF, new(bw, bh, bd), wallSlot == 0 || wallSlot == 4 ? 0.14f : 0.22f);
                             // Ground-floor arcade overhang on 2+ story commercial blocks

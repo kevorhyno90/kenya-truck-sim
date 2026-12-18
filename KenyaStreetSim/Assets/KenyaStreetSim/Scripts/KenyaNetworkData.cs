@@ -113,12 +113,13 @@ namespace KenyaStreetSim
             new RiverCrossingDef { id = "KilifiCreek",  riverName = "KILIFI CREEK BRIDGE",        highwayCode = "B8",   highwayIndex = 14, normProgress = 0.875f, bridgeHalfLength = 28f, riverHalfWidth = 16f, waterColor = new Color(0.06f, 0.52f, 0.66f, 1f) },
         };
 
-        // 3 Seamless Nairobi Metropolitan City Entry Gateways linking KenyaTownStreets <-> Full 1:1 OSM NairobiHubWorld!
+        // 4 Seamless Nairobi Metropolitan City Entry Gateways linking KenyaTownStreets <-> Full 1:1 OSM NairobiHubWorld!
         public static readonly NairobiGatewayDef[] NairobiGateways =
         {
-            new NairobiGatewayDef { id = "Nairobi_WaiyakiWay", title = "NAIROBI CITY GATEWAY • WAIYAKI WAY / WESTLANDS", highwayCode = "A104", highwayIndex = 12, normProgress = 0.045f, nairobiJumpPresetIndex = 3, nairobiEntryName = "WAIYAKI WAY • WESTLANDS / GTC" },
-            new NairobiGatewayDef { id = "Nairobi_MombasaRd",  title = "NAIROBI CITY GATEWAY • MOMBASA RD / EXPRESSWAY", highwayCode = "A109", highwayIndex = 14, normProgress = 0.035f, nairobiJumpPresetIndex = 5, nairobiEntryName = "MOMBASA RD • JKIA / EXPRESSWAY" },
-            new NairobiGatewayDef { id = "Nairobi_ThikaRd",    title = "NAIROBI CITY GATEWAY • THIKA SUPERHIGHWAY",     highwayCode = "A2",   highwayIndex =  0, normProgress = 0.520f, nairobiJumpPresetIndex = 6, nairobiEntryName = "MUSEUM HILL • THIKA RD / CBD" },
+            new NairobiGatewayDef { id = "Nairobi_WaiyakiWay", title = "NAIROBI CITY GATEWAY • WAIYAKI WAY / WESTLANDS (A104)", highwayCode = "A104", highwayIndex = 12, normProgress = 0.045f, nairobiJumpPresetIndex = 3, nairobiEntryName = "WAIYAKI WAY • WESTLANDS / GTC" },
+            new NairobiGatewayDef { id = "Nairobi_MombasaRd",  title = "NAIROBI CITY GATEWAY • MOMBASA RD / EXPRESSWAY (A109)", highwayCode = "A109", highwayIndex = 14, normProgress = 0.035f, nairobiJumpPresetIndex = 5, nairobiEntryName = "MOMBASA RD • JKIA / EXPRESSWAY" },
+            new NairobiGatewayDef { id = "Nairobi_ThikaRd",    title = "NAIROBI CITY GATEWAY • THIKA SUPERHIGHWAY (A2)",       highwayCode = "A2",   highwayIndex =  0, normProgress = 0.520f, nairobiJumpPresetIndex = 6, nairobiEntryName = "MUSEUM HILL • THIKA RD / CBD" },
+            new NairobiGatewayDef { id = "Nairobi_B3_Kisii",   title = "NAIROBI CITY GATEWAY • B3 MAI MAHIU / NAROK / KISII",    highwayCode = "B3",   highwayIndex =  7, normProgress = 0.032f, nairobiJumpPresetIndex = 3, nairobiEntryName = "WAIYAKI WAY • B3 KISII EXIT" },
         };
 
         // Massive BUSSID-Scale National Republic of Kenya Multiplier (3.0x):

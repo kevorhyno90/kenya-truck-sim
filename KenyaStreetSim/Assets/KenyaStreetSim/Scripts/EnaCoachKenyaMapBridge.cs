@@ -113,8 +113,9 @@ namespace KenyaStreetSim
 
             DisableConflictingLegacySystems();
 
-            // Player owns this ENA Coach & starts parked in the terminal with engine OFF — start ignition with [U]!
-            if (bus != null && !KenyaWorldPortalManager.HasSavedCoachState)
+            // Player owns this ENA Coach & ALWAYS starts parked at a station with engine OFF — start ignition with [U]!
+            // (Only preserve a running engine if driving seamlessly back from Nairobi 1:1 through a highway exit!)
+            if (bus != null && !(KenyaWorldPortalManager.HasPendingKenyaReturn && KenyaWorldPortalManager.SavedEngineRunning))
             {
                 bus.SetParkedInStationEngineOff();
             }
@@ -209,19 +210,36 @@ namespace KenyaStreetSim
             if (KenyaWorldPortalManager.ConsumePendingKenyaReturn(out int returnGwIdx) &&
                 KenyaNetworkData.GetNairobiGatewayPose(returnGwIdx, out Vector3 gwPos, out Vector3 gwFwd, out _))
             {
-                Vector3 exitPos = gwPos + gwFwd * 48f; // Cleanly outward on the highway heading toward Kenya towns!
+                Vector3 gwRight = Vector3.Cross(Vector3.up, gwFwd).normalized;
+                Vector3 exitPos = gwPos + gwFwd * 48f - gwRight * 3.4f; // Cleanly outward in LHT left lane heading toward Kenya towns!
                 Quaternion exitRot = Quaternion.LookRotation(gwFwd, Vector3.up);
                 TeleportCoachToPose(exitPos, exitRot);
                 SyncProxyToBus();
+                if (bus != null)
+                {
+                    if (KenyaWorldPortalManager.SavedEngineRunning) bus.SetEngineRunningDirectly(true);
+                    else bus.SetParkedInStationEngineOff();
+                }
+                if (gameLoop != null && KenyaWorldPortalManager.ConsumeSavedRoute(out int savedRi, out int savedSh, out int savedEh))
+                {
+                    if (savedRi == KenyaRouteCatalog.CustomRouteId)
+                        gameLoop.SelectCustomTownRoute(savedSh, savedEh, moveToStartIfRunning: false);
+                    else if (savedRi >= 0)
+                        gameLoop.SelectRoute(savedRi, moveToStartIfRunning: false);
+                    // Guide straight to the destination hub (e.g. Kisii) after exiting Nairobi!
+                    if (savedEh >= 0 && savedEh != 0 && savedEh < KenyaNetworkData.Hubs.Length)
+                        gameLoop.SetActiveStageByIndex(savedEh);
+                    EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
+                }
                 var gw = KenyaNetworkData.NairobiGateways[returnGwIdx];
                 ShowDiscoveryBanner($"EXITED NAIROBI CITY -> {gw.highwayCode} NATIONAL HIGHWAY", $"Heading outward from {gw.nairobiEntryName}", 4.5f);
                 if (KenyaWorldPortalManager.HasSavedCoachState && rig != null)
                     rig.SetCameraMode(KenyaWorldPortalManager.SavedCameraMode);
             }
-
-            else if (bus != null && !bus.EngineRunning)
+            else if (bus != null)
             {
-                ShowDiscoveryBanner("YOUR ENA COACH (KDL 166V) — WAKULIMA HQ", "Open Door [O] & Luggage Bay [Y] to board • Start Engine [U] • Map [M]", 6.5f);
+                bus.SetParkedInStationEngineOff();
+                ShowDiscoveryBanner("YOUR ENA COACH (KDL 166V) — WAKULIMA HQ", "Open Door [O] & Bay [Y] to board • Start Engine [U] • Jobs [F9] • Map [M]", 6.5f);
             }
 
             UpdateHighFpsCulling(forceAll: true);
@@ -371,15 +389,19 @@ namespace KenyaStreetSim
         {
             if (bus == null) return;
             TeleportCoachToPose(targetPos, targetRot);
+            // Always start parked engine-OFF when arriving/spawning at ANY terminal station — driver starts engine with [U]!
+            bus.SetParkedInStationEngineOff();
             SyncProxyToBus();
             UpdateHighFpsCulling(forceAll: true);
+            KenyaWorldPerformanceManager.Instance?.RefreshImmediatelyAroundPlayer();
+            EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
             if (KenyaNetworkData.Hubs != null && hubIndex >= 0 && hubIndex < KenyaNetworkData.Hubs.Length)
                 CurrentTownLabel = KenyaNetworkData.Hubs[hubIndex].name.ToUpperInvariant();
             else
                 UpdateNearestTown();
             if (rig != null)
             {
-                rig.ShowHudToast($"ARRIVED AT {CurrentTownLabel} • [O] DOOR • [Y] BAY • [U] ENGINE • [M] MAP");
+                rig.ShowHudToast($"PARKED AT {CurrentTownLabel} • [O] DOOR • [Y] BAY • [U] START ENGINE • [M] MAP");
             }
         }
 
@@ -521,8 +543,11 @@ namespace KenyaStreetSim
                     var mr = mrs[i];
                     if (mr == null) continue;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
-                    Vector3 c = mr.bounds.center;
-                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(c.x, c.z), onSqr = 340f * 340f, offSqr = 390f * 390f, lastOn = mr.enabled });
+                    Bounds b = mr.bounds;
+                    float radXZ = Mathf.Sqrt(b.extents.x * b.extents.x + b.extents.z * b.extents.z);
+                    float onR = 340f + radXZ;
+                    float offR = 395f + radXZ;
+                    worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(b.center.x, b.center.z), onSqr = onR * onR, offSqr = offR * offR, lastOn = mr.enabled });
                 }
             }
 
@@ -650,12 +675,13 @@ namespace KenyaStreetSim
                     var mf = mrs[k].GetComponent<MeshFilter>();
                     if (mf != null && mf.sharedMesh != null) tris += mf.sharedMesh.GetIndexCount(0) / 3;
                 }
+                bool isSisterEna = ch.name.StartsWith("SisterENA_", System.StringComparison.Ordinal);
                 trafficEntries.Add(new TrafficRenderEntry
                 {
                     root = ch,
                     renderers = mrs,
                     colliders = ch.GetComponentsInChildren<Collider>(true),
-                    isUltraHeavy = tris > 60000,
+                    isUltraHeavy = !isSisterEna && tris > 80000,
                     lastOn = true
                 });
             }
@@ -715,10 +741,10 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 2. AI Traffic visual + collider pool: nearest 10 within 220m (zero invisible ghost colliders, zero overlap pop-in!)
-            const float trafficDistSqr = 220f * 220f;
-            const float heavyDistSqr = 120f * 120f;
-            const int maxVisibleTraffic = 10;
+            // 2. AI Traffic visual + collider pool: nearest 14 within 260m (sister ENA coaches always clearly seen approaching!)
+            const float trafficDistSqr = 260f * 260f;
+            const float heavyDistSqr = 135f * 135f;
+            const int maxVisibleTraffic = 14;
             trafficSortBuf.Clear();
             for (int i = 0; i < trafficEntries.Count; i++)
             {
@@ -911,7 +937,16 @@ namespace KenyaStreetSim
         public void EnterFullNairobiCityNow(int nairobiJumpPresetIndex)
         {
             int camMode = rig != null ? rig.cameraMode : 0;
-            KenyaWorldPortalManager.EnterFullNairobiCity(nairobiJumpPresetIndex, 0, camMode);
+            bool movingEngine = bus != null && bus.EngineRunning && bus.CurrentSpeedKmh > 6f;
+            if (gameLoop != null)
+            {
+                var r = gameLoop.ActiveRoute;
+                int sh = (r.stopHubIndices != null && r.stopHubIndices.Length > 0) ? r.stopHubIndices[0] : 0;
+                int eh = (r.stopHubIndices != null && r.stopHubIndices.Length > 0) ? r.stopHubIndices[r.stopHubIndices.Length - 1] : 9;
+                if (gameLoop.ActiveStage != null && gameLoop.ActiveStage.stageIndex != sh) eh = gameLoop.ActiveStage.stageIndex;
+                KenyaWorldPortalManager.SaveCurrentRoute(gameLoop.ActiveRouteIndex, sh, eh);
+            }
+            KenyaWorldPortalManager.EnterFullNairobiCity(nairobiJumpPresetIndex, 0, camMode, movingEngine);
         }
 
         private void EnsureHudStyles()
@@ -937,18 +972,12 @@ namespace KenyaStreetSim
 
         private void OnGUI()
         {
-            if (routeMap != null && routeMap.IsFullMapOpen) return;
+            if ((routeMap != null && routeMap.IsFullMapOpen) || EnaCoachG7RigController.IsJobBoardOpenStatic) return;
             EnsureHudStyles();
 
-            // BUSSID / ETS2 Top-Center Roadside Discovery Card (Towns, River Bridges & Escarpment Climbs!)
-            if (discoveryTimer > 0f && !string.IsNullOrEmpty(discoveryTitle))
-            {
-                float w = 560f;
-                GUI.Box(new Rect((Screen.width - w) * 0.5f, 60f, w, 50f),
-                    $"<color=#42E8FF><b>{discoveryTitle}</b></color>\n<size=11><color=#DCEBF6>{discoverySub}</color></size>", discoveryBoxStyle);
-            }
-
-            // Seamless Full 1:1 Real Nairobi City Entry Prompt whenever reaching Nairobi!
+            // Keep top-center 100% clear so the enlarged interior rear-view passenger mirror is never covered!
+            // Place compact 1:1 Nairobi City entry badge + discovery card cleanly in the top-right corner.
+            float rightY = 10f;
             if (nearNairobiGatewayIdx >= 0)
             {
                 int jumpIdx = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
@@ -957,13 +986,21 @@ namespace KenyaStreetSim
                 string entryLabel = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
                     ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiEntryName
                     : "NAIROBI CBD • KICC • EXPRESSWAY";
-                float gw = 720f;
-                float gy = discoveryTimer > 0f ? 116f : 62f;
-                if (GUI.Button(new Rect((Screen.width - gw) * 0.5f, gy, gw, 36f),
-                    $"<size=12><color=#FFE066>ENTER FULL 1:1 REAL NAIROBI MAP</color> ({entryLabel}) • CLICK OR [ENTER]</size>", gatewayBtnStyle))
+                float gw = 496f;
+                if (GUI.Button(new Rect(Screen.width - gw - 12f, rightY, gw, 34f),
+                    $"<size=11><color=#FFE066><b>ENTER 1:1 NAIROBI MAP</b></color> ({entryLabel}) • [ENTER]</size>", gatewayBtnStyle))
                 {
                     EnterFullNairobiCityNow(jumpIdx);
                 }
+                rightY += 40f;
+            }
+
+            // BUSSID / ETS2 Top-Right Roadside Discovery Card (Towns, Sister ENA Salutes, River Bridges & Climbs!)
+            if (discoveryTimer > 0f && !string.IsNullOrEmpty(discoveryTitle))
+            {
+                float w = 496f;
+                GUI.Box(new Rect(Screen.width - w - 12f, rightY, w, 46f),
+                    $"<size=11><color=#42E8FF><b>{discoveryTitle}</b></color></size>\n<size=10><color=#DCEBF6>{discoverySub}</color></size>", discoveryBoxStyle);
             }
         }
 

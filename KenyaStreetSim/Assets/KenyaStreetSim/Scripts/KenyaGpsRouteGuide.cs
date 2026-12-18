@@ -36,7 +36,7 @@ namespace KenyaStreetSim
         private Material chevronMat;
         private float animPhase;
         private float smoothedSpeedMs = 15.5f;
-        public bool Show3DRoadRibbon { get; set; } = false; // Permanently OFF: open-route NFS Road Closed barriers guide the driver instead!
+        public bool Show3DRoadRibbon { get; set; } = true; // Crisp ETS2-style translucent blue on-road guidance line & chevrons (toggleable on GPS!)
 
         private void Awake()
         {
@@ -161,8 +161,43 @@ namespace KenyaStreetSim
                 new Vector2(vehPos.x, vehPos.z),
                 new Vector2(routePoints[nearIdx].x, routePoints[nearIdx].z));
 
-            var ribbon = new List<Vector3>(26);
-            if (Show3DRoadRibbon && distToRouteSpline < 32f)
+            var ribbon = new List<Vector3>(32);
+            var nav = EnaDashScreensRenderer.ActiveNavigator;
+            if (Show3DRoadRibbon && nav != null && nav.Current.hasRoute && nav.ActivePolylineXZ.Count >= 2 && !nav.Current.isNairobiOsmMode)
+            {
+                var poly = nav.ActivePolylineXZ;
+                int startI = Mathf.Clamp(nav.Current.closestIndex, 0, poly.Count - 1);
+                float accum = 0f;
+                Vector3 prev = Vector3.zero;
+                for (int i = startI; i < poly.Count && ribbon.Count < 28; i++)
+                {
+                    Vector2 p2 = poly[i];
+                    Vector3 rp = new(p2.x, 0f, p2.y);
+                    // Keep ribbon centered on terminal gate exits & slightly left-lane on open highways
+                    Vector3 lanePt = rp;
+                    if (i >= 2 && i < poly.Count - 1)
+                    {
+                        Vector2 f2 = poly[Mathf.Min(poly.Count - 1, i + 1)] - poly[Mathf.Max(0, i - 1)];
+                        if (f2.sqrMagnitude > 0.01f)
+                        {
+                            f2.Normalize();
+                            Vector3 leftLane = Vector3.Cross(new Vector3(f2.x, 0f, f2.y), Vector3.up).normalized;
+                            lanePt += leftLane * 3.1f;
+                        }
+                    }
+                    lanePt.y = KenyaNetworkData.GetElevationAt(lanePt.x, lanePt.z) + 0.22f;
+                    if (ribbon.Count > 0)
+                    {
+                        float seg = Vector3.Distance(prev, lanePt);
+                        if (seg > 85f) break;
+                        accum += seg;
+                    }
+                    ribbon.Add(lanePt);
+                    prev = lanePt;
+                    if (accum >= 175f) break;
+                }
+            }
+            else if (Show3DRoadRibbon && distToRouteSpline < 32f)
             {
                 float accumDist = 0f;
                 int idx = nearIdx;

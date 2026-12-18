@@ -1485,19 +1485,22 @@ namespace KenyaStreetSim.Editor
 
         private static Vector2 FindClearLandmarkPos(Vector2 preferred, float halfW, float halfD, float yawDeg)
         {
-            if (KenyaNetworkData.IsClearOfAllRoundabouts(preferred, 34f) &&
-                KenyaNetworkData.IsFootprintClearOfAllRoads(new Vector3(preferred.x, 0f, preferred.y), halfW, halfD, yawDeg, 5.0f))
-                return preferred;
+            float pad = Mathf.Max(halfW, halfD);
+            var stages = Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include);
+            bool IsValid(Vector2 p) =>
+                KenyaNetworkData.IsClearOfAllRoundabouts(p, 34f) &&
+                KenyaNetworkData.IsFootprintClearOfAllRoads(new Vector3(p.x, 0f, p.y), halfW, halfD, yawDeg, 5.0f) &&
+                !KenyaEnaTerminalBuilder.IsPointInsideAnyTerminal(p, margin: pad + 10f, frontExtra: pad + 16f, cachedStages: stages);
 
-            for (float rad = 22f; rad <= 130f; rad += 22f)
+            if (IsValid(preferred)) return preferred;
+
+            for (float rad = 22f; rad <= 240f; rad += 20f)
             {
-                for (int a = 0; a < 8; a++)
+                for (int a = 0; a < 12; a++)
                 {
-                    float ang = a * 45f * Mathf.Deg2Rad;
+                    float ang = a * 30f * Mathf.Deg2Rad;
                     Vector2 cand = preferred + new Vector2(Mathf.Cos(ang) * rad, Mathf.Sin(ang) * rad);
-                    if (KenyaNetworkData.IsClearOfAllRoundabouts(cand, 34f) &&
-                        KenyaNetworkData.IsFootprintClearOfAllRoads(new Vector3(cand.x, 0f, cand.y), halfW, halfD, yawDeg, 5.0f))
-                        return cand;
+                    if (IsValid(cand)) return cand;
                 }
             }
             return preferred;

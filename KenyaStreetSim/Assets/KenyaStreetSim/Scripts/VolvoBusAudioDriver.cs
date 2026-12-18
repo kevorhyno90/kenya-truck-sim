@@ -86,7 +86,7 @@ namespace KenyaStreetSim
         private AudioClip clipWindowSlide;
 
         private bool usingRealG7CoachPack;
-        private bool prevEngineRunning = true;
+        private bool prevEngineRunning = false;
         private bool prevBlinkPhase;
         private bool prevBraking;
         private bool prevParkingBrake;
@@ -626,7 +626,10 @@ namespace KenyaStreetSim
                 ? Mathf.Lerp(3600f + smoothedLoad01 * 1800f, 11500f, windowOpen01)
                 : 18500f;
 
-            float masterEng = (inCabin ? Mathf.Lerp(0.76f, 0.92f, windowOpen01) : 0.98f) * startMask * masterVolume;
+            // Smoothly balance cabin engine volume when Capital FM / Kenyan FM radio is playing so both sound crisp!
+            bool radioPlaying = inCabin && KenyaBusMusicPlayer.Instance != null && KenyaBusMusicPlayer.Instance.IsPlaying;
+            float radioDuck = radioPlaying ? 0.60f : 1.0f;
+            float masterEng = (inCabin ? Mathf.Lerp(0.76f, 0.92f, windowOpen01) : 0.98f) * startMask * masterVolume * radioDuck;
 
             // 1. Genuine Scania Idle crossfade (650..880 RPM -> hands off seamlessly to 800..2000 RPM banks!)
             float idleMask = 1f - Mathf.InverseLerp(720f, 920f, engineRpm);

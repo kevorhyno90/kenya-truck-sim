@@ -257,6 +257,11 @@ namespace KenyaStreetSim
             return Vector2.zero;
         }
 
+        public void RefreshImmediatelyAroundPlayer()
+        {
+            if (initialized) EvaluateAllChunks(forceImmediate: true);
+        }
+
         private void EvaluateAllChunks(bool forceImmediate)
         {
             Vector2 refXZ = GetRefXZ(out int activeStageHub);

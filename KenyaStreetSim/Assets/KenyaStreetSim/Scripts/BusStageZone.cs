@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace KenyaStreetSim
@@ -48,6 +49,42 @@ namespace KenyaStreetSim
         /// <summary>True whenever the player's coach is inside ANY station apron (triggers automatic BUSSID side-door boarding cam on [O]!).</summary>
         public static bool AnyPlayerInsideStage => ActiveInsideStage != null;
         public static BusStageZone ActiveInsideStage { get; private set; }
+
+        private static readonly List<BusStageZone> AllStages = new();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticRegistry()
+        {
+            AllStages.Clear();
+            ActiveInsideStage = null;
+        }
+
+        /// <summary>Zero-allocation XZ check used by highway Lane-Keep Assist so steering yields smoothly near every station.</summary>
+        public static bool IsNearAnyStation(Vector3 worldPos, float radius)
+        {
+            float rSq = radius * radius;
+            for (int i = 0; i < AllStages.Count; i++)
+            {
+                var st = AllStages[i];
+                if (st == null) continue;
+                Vector3 p = st.transform.position;
+                float dx = worldPos.x - p.x;
+                float dz = worldPos.z - p.z;
+                if (dx * dx + dz * dz <= rSq) return true;
+            }
+            return false;
+        }
+
+        private void OnEnable()
+        {
+            if (!AllStages.Contains(this)) AllStages.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            AllStages.Remove(this);
+            if (ActiveInsideStage == this) ActiveInsideStage = null;
+        }
 
         private Vector3 beaconBaseLocalPos;
         private Vector3 beaconBaseScale;
@@ -303,12 +340,12 @@ namespace KenyaStreetSim
 
             Vector3 localDelta = transform.InverseTransformPoint(playerTr.position);
             Vector3 bayDelta = localDelta - assignedBayLocalCenter;
-            // Broad station apron detection (for hints) + exact ETS2 Assigned Bay 1 alignment check!
-            bool inStationApron = Mathf.Abs(bayDelta.x) <= 14.0f && Mathf.Abs(bayDelta.z) <= 22.0f;
+            // Broad station apron detection covering full open-front flagship & standard compounds + generous Bay 1 alignment check!
+            bool inStationApron = Mathf.Abs(localDelta.x) <= 24.5f && Mathf.Abs(localDelta.z) <= 50.0f;
             float angleErr = Mathf.Min(
                 Vector3.Angle(transform.forward, playerTr.forward),
                 Vector3.Angle(-transform.forward, playerTr.forward));
-            IsAlignedInAssignedBay = Mathf.Abs(bayDelta.x) <= 3.10f && Mathf.Abs(bayDelta.z) <= 6.2f && angleErr <= 30f;
+            IsAlignedInAssignedBay = Mathf.Abs(bayDelta.x) <= 3.85f && Mathf.Abs(bayDelta.z) <= 7.8f && angleErr <= 38f;
             PlayerInside = inStationApron;
             if (PlayerInside) ActiveInsideStage = this;
             else if (ActiveInsideStage == this) ActiveInsideStage = null;

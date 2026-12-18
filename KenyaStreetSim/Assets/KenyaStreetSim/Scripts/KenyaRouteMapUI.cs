@@ -31,12 +31,20 @@ namespace KenyaStreetSim
         private bool miniMapZoomed = true;
         private const float MiniZoomScale = 6.2f; // Scaled to 3.0x National Kenya Map for razor-sharp live street tracking!
 
-        // Full-screen interactive [M] Kenya ENA Coach Map
+        // Full-screen interactive [M] Kenya ENA Coach Map (single-texture atlas + zoom/pan!)
         private GameObject fullMapOverlay;
+        private RectTransform fullMapViewport;
         private RectTransform fullMapPlot;
         private RectTransform fullPlayerArrow;
         private RectTransform fullSelectedRing;
-        private Vector2 fullPlotSize = new Vector2(1060f, 560f);
+        private Texture2D fullAtlasTex;
+        private const int FullAtlasW = 1344;
+        private const int FullAtlasH = 816;
+        private Vector2 fullPlotSize = new Vector2(FullAtlasW, FullAtlasH);
+        private float fullMapZoom = 1.0f;
+        private Vector2 fullMapPan = Vector2.zero;
+        private bool fullMapDragging;
+        private Vector2 fullMapLastMouse;
 
         private int selectedHubIndex;
         private TextMeshProUGUI detailTitleText;
@@ -70,6 +78,11 @@ namespace KenyaStreetSim
             solidSprite = CreateSolidSprite();
             circleSprite = CreateCircleSprite(32);
             BuildMapCanvas();
+        }
+
+        private void OnDestroy()
+        {
+            if (fullAtlasTex != null) Destroy(fullAtlasTex);
         }
 
         private void Update()
@@ -108,6 +121,15 @@ namespace KenyaStreetSim
                 SetFullMapOpen(false);
             }
 
+            if (IsFullMapOpen)
+            {
+                HandleFullMapZoomAndPan();
+            }
+            else
+            {
+                fullMapDragging = false;
+            }
+
             if (IsFullMapOpen || Time.unscaledTime >= nextMarkerUpdateTime)
             {
                 nextMarkerUpdateTime = Time.unscaledTime + 0.14f;
@@ -140,11 +162,97 @@ namespace KenyaStreetSim
 
             if (open)
             {
+                EnaCoachKenyaMapBridge.Instance?.rig?.SetJobBoardOpen(false);
+                var nav = EnaDashScreensRenderer.ActiveNavigator;
+                var veh = loop != null ? loop.ActiveVehicle : null;
+                if (nav != null && veh != null)
+                {
+                    nav.ForceRebuild();
+                    nav.UpdateNavigation(veh.transform.position, veh.transform.forward, 0f);
+                }
                 int activeIdx = loop != null ? Mathf.Clamp(loop.CurrentStageIndex, 0, KenyaNetworkData.Hubs.Length - 1) : 0;
                 RefreshRouteOverlay(loop != null ? loop.ActiveRouteIndex : 0);
                 SelectHub(activeIdx);
             }
             KenyaStreetAudio.Instance?.PlayUiClick();
+        }
+
+        private void ApplyFullMapZoomAndPan()
+        {
+            if (fullMapPlot == null) return;
+            fullMapZoom = Mathf.Clamp(fullMapZoom, 1.0f, 5.5f);
+            float maxX = Mathf.Max(0f, (fullPlotSize.x * fullMapZoom - fullPlotSize.x) * 0.5f);
+            float maxY = Mathf.Max(0f, (fullPlotSize.y * fullMapZoom - fullPlotSize.y) * 0.5f);
+            fullMapPan.x = Mathf.Clamp(fullMapPan.x, -maxX, maxX);
+            fullMapPan.y = Mathf.Clamp(fullMapPan.y, -maxY, maxY);
+            fullMapPlot.localScale = new Vector3(fullMapZoom, fullMapZoom, 1f);
+            fullMapPlot.anchoredPosition = fullMapPan;
+        }
+
+        private void CenterFullMapOnBus(float targetZoom)
+        {
+            var veh = StreetGameLoop.Instance?.ActiveVehicle;
+            if (veh == null) return;
+            fullMapZoom = Mathf.Clamp(targetZoom, 1.0f, 5.5f);
+            Vector2 bp = WorldToMapPos(new Vector2(veh.transform.position.x, veh.transform.position.z), fullPlotSize);
+            fullMapPan = -bp * fullMapZoom;
+            ApplyFullMapZoomAndPan();
+        }
+
+        private void HandleFullMapZoomAndPan()
+        {
+            if (fullMapViewport == null || fullMapPlot == null) return;
+            Vector2 mousePos = Vector2.zero;
+            float scrollY = 0f;
+            bool lmbDown = false, lmbHeld = false;
+#if ENABLE_INPUT_SYSTEM
+            var m = Mouse.current;
+            if (m != null)
+            {
+                mousePos = m.position.ReadValue();
+                scrollY = m.scroll.ReadValue().y / 120f;
+                lmbDown = m.leftButton.wasPressedThisFrame;
+                lmbHeld = m.leftButton.isPressed;
+            }
+#else
+            mousePos = Input.mousePosition;
+            scrollY = Input.GetAxis("Mouse ScrollWheel") * 10f;
+            lmbDown = Input.GetMouseButtonDown(0);
+            lmbHeld = Input.GetMouseButton(0);
+#endif
+            bool inside = RectTransformUtility.RectangleContainsScreenPoint(fullMapViewport, mousePos, null);
+            if (inside && Mathf.Abs(scrollY) > 0.01f)
+            {
+                float oldZ = fullMapZoom;
+                float newZ = Mathf.Clamp(fullMapZoom * Mathf.Pow(1.18f, scrollY), 1.0f, 5.5f);
+                if (Mathf.Abs(newZ - oldZ) > 0.001f)
+                {
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(fullMapViewport, mousePos, null, out Vector2 localPt))
+                    {
+                        float ratio = newZ / oldZ;
+                        fullMapPan = localPt - (localPt - fullMapPan) * ratio;
+                    }
+                    fullMapZoom = newZ;
+                    ApplyFullMapZoomAndPan();
+                }
+            }
+            if (lmbDown && inside)
+            {
+                fullMapDragging = true;
+                fullMapLastMouse = mousePos;
+            }
+            else if (!lmbHeld)
+            {
+                fullMapDragging = false;
+            }
+            else if (fullMapDragging && fullMapZoom > 1.01f)
+            {
+                Vector2 delta = mousePos - fullMapLastMouse;
+                fullMapLastMouse = mousePos;
+                float sf = mapCanvas != null && mapCanvas.scaleFactor > 0.01f ? mapCanvas.scaleFactor : 1f;
+                fullMapPan += delta / sf;
+                ApplyFullMapZoomAndPan();
+            }
         }
 
         public void RefreshRouteOverlay(int routeIndex)
@@ -155,7 +263,21 @@ namespace KenyaStreetSim
             // ETS2-style bright navigation BLUE active route on BOTH full map & minimap!
             Color activeRoadCol = isParcel ? Palette.Hex("#FF9E1B") : Palette.Hex("#1C96FF");
 
-            // Highlight selected route highways in bright Cyan/Orange & softly dim off-route highways on BOTH maps!
+            // Redraw the single high-res National Atlas Texture2D with the exact clipped ETS2 blue polyline!
+            if (fullAtlasTex != null)
+            {
+                var nav = EnaDashScreensRenderer.ActiveNavigator;
+                var veh = StreetGameLoop.Instance?.ActiveVehicle;
+                if (nav != null && veh != null)
+                {
+                    nav.ForceRebuild();
+                    nav.UpdateNavigation(veh.transform.position, veh.transform.forward, 0f);
+                }
+                IList<Vector2> poly = (nav != null && nav.ActivePolylineXZ.Count >= 2) ? nav.ActivePolylineXZ : null;
+                EnaDashScreensRenderer.RenderNationalAtlasTexture(fullAtlasTex, FullAtlasW, FullAtlasH, 26f, routeIndex, poly);
+            }
+
+            // Highlight selected route highways in bright Cyan/Orange & softly dim off-route highways on legacy minimap/segments!
             for (int h = 0; h < KenyaNetworkData.Highways.Length && h < fullHighwaySegImages.Length; h++)
             {
                 bool onRoute = KenyaRouteCatalog.IsHighwayOnRoute(routeIndex, h);
@@ -413,7 +535,9 @@ namespace KenyaStreetSim
             scaler.matchWidthOrHeight = 0.5f;
 
             var root = go.GetComponent<RectTransform>();
-            BuildCornerMiniMap(root);
+            // Skip legacy 1,026-Image corner minimap when EnaCoachG7RigController's BIG shared HUD GPS is active!
+            if (!EnaCoachKenyaMapBridge.IsActiveMapBridge && FindAnyObjectByType<EnaCoachKenyaMapBridge>() == null)
+                BuildCornerMiniMap(root);
             BuildFullInteractiveMap(root);
         }
 
@@ -539,15 +663,23 @@ namespace KenyaStreetSim
             scrimImg.color = Palette.UiBackdropScrim;
             fullMapOverlay = scrim;
 
-            var modal = CreateBorderedAnchored("KenyaMapModal", scrim.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(1540f, 780f), Palette.Hex("#141B25"), Palette.UiAccentAmber, 3f);
+            var modal = CreateBorderedAnchored("KenyaMapModal", scrim.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(1840f, 1000f), Palette.Hex("#141B25"), Palette.UiAccentAmber, 3f);
 
-            var title = CreateText("MapTitle", modal, "KENYA NATIONAL ATLAS — 47 TOWNS, 12 RIVERS & FULL 1:1 NAIROBI", 21.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
-            SetBox(title.rectTransform, 32f, -22f, 940f, 40f, new Vector2(0f, 1f));
+            var title = CreateText("MapTitle", modal, "KENYA NATIONAL ATLAS — 47 TOWNS, 16 HIGHWAYS, 12 RIVERS & FULL 1:1 NAIROBI", 20.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+            SetBox(title.rectTransform, 28f, -22f, 1110f, 36f, new Vector2(0f, 1f));
 
-            var sub = CreateText("MapSub", modal, "ETS2 Kenya Atlas  •  GREEN = PICKUP  •  ORANGE = DESTINATION  •  BLUE ROAD = ROUTE  •  [G] = GARAGE  •  [M] Close", 14.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Left);
-            SetBox(sub.rectTransform, 32f, -66f, 1080f, 26f, new Vector2(0f, 1f));
+            var sub = CreateText("MapSub", modal, "Scroll to Zoom  •  Drag to Pan  •  GREEN = START  •  ORANGE = DEST  •  BLUE = EXACT ROUTE  •  [F9] Jobs  •  [M] Close", 15f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Left);
+            SetBox(sub.rectTransform, 28f, -62f, 1140f, 26f, new Vector2(0f, 1f));
 
-            CreateButton("EnterNairobiFullBtn", modal, "ENTER 1:1 FULL NAIROBI CITY", new Vector2(418f, 340f), new Vector2(296f, 44f), Palette.Hex("#0A7EA8"), Palette.UiTextPrimary, () =>
+            var jobsBtn = CreateButton("OpenJobsBtn", modal, "JOBS  [F9]", new Vector2(318f, 444f), new Vector2(168f, 48f), Palette.Hex("#E89212"), Palette.UiFadeCurtain, () =>
+            {
+                SetFullMapOpen(false);
+                EnaCoachKenyaMapBridge.Instance?.rig?.ToggleJobBoard();
+            });
+            jobsBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 18f;
+
+            var nrbBtn = CreateButton("EnterNairobiFullBtn", modal, "ENTER 1:1 FULL NAIROBI CITY", new Vector2(574f, 444f), new Vector2(316f, 48f), Palette.Hex("#0A7EA8"), Palette.UiTextPrimary, () =>
             {
                 SetFullMapOpen(false);
                 if (EnaCoachKenyaMapBridge.Instance != null)
@@ -555,31 +687,57 @@ namespace KenyaStreetSim
                 else
                     KenyaWorldPortalManager.EnterFullNairobiCity(0, 0, 0);
             });
-            CreateButton("CloseMapBtn", modal, "CLOSE  [M]", new Vector2(665f, 340f), new Vector2(165f, 44f), Palette.UiAccentRed, Palette.UiTextPrimary, () => SetFullMapOpen(false));
+            nrbBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 17.5f;
 
-            // Left: Large interactive Kenya Map Plot
-            var plotFrame = CreateBorderedCorner("MapPlotFrame", modal, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28f, 28f), new Vector2(1070f, 624f), Palette.Hex("#0D141D"), Palette.UiPanelBorder, 2f);
-            fullMapPlot = plotFrame;
-            fullPlotSize = new Vector2(1060f, 610f);
+            var closeBtn = CreateButton("CloseMapBtn", modal, "CLOSE  [M]", new Vector2(822f, 444f), new Vector2(156f, 48f), Palette.UiAccentRed, Palette.UiTextPrimary, () => SetFullMapOpen(false));
+            closeBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 18f;
 
-            // Geographic stylized water silhouettes scaled 1:1 with KenyaNetworkData.MapScale (Lake Victoria far West, Indian Ocean far East!)
-            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(-2030f, 540f), 175f, Palette.Hex("#153A5C"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(-2050f, 240f), 165f, Palette.Hex("#153A5C"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(-2060f, -60f), 145f, Palette.Hex("#153A5C"), fullPlotSize);
-            var lakeLbl = CreateText("LakeVictoriaLbl", fullMapPlot, "LAKE\nVICTORIA", 14f, FontStyles.Bold, Palette.Hex("#7EC3EE"), TextAlignmentOptions.Center);
+            // Left: Huge clipped, zoomable & pannable interactive Kenya Map Plot (1 single RawImage — zero 1,026-Image UI overhead!)
+            var plotFrame = CreateBorderedCorner("MapPlotFrame", modal, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 24f), new Vector2(1360f, 830f), Palette.Hex("#0D141D"), Palette.UiPanelBorder, 2f);
+            plotFrame.gameObject.AddComponent<RectMask2D>();
+            fullMapViewport = plotFrame;
+            fullPlotSize = new Vector2(FullAtlasW, FullAtlasH);
+
+            var zoomRootGo = new GameObject("FullMapZoomRoot", typeof(RectTransform));
+            zoomRootGo.transform.SetParent(plotFrame, false);
+            var zoomRt = zoomRootGo.GetComponent<RectTransform>();
+            zoomRt.anchorMin = zoomRt.anchorMax = zoomRt.pivot = new Vector2(0.5f, 0.5f);
+            zoomRt.anchoredPosition = Vector2.zero;
+            zoomRt.sizeDelta = fullPlotSize;
+            fullMapPlot = zoomRt;
+
+            // Single high-resolution baked atlas RawImage (16 highways, 12 rivers, Lake Victoria, Indian Ocean, 10 roundabouts & exact blue route!)
+            fullAtlasTex = new Texture2D(FullAtlasW, FullAtlasH, TextureFormat.RGBA32, false)
+            {
+                name = "TEX_KenyaNationalFullAtlas",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            var rawGo = new GameObject("FullAtlasRawImage", typeof(RectTransform), typeof(RawImage));
+            rawGo.transform.SetParent(fullMapPlot, false);
+            StretchRect(rawGo.GetComponent<RectTransform>(), 0f, 0f, 0f, 0f);
+            var rawImg = rawGo.GetComponent<RawImage>();
+            rawImg.texture = fullAtlasTex;
+            rawImg.raycastTarget = false;
+
+            var lakeLbl = CreateText("LakeVictoriaLbl", fullMapPlot, "LAKE\nVICTORIA", 16f, FontStyles.Bold, Palette.Hex("#7EC3EE"), TextAlignmentOptions.Center);
             lakeLbl.rectTransform.anchoredPosition = WorldToMapPos(KenyaNetworkData.ScaleXZ(-1985f, 440f), fullPlotSize);
-            lakeLbl.rectTransform.sizeDelta = new Vector2(105f, 42f);
+            lakeLbl.rectTransform.sizeDelta = new Vector2(120f, 46f);
 
-            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(1265f, -345f), 195f, Palette.Hex("#134D69"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(1375f, -120f), 185f, Palette.Hex("#134D69"), fullPlotSize);
-            DrawMapWaterBlob(fullMapPlot, KenyaNetworkData.ScaleXZ(1395f,  140f), 165f, Palette.Hex("#134D69"), fullPlotSize);
-            var oceanLbl = CreateText("IndianOceanLbl", fullMapPlot, "INDIAN\nOCEAN", 14.5f, FontStyles.Bold, Palette.Hex("#7BE0EC"), TextAlignmentOptions.Center);
+            var oceanLbl = CreateText("IndianOceanLbl", fullMapPlot, "INDIAN\nOCEAN", 16.5f, FontStyles.Bold, Palette.Hex("#7BE0EC"), TextAlignmentOptions.Center);
             oceanLbl.rectTransform.anchoredPosition = WorldToMapPos(KenyaNetworkData.ScaleXZ(1265f, -210f), fullPlotSize);
-            oceanLbl.rectTransform.sizeDelta = new Vector2(110f, 44f);
+            oceanLbl.rectTransform.sizeDelta = new Vector2(124f, 48f);
 
-            // Draw all 12 real Kenyan rivers + 16 connected Kenyan highways + ETS2 highway route shields + 10 roundabouts!
-            DrawKenyanRiversOnMap(fullMapPlot, fullPlotSize, isFullMap: true);
-            DrawAllHighways(fullMapPlot, fullPlotSize, thickness: 5.5f, fullHighwaySegImages);
+            // Lightweight river name captions & ETS2 highway route shields (roads themselves are rasterized into fullAtlasTex!)
+            for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+            {
+                if (!KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 c, out _, out _, out _)) continue;
+                Vector2 cMap = WorldToMapPos(new Vector2(c.x, c.z), fullPlotSize);
+                string shortRiver = KenyaNetworkData.RiverCrossings[r].riverName.Replace("RIVER ", "R. ").Replace(" BRIDGE", "");
+                var rLbl = CreateText($"RiverLbl_{r}", fullMapPlot, shortRiver, 9.2f, FontStyles.Bold, new Color(0.55f, 0.88f, 1.0f, 0.92f), TextAlignmentOptions.Center);
+                rLbl.rectTransform.anchoredPosition = cMap + new Vector2(0f, -12f);
+                rLbl.rectTransform.sizeDelta = new Vector2(128f, 16f);
+            }
             for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
             {
                 var hd = KenyaNetworkData.Highways[h];
@@ -734,22 +892,36 @@ namespace KenyaStreetSim
             pnImg.sprite = solidSprite;
             pnImg.color = Palette.UiAccentAmber;
 
-            // Right Side: Selectable Kenyan Bus & FRR Parcel Routes + Active Terminal Actions Panel
-            var side = CreateBorderedCorner("HubDetailPanel", modal, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(396f, 624f), Palette.Hex("#1A222E"), Palette.UiPanelBorder, 2f);
+            // Fixed top-right zoom/pan toolbar on plotFrame (stays sharp & stationary while map zooms!)
+            void AddZoomBtn(string nm, string lbl, float ox, float w, Color bgCol, UnityEngine.Events.UnityAction act)
+            {
+                var b = CreateButton(nm, plotFrame, lbl, Vector2.zero, new Vector2(w, 34f), bgCol, Palette.UiTextPrimary, act);
+                var brt = b.GetComponent<RectTransform>();
+                brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(1f, 1f);
+                brt.anchoredPosition = new Vector2(ox, -12f);
+                b.GetComponentInChildren<TextMeshProUGUI>().fontSize = 14.5f;
+            }
+            AddZoomBtn("ZoomResetBtn", "RESET", -12f, 76f, Palette.Hex("#213044E8"), () => { fullMapZoom = 1f; fullMapPan = Vector2.zero; ApplyFullMapZoomAndPan(); });
+            AddZoomBtn("ZoomBusBtn",   "BUS",   -94f, 62f, Palette.Hex("#0D6A3CE8"), () => CenterFullMapOnBus(2.8f));
+            AddZoomBtn("ZoomOutBtn",   "-",    -162f, 38f, Palette.Hex("#213044E8"), () => { fullMapZoom /= 1.32f; ApplyFullMapZoomAndPan(); });
+            AddZoomBtn("ZoomInBtn",    "+",    -206f, 38f, Palette.Hex("#213044E8"), () => { fullMapZoom *= 1.32f; ApplyFullMapZoomAndPan(); });
 
-            var routesHdr = CreateText("RoutesHdr", side, "ENA COACH ROUTES  (YOUR OWNED BUS)", 14.5f, FontStyles.Bold, Palette.Hex("#1C96FF"), TextAlignmentOptions.Left);
-            SetBox(routesHdr.rectTransform, 18f, -12f, 360f, 22f, new Vector2(0f, 1f));
+            // Right Side: Selectable Kenyan Bus & FRR Parcel Routes + Active Terminal Actions Panel
+            var side = CreateBorderedCorner("HubDetailPanel", modal, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-24f, 24f), new Vector2(416f, 830f), Palette.Hex("#1A222E"), Palette.UiPanelBorder, 2f);
+
+            var routesHdr = CreateText("RoutesHdr", side, "ENA COACH ROUTES  (YOUR OWNED BUS)", 15.5f, FontStyles.Bold, Palette.Hex("#1C96FF"), TextAlignmentOptions.Left);
+            SetBox(routesHdr.rectTransform, 18f, -14f, 380f, 24f, new Vector2(0f, 1f));
 
             routeSelectButtons.Clear();
-            float stepY = Mathf.Clamp(252f / Mathf.Max(1, KenyaRouteCatalog.Routes.Length), 21f, 30f);
+            float stepY = Mathf.Clamp(360f / Mathf.Max(1, KenyaRouteCatalog.Routes.Length), 24f, 34f);
             for (int r = 0; r < KenyaRouteCatalog.Routes.Length; r++)
             {
                 int capturedRoute = r;
                 var rd = KenyaRouteCatalog.Routes[r];
                 string prefix = rd.kind == KenyaRouteCatalog.RouteKind.FrrParcelCargo ? "[PARCEL] " : "[ENA] ";
                 string btnLabel = prefix + rd.shortName;
-                float yCenter = 264f - r * stepY;
-                var rBtn = CreateButton($"RouteBtn_{r}", side, btnLabel, new Vector2(0f, yCenter), new Vector2(362f, stepY - 3f), Palette.Hex("#212C3C"), Palette.UiTextPrimary, () =>
+                float yCenter = 356f - r * stepY;
+                var rBtn = CreateButton($"RouteBtn_{r}", side, btnLabel, new Vector2(0f, yCenter), new Vector2(380f, stepY - 4f), Palette.Hex("#212C3C"), Palette.UiTextPrimary, () =>
                 {
                     StreetGameLoop.Instance?.SelectRoute(capturedRoute, moveToStartIfRunning: false);
                     RefreshRouteOverlay(capturedRoute);
@@ -759,7 +931,7 @@ namespace KenyaStreetSim
                 var rLbl = rBtn.GetComponentInChildren<TextMeshProUGUI>();
                 if (rLbl != null)
                 {
-                    rLbl.fontSize = 12.5f;
+                    rLbl.fontSize = 13.5f;
                     rLbl.alignment = TextAlignmentOptions.Left;
                     rLbl.textWrappingMode = TextWrappingModes.NoWrap;
                     rLbl.overflowMode = TextOverflowModes.Truncate;
@@ -773,48 +945,49 @@ namespace KenyaStreetSim
             var drt = divGo.GetComponent<RectTransform>();
             drt.anchorMin = new Vector2(0.5f, 0.5f);
             drt.anchorMax = new Vector2(0.5f, 0.5f);
-            drt.anchoredPosition = new Vector2(0f, 18f);
-            drt.sizeDelta = new Vector2(360f, 2f);
+            drt.anchoredPosition = new Vector2(0f, -8f);
+            drt.sizeDelta = new Vector2(380f, 2f);
             var dImg = divGo.GetComponent<Image>();
             dImg.sprite = solidSprite;
             dImg.color = Palette.UiPanelBorder;
 
-            detailTitleText = CreateText("DetailTitle", side, "NAIROBI CBD", 24f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
-            SetBox(detailTitleText.rectTransform, 18f, -304f, 360f, 32f, new Vector2(0f, 1f));
+            detailTitleText = CreateText("DetailTitle", side, "NAIROBI CBD", 26f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            SetBox(detailTitleText.rectTransform, 18f, -434f, 380f, 34f, new Vector2(0f, 1f));
 
-            detailInfoText = CreateText("DetailInfo", side, "", 12.2f, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.TopLeft);
-            detailInfoText.lineSpacing = 2.0f;
-            SetBox(detailInfoText.rectTransform, 18f, -330f, 360f, 100f, new Vector2(0f, 1f));
+            detailInfoText = CreateText("DetailInfo", side, "", 14f, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.TopLeft);
+            detailInfoText.lineSpacing = 3.0f;
+            SetBox(detailInfoText.rectTransform, 18f, -474f, 380f, 128f, new Vector2(0f, 1f));
 
-            var pickBtn = CreateButton("SetPickupBtn", side, "SET PICKUP", new Vector2(-91f, -148f), new Vector2(174f, 36f), Palette.Hex("#12B854"), Palette.UiFadeCurtain, () =>
+            var pickBtn = CreateButton("SetPickupBtn", side, "SET START", new Vector2(-96f, -236f), new Vector2(184f, 44f), Palette.Hex("#12B854"), Palette.UiFadeCurtain, () =>
             {
                 customPickupHub = selectedHubIndex;
-                EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner("PICKUP TERMINAL SET", $"{KenyaNetworkData.Hubs[customPickupHub].name} — now click a Destination & press SET DEST!", 3.2f);
+                EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner("START TERMINAL SET", $"{KenyaNetworkData.Hubs[customPickupHub].name} — now click a Destination & press SET END & TAKE JOB!", 3.6f);
                 SelectHub(selectedHubIndex);
             });
-            var destBtn = CreateButton("SetDestBtn", side, "SET DESTINATION", new Vector2(91f, -148f), new Vector2(174f, 36f), Palette.Hex("#E86A0C"), Palette.UiTextPrimary, () =>
+            var destBtn = CreateButton("SetDestBtn", side, "SET END & TAKE JOB", new Vector2(96f, -236f), new Vector2(184f, 44f), Palette.Hex("#E86A0C"), Palette.UiTextPrimary, () =>
             {
                 if (selectedHubIndex == customPickupHub) customPickupHub = (selectedHubIndex == 0 ? 9 : 0);
-                StreetGameLoop.Instance?.SelectCustomTownRoute(customPickupHub, selectedHubIndex, moveToStartIfRunning: true);
+                KenyaEts2JobBoard.AcceptCustomTrip(customPickupHub, selectedHubIndex);
                 RefreshRouteOverlay(KenyaRouteCatalog.CustomRouteId);
-                EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
-                EnaCoachKenyaMapBridge.Instance?.bus?.SetParkedInStationEngineOff();
                 SetFullMapOpen(false);
             });
-            pickBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 14f;
-            destBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 14f;
+            pickBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 14.5f;
+            destBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 13.5f;
 
-            CreateButton("SetGpsBtn", side, "GUIDE ME TO THIS STOP", new Vector2(0f, -198f), new Vector2(356f, 38f), Palette.Hex("#1C96FF"), Palette.UiTextPrimary, () =>
+            var gpsBtn = CreateButton("SetGpsBtn", side, "GUIDE ME TO THIS STOP", new Vector2(0f, -294f), new Vector2(376f, 44f), Palette.Hex("#1C96FF"), Palette.UiTextPrimary, () =>
             {
                 SetFullMapOpen(false);
                 StreetGameLoop.Instance?.SetActiveStageByIndex(selectedHubIndex);
+                EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
             });
+            gpsBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 17f;
 
-            CreateButton("TeleportBtn", side, "DRIVE FROM THIS TOWN", new Vector2(0f, -248f), new Vector2(356f, 38f), Palette.UiAccentAmber, Palette.UiFadeCurtain, () =>
+            var tpBtn = CreateButton("TeleportBtn", side, "DRIVE FROM THIS TOWN", new Vector2(0f, -352f), new Vector2(376f, 44f), Palette.UiAccentAmber, Palette.UiFadeCurtain, () =>
             {
                 SetFullMapOpen(false);
                 StreetGameLoop.Instance?.TeleportToTownHub(selectedHubIndex);
             });
+            tpBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 17f;
 
             fullMapOverlay.SetActive(false);
             RefreshRouteOverlay(0);
@@ -1069,8 +1242,13 @@ namespace KenyaStreetSim
         private static bool WasMapKeyPressed()
         {
 #if ENABLE_INPUT_SYSTEM
-            return Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame;
+            var kb = Keyboard.current;
+            if (kb == null) return false;
+            // In ENA Coach G7 mode, [M] opens the full atlas so [TAB] stays free for ETS2 mouse-look!
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge) return kb.mKey.wasPressedThisFrame;
+            return kb.tabKey.wasPressedThisFrame;
 #else
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge) return Input.GetKeyDown(KeyCode.M);
             return Input.GetKeyDown(KeyCode.Tab);
 #endif
         }

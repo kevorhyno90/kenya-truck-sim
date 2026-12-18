@@ -338,7 +338,7 @@ namespace KenyaStreetSim.Editor
             var rb = root.AddComponent<Rigidbody>();
             rb.mass = 14200f;
             rb.linearDamping = 0.014f;
-            rb.angularDamping = 0.45f;
+            rb.angularDamping = 0.85f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
 
             // Real Scania K440iB / Marcopolo Paradiso G7 6x2 ETS2-standard heavy diesel coach dynamics
@@ -347,10 +347,10 @@ namespace KenyaStreetSim.Editor
             ctrl.ets2CoachPhysicsMode = true;  // True 12-speed Opticruise shifts (D1-D12), cushioned ETS2 steering & highway glide!
             ctrl.motorTorque = 2550f;          // Realistic heavy 14.5t Scania DC13 pull (NOT a sports car!)
             ctrl.brakeTorque = 28000f;         // Smooth progressive pneumatic air brakes
-            ctrl.maxSteerAngle = 35f;          // Tight terminal parking lock at low speed
-            ctrl.highSpeedSteerAngle = 5.2f;   // Rock-steady ETS2 highway lane tracking at 85-96 km/h
+            ctrl.maxSteerAngle = 46f;          // Tight terminal parking lock at low speed
+            ctrl.highSpeedSteerAngle = 12.5f;  // Confident smooth ETS2 highway curve tracking at 85-104 km/h
             ctrl.maxSpeedKmh = 96f;
-            ctrl.antiRollStiffness = 5500f;    // Plush realistic pneumatic coach air-ride lean through turns
+            ctrl.antiRollStiffness = 7800f;    // Plush realistic pneumatic coach air-ride lean through turns
             ctrl.centerOfMassOffset = new Vector3(0f, 0.25f, 0.15f);
 
             var rig = root.AddComponent<EnaCoachG7RigController>();

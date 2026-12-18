@@ -5,22 +5,26 @@ namespace KenyaStreetSim
 #pragma warning restore IDE0130
 {
     /// <summary>
-    /// Lightweight terminal yard shuttle controller for the 2 live arriving/departing sister ENA Coach buses
+    /// Lightweight terminal yard shuttle controller for live arriving/departing sister ENA Coach buses
     /// inside each of the 6 flagship ETS2-style mega-terminals (Nairobi, Mombasa, Kisii, Migori, Kisumu, Busia).
-    /// Smoothly departs from its bay toward the exit lane, loops gently back into the yard, yields to the player's
-    /// coach within 14 m, and sleeps with zero CPU cost when the player is &gt; 170 m away.
+    /// Smoothly glides forward along its drive-through lane with spinning wheels, yields to the player's
+    /// coach within 19 m, and sleeps with zero CPU cost when the player is &gt; 170 m away.
     /// </summary>
     public sealed class EnaTerminalBusShuttle : MonoBehaviour
     {
         public Vector3[] localWaypoints;
-        public float cruiseSpeedMs = 4.2f;
-        public float bayPauseSeconds = 11.0f;
+        public float cruiseSpeedMs = 3.8f;
+        public float bayPauseSeconds = 12.0f;
         public float phaseOffsetSeconds = 0f;
+        public bool oneWayLoop = false;
+        public Transform[] wheelVisuals;
+        public float wheelRadius = 0.52f;
 
         private int wpIdx;
         private float pauseTimer;
         private float currentSpeed;
         private bool initialized;
+        private bool waitingToRespawn;
 
         private void Start()
         {
@@ -50,9 +54,10 @@ namespace KenyaStreetSim
                 d.y = 0f;
                 float d2 = d.sqrMagnitude;
                 if (d2 > 170f * 170f) return; // Zero CPU sleep far from terminal
-                if (d2 < 14.5f * 14.5f)
+                if (d2 < 19.0f * 19.0f)
                 {
                     currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 8f * Time.deltaTime);
+                    SpinWheels(currentSpeed * Time.deltaTime);
                     return; // Politely yield to player coach inside yard!
                 }
             }
@@ -62,6 +67,23 @@ namespace KenyaStreetSim
             {
                 pauseTimer -= dt;
                 currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 6f * dt);
+                SpinWheels(currentSpeed * dt);
+                return;
+            }
+
+            if (waitingToRespawn)
+            {
+                Vector3 spawnWorld = transform.parent.TransformPoint(localWaypoints[0]);
+                if (playerTr == null || (playerTr.position - spawnWorld).sqrMagnitude > 24f * 24f)
+                {
+                    transform.localPosition = localWaypoints[0];
+                    Vector3 d0 = localWaypoints[1] - localWaypoints[0];
+                    d0.y = 0f;
+                    if (d0.sqrMagnitude > 0.01f) transform.localRotation = Quaternion.LookRotation(d0.normalized, Vector3.up);
+                    wpIdx = 1;
+                    pauseTimer = 3.0f;
+                    waitingToRespawn = false;
+                }
                 return;
             }
 
@@ -71,17 +93,36 @@ namespace KenyaStreetSim
             float dist = to.magnitude;
             if (dist < 0.75f)
             {
+                if (oneWayLoop && wpIdx == localWaypoints.Length - 1)
+                {
+                    pauseTimer = 4.5f;
+                    waitingToRespawn = true;
+                    return;
+                }
                 wpIdx = (wpIdx + 1) % localWaypoints.Length;
-                if (wpIdx == 1) pauseTimer = bayPauseSeconds; // Board/alight pause at assigned bay!
-                else if (wpIdx == 2) pauseTimer = 2.4f;       // Brief check at exit gate before rolling
+                if (wpIdx == 1) pauseTimer = bayPauseSeconds; // Board/alight pause at staging bay
+                else if (wpIdx == 2) pauseTimer = 3.5f;       // Brief check before rolling to exit
                 return;
             }
 
-            float wantSpeed = dist < 6.0f ? Mathf.Lerp(1.6f, cruiseSpeedMs, dist / 6.0f) : cruiseSpeedMs;
-            currentSpeed = Mathf.MoveTowards(currentSpeed, wantSpeed, 2.8f * dt);
-            transform.localPosition += to.normalized * (currentSpeed * dt);
+            float wantSpeed = dist < 6.0f ? Mathf.Lerp(1.4f, cruiseSpeedMs, dist / 6.0f) : cruiseSpeedMs;
+            currentSpeed = Mathf.MoveTowards(currentSpeed, wantSpeed, 2.6f * dt);
+            float step = currentSpeed * dt;
+            transform.localPosition += to.normalized * step;
             Quaternion wantRot = Quaternion.LookRotation(to.normalized, Vector3.up);
             transform.localRotation = Quaternion.Slerp(transform.localRotation, wantRot, dt * 3.2f);
+            SpinWheels(step);
+        }
+
+        private void SpinWheels(float meters)
+        {
+            if (wheelVisuals == null || meters <= 0.0001f) return;
+            float deg = (meters / Mathf.Max(0.25f, wheelRadius)) * Mathf.Rad2Deg;
+            for (int i = 0; i < wheelVisuals.Length; i++)
+            {
+                if (wheelVisuals[i] != null)
+                    wheelVisuals[i].Rotate(deg, 0f, 0f, Space.Self);
+            }
         }
     }
 }

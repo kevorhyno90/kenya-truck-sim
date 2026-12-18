@@ -273,7 +273,10 @@ namespace KenyaStreetSim.Editor
             else mat.shader = sh;
 
             mat.SetTexture("_ControlMap", AssetDatabase.LoadAssetAtPath<Texture2D>(splatPath));
-            mat.SetTexture("_CabroTex",   AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Plaster_Albedo.jpg"));
+            var cabroTex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Cabro_Albedo.jpg")
+                        ?? AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/StationConcrete_4K_Albedo.png")
+                        ?? AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_Plaster_Albedo.jpg");
+            mat.SetTexture("_CabroTex",   cabroTex);
             mat.SetTexture("_GrassTex",   AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/CC0_PBR/ACG_KenyaHighlandGrass_Albedo.jpg"));
             mat.SetTexture("_MurramTex",  AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_KenyaRedMurram_Albedo.jpg"));
             mat.SetTexture("_ForestTex",  AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/KenyaStreetSim/Textures/CC0_PBR/CC0_KenyaForestFloor_Albedo.jpg"));
@@ -283,7 +286,7 @@ namespace KenyaStreetSim.Editor
             mat.SetFloat("_GrassScale",   12.0f);
             mat.SetFloat("_MurramScale",  13.0f);
             mat.SetFloat("_ForestScale",  10.0f);
-            mat.SetColor("_CabroTint",    new Color(0.58f, 0.59f, 0.59f, 1f)); // Neutral weathered Nairobi concrete/cabro
+            mat.SetColor("_CabroTint",    new Color(0.80f, 0.79f, 0.76f, 1f)); // Clean realistic Nairobi interlocking cabro paving
             mat.SetColor("_GrassTint",    new Color(0.38f, 0.54f, 0.28f, 1f)); // Rich natural highland olive-green (not neon!)
             mat.SetColor("_MurramTint",   new Color(0.68f, 0.48f, 0.34f, 1f));
             mat.SetColor("_ForestTint",   new Color(0.28f, 0.42f, 0.23f, 1f));
@@ -920,6 +923,35 @@ namespace KenyaStreetSim.Editor
                 return false;
             }
 
+            // Edge-aware clearance check: verifies point p is at least `clearance` meters outside EVERY other road's
+            // actual tarmac edge (vr.hw + clearance), preventing streetlamps/gantries/billboards from standing inside
+            // adjacent dual-carriageway lanes (e.g. Kenyatta Ave)!
+            bool HasOtherRoadSurfaceNear(Vector3 p, int selfRoadIdx, float clearance, float maxDy, bool onlyGround = false)
+            {
+                int cx = Mathf.RoundToInt(p.x / SpatialQ);
+                int cz = Mathf.RoundToInt(p.z / SpatialQ);
+                for (int dz = -2; dz <= 2; dz++)
+                {
+                    for (int dx = -2; dx <= 2; dx++)
+                    {
+                        long ck = ((long)(cx + dx) << 32) ^ (uint)(cz + dz);
+                        if (!spatialCellVerts.TryGetValue(ck, out var list)) continue;
+                        for (int k = 0; k < list.Count; k++)
+                        {
+                            var vr = list[k];
+                            if (vr.roadIdx == selfRoadIdx) continue;
+                            if (onlyGround && vr.lift > 1.2f) continue;
+                            if (Mathf.Abs(vr.pos.y - p.y) > maxDy) continue;
+                            float minDist = vr.hw + clearance;
+                            float ddx = vr.pos.x - p.x;
+                            float ddz = vr.pos.z - p.z;
+                            if (ddx * ddx + ddz * ddz <= minDist * minDist) return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
             // -----------------------------------------------------------------
             // PASS D: Emit Spatially Chunked (1500m frustum-cullable!) Mitered Road Ribbons,
             // Slope-Aligned Viaducts, Open Merges & Street Furniture!
@@ -1179,7 +1211,8 @@ namespace KenyaStreetSim.Editor
                                 Vector3 groundProbe = new(deckP.x, gY + 0.35f, deckP.z);
                                 bool blocksCrossRoad = HasOtherRoadNear(groundProbe, pr.roadIdx, 13.5f, 5.5f, onlyGround: true)
                                                     || HasOtherRoadNear(groundProbe - rMid * 4.2f, pr.roadIdx, 10.5f, 5.5f, onlyGround: true)
-                                                    || HasOtherRoadNear(groundProbe + rMid * 4.2f, pr.roadIdx, 10.5f, 5.5f, onlyGround: true);
+                                                    || HasOtherRoadNear(groundProbe + rMid * 4.2f, pr.roadIdx, 10.5f, 5.5f, onlyGround: true)
+                                                    || HasOtherRoadSurfaceNear(groundProbe, pr.roadIdx, 2.2f, 5.5f, onlyGround: true);
                                 if (!blocksCrossRoad)
                                 {
                                     // Sleek central monopier column + compact cap strictly underneath box girder!
@@ -1266,7 +1299,8 @@ namespace KenyaStreetSim.Editor
                             }
 
                             // Galvanized Armco W-Beam Highway Guardrails along elevated ramp approaches & trunk highways!
-                            if ((pr.isRamp || rd.roadClass == 2 || pr.isExpGround) && segLen >= 4f && !HasOtherRoadNear(mid + rMid * (side * (hw + 1.8f)), pr.roadIdx, 5.5f, 2.2f))
+                            if ((pr.isRamp || rd.roadClass == 2 || pr.isExpGround) && segLen >= 4f &&
+                                !HasOtherRoadSurfaceNear(mid + rMid * (side * (hw + 1.4f)), pr.roadIdx, 2.0f, 2.6f, onlyGround: true))
                             {
                                 Vector3 g0 = eA + rA * (side * 0.35f) + Vector3.up * 0.62f;
                                 Vector3 g1 = eB + rB * (side * 0.35f) + Vector3.up * 0.62f;
@@ -1284,6 +1318,7 @@ namespace KenyaStreetSim.Editor
                         Quaternion segRot = Quaternion.LookRotation(fwd, Vector3.up);
 
                         // A. Streetlamps every 54m along avenues, arterials & elevated Expressway!
+                        //    If preferred side hits an inner dual-carriageway lane (e.g. Kenyatta Ave), flip to outer sidewalk!
                         while (nextLampDist <= vDist + segLen)
                         {
                             float lt = (nextLampDist - vDist) / segLen;
@@ -1291,11 +1326,23 @@ namespace KenyaStreetSim.Editor
                             long lCell = QuantKey(lp.x, lp.z, 38f);
                             if (placedLampCells.Add(lCell))
                             {
-                                float lSide = (lampCount % 2 == 0) ? 1f : -1f;
-                                Vector3 baseP = lp + rMid * (lSide * (hw + 1.15f));
-                                if (!HasOtherRoadNear(baseP, pr.roadIdx, 4.2f, 2.5f))
+                                float prefSide = (lampCount % 2 == 0) ? 1f : -1f;
+                                float chosenSide = 0f;
+                                Vector3 chosenBase = Vector3.zero;
+                                for (int attempt = 0; attempt < 2; attempt++)
                                 {
-                                    AddStreetLamp(bLampPoles, bLampGlows, baseP, -rMid * lSide, segRot);
+                                    float s = attempt == 0 ? prefSide : -prefSide;
+                                    Vector3 cand = lp + rMid * (s * (hw + 1.25f));
+                                    if (!HasOtherRoadSurfaceNear(cand, pr.roadIdx, 2.4f, 3.0f, onlyGround: !segElevated))
+                                    {
+                                        chosenSide = s;
+                                        chosenBase = cand;
+                                        break;
+                                    }
+                                }
+                                if (chosenSide != 0f)
+                                {
+                                    AddStreetLamp(bLampPoles, bLampGlows, chosenBase, -rMid * chosenSide, segRot, segElevated ? 0.15f : 2.0f);
                                     lampCount++;
                                 }
                             }
@@ -1303,6 +1350,7 @@ namespace KenyaStreetSim.Editor
                         }
 
                         // B. KeNHA Overhead Green Highway Gantries along Expressway & Major Trunk Highways!
+                        //    Verify BOTH gantry legs sit strictly clear of every other road surface!
                         if ((pr.isExpMain || rd.roadClass == 2) && segLen >= 8f)
                         {
                             while (nextGantryDist <= vDist + segLen)
@@ -1312,7 +1360,13 @@ namespace KenyaStreetSim.Editor
                                 long gCell = QuantKey(gp.x, gp.z, 320f);
                                 if (placedGantryCells.Add(gCell))
                                 {
-                                    AddOverheadHighwayGantry(bLampPoles, bGantries, gp, rMid, segRot, hw);
+                                    Vector3 legL = gp - rMid * (hw + 1.2f);
+                                    Vector3 legR = gp + rMid * (hw + 1.2f);
+                                    if (!HasOtherRoadSurfaceNear(legL, pr.roadIdx, 2.0f, 3.2f, onlyGround: !segElevated) &&
+                                        !HasOtherRoadSurfaceNear(legR, pr.roadIdx, 2.0f, 3.2f, onlyGround: !segElevated))
+                                    {
+                                        AddOverheadHighwayGantry(bLampPoles, bGantries, gp, rMid, segRot, hw, segElevated ? 0.25f : 2.0f);
+                                    }
                                 }
                                 nextGantryDist += 420f;
                             }
@@ -1328,11 +1382,16 @@ namespace KenyaStreetSim.Editor
                                 long bCell = QuantKey(bp.x, bp.z, 260f);
                                 if (placedBillboardCells.Add(bCell))
                                 {
-                                    float bSide = ((pi + i) % 2 == 0) ? 1f : -1f;
-                                    Vector3 bPos = bp + rMid * (bSide * (hw + 8.5f));
-                                    if (!HasOtherRoadNear(bPos, -1, 6.5f, 3.0f, onlyGround: true))
+                                    float prefB = ((pi + i) % 2 == 0) ? 1f : -1f;
+                                    for (int attempt = 0; attempt < 2; attempt++)
                                     {
-                                        AddNairobiBillboard(bLampPoles, bBillboards, bPos, fwd, (pi + i) % 4);
+                                        float bs = attempt == 0 ? prefB : -prefB;
+                                        Vector3 bPos = bp + rMid * (bs * (hw + 8.5f));
+                                        if (!HasOtherRoadSurfaceNear(bPos, -1, 3.2f, 3.4f, onlyGround: true))
+                                        {
+                                            AddNairobiBillboard(bLampPoles, bBillboards, bPos, fwd, (pi + i) % 4);
+                                            break;
+                                        }
                                     }
                                 }
                                 nextBillDist += 340f;
@@ -1446,10 +1505,11 @@ namespace KenyaStreetSim.Editor
             for (int s = 0; s < segs; s++) bkt.AddTriangleIndices(cIdx, rim[(s + 1) % segs], rim[s]);
         }
 
-        private static void AddStreetLamp(MeshBucket poleBkt, MeshBucket glowBkt, Vector3 basePos, Vector3 armDir, Quaternion rot)
+        private static void AddStreetLamp(MeshBucket poleBkt, MeshBucket glowBkt, Vector3 basePos, Vector3 armDir, Quaternion rot, float embedDepth = 2.0f)
         {
             float h = 8.4f;
-            poleBkt.AddBox(basePos + Vector3.up * (h * 0.5f), new Vector3(0.18f, h, 0.18f), rot, 0.5f);
+            float totalH = h + embedDepth;
+            poleBkt.AddBox(basePos + Vector3.up * (h * 0.5f - embedDepth * 0.5f), new Vector3(0.18f, totalH, 0.18f), rot, 0.5f);
             Vector3 armCenter = basePos + Vector3.up * (h - 0.25f) + armDir * 1.15f;
             Quaternion armRot = Quaternion.LookRotation(armDir, Vector3.up);
             poleBkt.AddBox(armCenter, new Vector3(0.12f, 0.12f, 2.3f), armRot, 0.5f);
@@ -1457,12 +1517,14 @@ namespace KenyaStreetSim.Editor
             glowBkt.AddBox(headPos, new Vector3(0.45f, 0.14f, 0.85f), armRot, 1f);
         }
 
-        private static void AddOverheadHighwayGantry(MeshBucket poleBkt, MeshBucket signBkt, Vector3 roadCenter, Vector3 right, Quaternion rot, float hw)
+        private static void AddOverheadHighwayGantry(MeshBucket poleBkt, MeshBucket signBkt, Vector3 roadCenter, Vector3 right, Quaternion rot, float hw, float embedDepth = 2.0f)
         {
             float span = hw * 2f + 2.4f;
             float clearH = 6.3f;
-            poleBkt.AddBox(roadCenter - right * (span * 0.5f) + Vector3.up * (clearH * 0.5f + 0.6f), new Vector3(0.45f, clearH + 1.4f, 0.45f), rot);
-            poleBkt.AddBox(roadCenter + right * (span * 0.5f) + Vector3.up * (clearH * 0.5f + 0.6f), new Vector3(0.45f, clearH + 1.4f, 0.45f), rot);
+            float legH = clearH + 1.4f + embedDepth;
+            float legY = (clearH + 1.4f) * 0.5f - embedDepth * 0.5f;
+            poleBkt.AddBox(roadCenter - right * (span * 0.5f) + Vector3.up * legY, new Vector3(0.45f, legH, 0.45f), rot);
+            poleBkt.AddBox(roadCenter + right * (span * 0.5f) + Vector3.up * legY, new Vector3(0.45f, legH, 0.45f), rot);
             poleBkt.AddBox(roadCenter + Vector3.up * (clearH + 0.75f), new Vector3(span + 0.6f, 0.42f, 0.42f), rot);
             // Green KeNHA directional overhead sign board (6.3m+ bus clearance!)
             signBkt.AddBox(roadCenter + Vector3.up * (clearH + 0.75f), new Vector3(Mathf.Min(span - 1.6f, 10.5f), 1.65f, 0.18f), rot);
@@ -1472,9 +1534,9 @@ namespace KenyaStreetSim.Editor
         {
             float w = 22f, d = 9.5f, h = 6.2f;
             Vector3 right = rot * Vector3.right;
-            // Outer structural columns (wide open center lanes for coaches & trucks!)
-            poleBkt.AddBox(center - right * (w * 0.46f) + Vector3.up * (h * 0.5f), new Vector3(0.85f, h, 1.4f), rot);
-            poleBkt.AddBox(center + right * (w * 0.46f) + Vector3.up * (h * 0.5f), new Vector3(0.85f, h, 1.4f), rot);
+            // Outer structural columns embedded 2.0m into ground (wide open center lanes for coaches & trucks!)
+            poleBkt.AddBox(center - right * (w * 0.46f) + Vector3.up * (h * 0.5f - 1.0f), new Vector3(0.85f, h + 2.0f, 1.4f), rot);
+            poleBkt.AddBox(center + right * (w * 0.46f) + Vector3.up * (h * 0.5f - 1.0f), new Vector3(0.85f, h + 2.0f, 1.4f), rot);
             // Sleek cantilevered Moja Expressway toll canopy roof + green/blue ETC fascia band
             canopyBkt.AddBox(center + Vector3.up * (h + 0.65f), new Vector3(w, 1.25f, d), rot);
             accentBkt.AddBox(center + Vector3.up * (h + 0.15f), new Vector3(w + 0.25f, 0.38f, d + 0.25f), rot);
@@ -1484,7 +1546,7 @@ namespace KenyaStreetSim.Editor
         {
             Quaternion rot = Quaternion.LookRotation(faceFwd, Vector3.up);
             float poleH = 6.2f, boardW = 8.4f, boardH = 3.8f;
-            poleBkt.AddBox(basePos + Vector3.up * (poleH * 0.5f), new Vector3(0.42f, poleH, 0.42f), rot);
+            poleBkt.AddBox(basePos + Vector3.up * (poleH * 0.5f - 1.0f), new Vector3(0.42f, poleH + 2.0f, 0.42f), rot);
             Vector3 bc = basePos + Vector3.up * (poleH + boardH * 0.48f);
             poleBkt.AddBox(bc, new Vector3(boardW + 0.35f, boardH + 0.35f, 0.28f), rot);
 

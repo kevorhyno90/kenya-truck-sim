@@ -149,6 +149,19 @@ namespace KenyaStreetSim
                 bonusKes = 9800,
                 departureHour24 = 8.0f,
                 isMombasaBound = false
+            },
+            new RouteDef
+            {
+                id = 9,
+                shortName = "NAIROBI – MAI MAHIU – NAROK – KISII (DIRECT)",
+                fullTitle = "A2/B3 Direct Nairobi Wakulima HQ to Kisii Paramount",
+                highwaySummary = "Nairobi Wakulima HQ → Mai Mahiu → Narok → Bomet → Sotik → Kisii Paramount",
+                kind = RouteKind.BusPassenger,
+                stopHubIndices = new[] { 0, 2, 3, 4, 6, 9 },
+                highwayIndices = new[] { 0, 7 },
+                bonusKes = 8800,
+                departureHour24 = 8.0f,
+                isMombasaBound = false
             }
         };
 

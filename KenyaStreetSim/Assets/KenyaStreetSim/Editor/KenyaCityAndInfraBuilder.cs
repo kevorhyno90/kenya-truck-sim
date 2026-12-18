@@ -115,14 +115,22 @@ namespace KenyaStreetSim.Editor
 
                     for (int side = -1; side <= 1; side += 2)
                     {
+                        // Keep Nairobi Wakulima HQ mega-terminal (-X around Z=120) & Nairobi Petrol Station (+X around Z=92) completely clear!
+                        if (hIdx == 0 && side == -1 && Mathf.Abs(rPt.z - 120f) < 72f) continue;
+                        if (hIdx == 0 && side == 1 && Mathf.Abs(rPt.z - 92f) < 36f) continue;
+
                         // Side avenue branches perpendicular off main city boulevard, visually continuing 110m into urban blocks!
                         Vector3 sideDir = rRight * side;
                         Vector3 stubStart = rPt + sideDir * 12.2f;
                         Vector3 stubCenter = rPt + sideDir * 68f;
                         float sideYaw = Mathf.Atan2(sideDir.x, sideDir.z) * Mathf.Rad2Deg;
 
-                        // Check first 40m of side street doesn't cross another main highway
+                        // Check side street doesn't cross another main highway or cut through any ENA Coach terminal!
                         if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(stubCenter.x, stubCenter.z)) < 14f) continue;
+                        Vector3 stubMid = rPt + sideDir * 38f;
+                        if (KenyaEnaTerminalBuilder.IsPointInsideAnyTerminal(new Vector2(stubStart.x, stubStart.z), 14f, 18f) ||
+                            KenyaEnaTerminalBuilder.IsPointInsideAnyTerminal(new Vector2(stubMid.x, stubMid.z), 20f, 20f) ||
+                            KenyaEnaTerminalBuilder.IsPointInsideAnyTerminal(new Vector2(stubCenter.x, stubCenter.z), 20f, 20f)) continue;
 
                         BuildContinuingCitySideAvenue(
                             cityRoot, $"{hub.name}_Ave_{ca}_{(side < 0 ? "L" : "R")}",
@@ -351,15 +359,31 @@ namespace KenyaStreetSim.Editor
             }
 
             // Massive SOLID concrete twin piers planted strictly OUTSIDE the 6-lane boulevard below (±17.5m, ±44m, ±74m, ±102m)!
+            // Each pier checks its own ground elevation and embeds 5.5m below terrain so zero columns ever float on slopes!
             float[] pierXs = { -102f, -74f, -44f, -17.5f, 17.5f, 44f, 74f, 102f };
+            float capBottomY = deckY - 1.25f;
             for (int i = 0; i < pierXs.Length; i++)
             {
                 float px = pierXs[i];
+                Vector3 wA = fly.TransformPoint(new Vector3(px, 0f, -4.2f));
+                Vector3 wB = fly.TransformPoint(new Vector3(px, 0f, 4.2f));
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wA.x, wA.z)) < 1.8f ||
+                    KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wB.x, wB.z)) < 1.8f)
+                {
+                    continue;
+                }
                 CreatePrimitiveBox($"PierCap_{i}", fly, new Vector3(px, deckY - 0.88f, 0f), new Vector3(2.2f, 0.82f, deckW - 1.4f), matConcrete, true);
-                var pA = CreatePrimitiveCyl($"PierColA_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, -4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+
+                float botLocA = KenyaNetworkData.GetElevationAt(wA.x, wA.z) - 5.5f - baseY;
+                float hA = Mathf.Max(2.0f, capBottomY - botLocA);
+                var pA = CreatePrimitiveCyl($"PierColA_{i}", fly, new Vector3(px, botLocA + hA * 0.5f, -4.2f), new Vector3(1.25f, hA * 0.5f, 1.25f), matConcrete);
                 pA.AddComponent<CapsuleCollider>();
-                var pB = CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, (deckY - 1.2f) * 0.5f, 4.2f), new Vector3(1.25f, (deckY - 1.2f) * 0.5f, 1.25f), matConcrete);
+
+                float botLocB = KenyaNetworkData.GetElevationAt(wB.x, wB.z) - 5.5f - baseY;
+                float hB = Mathf.Max(2.0f, capBottomY - botLocB);
+                var pB = CreatePrimitiveCyl($"PierColB_{i}", fly, new Vector3(px, botLocB + hB * 0.5f, 4.2f), new Vector3(1.25f, hB * 0.5f, 1.25f), matConcrete);
                 pB.AddComponent<CapsuleCollider>();
+
                 // Overhead highway streetlamp mast along flyover median
                 if (i % 2 == 0)
                 {
@@ -368,11 +392,19 @@ namespace KenyaStreetSim.Editor
                 }
             }
 
-            // Double-sided Modern Expressway Blue/Dark Sign Board mounted on the viaduct parapet!
-            CreatePrimitiveBox("FlySignF", fly, new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
-            CreateSignTMP("FlyTxtF", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.identity);
-            CreatePrimitiveBox("FlySignB", fly, new Vector3(0f, deckY + 0.05f, (deckW * 0.5f + 0.14f)), new Vector3(16.5f, 1.45f, 0.14f), matSign, false);
-            CreateSignTMP("FlyTxtB", fly, $"{title}  •  CLEARANCE 6.2M", new Vector3(0f, deckY + 0.05f, (deckW * 0.5f + 0.24f)), new Vector2(15.8f, 1.3f), 3.1f, Color.white, Quaternion.Euler(0f, 180f, 0f));
+            // Double-sided Modern KeNHA Green/Dark Sign Board mounted on the viaduct parapet!
+            bool isNairobi = title.IndexOf("NAIROBI", System.StringComparison.OrdinalIgnoreCase) >= 0;
+            Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+            Material boardMat = isNairobi ? MakeMat("KeNhaFlyoverGreen", litSh, Palette.Hex("#0B5A30"), 0.28f, 0.08f) : matSign;
+            string signLabel = isNairobi
+                ? "<< B3 KISII / A104 NAKURU  |  NAIROBI EXPRESSWAY  •  6.2M  |  A109 MOMBASA >>"
+                : $"{title}  •  CLEARANCE 6.2M";
+            float boardW = isNairobi ? 22.0f : 16.5f;
+            float fontSz = isNairobi ? 2.65f : 3.1f;
+            CreatePrimitiveBox("FlySignF", fly, new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.14f)), new Vector3(boardW, 1.65f, 0.14f), boardMat, false);
+            CreateSignTMP("FlyTxtF", fly, signLabel, new Vector3(0f, deckY + 0.05f, -(deckW * 0.5f + 0.24f)), new Vector2(boardW - 0.8f, 1.45f), fontSz, Color.white, Quaternion.identity);
+            CreatePrimitiveBox("FlySignB", fly, new Vector3(0f, deckY + 0.05f, (deckW * 0.5f + 0.14f)), new Vector3(boardW, 1.65f, 0.14f), boardMat, false);
+            CreateSignTMP("FlyTxtB", fly, signLabel, new Vector3(0f, deckY + 0.05f, (deckW * 0.5f + 0.24f)), new Vector2(boardW - 0.8f, 1.45f), fontSz, Color.white, Quaternion.Euler(0f, 180f, 0f));
 
             // Live animated cruising traffic vehicles driving ACROSS the elevated flyover deck overhead!
             // Wrap each prefab inside a clean parent GameObject so glTFast's internal prefab root rotation is preserved (ZERO backwards cars!).
@@ -406,8 +438,8 @@ namespace KenyaStreetSim.Editor
             Transform parent, Vector3 roadPt, Vector3 roadFwd, string cityName,
             GameObject footbridgePrefab, List<GameObject> peoplePrefabs)
         {
-            if (cityName == "Nairobi CBD" && Mathf.Abs(roadPt.z - 120f) < 60f)
-                roadPt.z = 188f; // Keep Nairobi Wakulima HQ OUT slip-lane mouth wide open!
+            if (cityName == "Nairobi CBD" && Mathf.Abs(roadPt.z - 120f) < 68f)
+                roadPt.z = 190f; // Keep Nairobi Wakulima HQ OUT slip-lane mouth wide open!
             float baseY = KenyaNetworkData.GetElevationAt(roadPt.x, roadPt.z);
             float yaw = Mathf.Atan2(roadFwd.x, roadFwd.z) * Mathf.Rad2Deg;
 
@@ -485,13 +517,21 @@ namespace KenyaStreetSim.Editor
             ave.position = new Vector3(startPt.x, baseY, startPt.z);
             ave.rotation = Quaternion.Euler(0f, sideYaw, 0f);
 
-            // 115m-long continuing urban avenue (+Z local extends deeper into the city!)
+            // 115m-long continuing urban avenue (+Z local extends deeper into the city!) with deep 7m grounded foundation plinth!
+            float minAveGround = baseY;
+            for (float sz = 0f; sz <= 112f; sz += 16f)
+            {
+                Vector3 wp = ave.TransformPoint(new Vector3(0f, 0f, sz));
+                minAveGround = Mathf.Min(minAveGround, KenyaNetworkData.GetElevationAt(wp.x, wp.z));
+            }
+            float avePlinthH = Mathf.Max(7.0f, (baseY - minAveGround) + 5.5f);
+            CreatePrimitiveBox("SideAveFoundationPlinth", ave, new Vector3(0f, -avePlinthH * 0.5f + 0.02f, 56f), new Vector3(16.8f, avePlinthH, 112.5f), matSignDark, false);
             CreatePrimitiveBox("SideAveTarmac", ave, new Vector3(0f, 0.03f, 56f), new Vector3(13.6f, 0.14f, 112f), matTarmac, true);
             CreatePrimitiveBox("SideAveCenter", ave, new Vector3(0f, 0.11f, 56f), new Vector3(0.24f, 0.02f, 108f), matYellow, false);
             CreatePrimitiveBox("SideAveCurbL", ave, new Vector3(-7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
             CreatePrimitiveBox("SideAveCurbR", ave, new Vector3(7.4f, 0.12f, 56f), new Vector3(1.6f, 0.24f, 112f), matCurb, true);
 
-            // NFS-Style Glowing Animated ">>> ROAD CLOSED >>>" Barrier right at Z = 12m (city visibly continues 100m beyond!)
+            // Clean realistic KeNHA red-and-white reflective bollards + painted pedestrian zebra crossing (no garish neon wall!)
             var barrierCol = new GameObject("CitySideRoadClosedBarrier");
             barrierCol.transform.SetParent(ave, false);
             barrierCol.transform.localPosition = new Vector3(0f, 0f, 11.5f);
@@ -499,22 +539,30 @@ namespace KenyaStreetSim.Editor
             bc.center = new Vector3(0f, 1.8f, 0f);
             bc.size = new Vector3(14.2f, 3.6f, 0.8f);
 
-            var holoQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            holoQuad.name = "CityRoadClosedHolo"; // Picked up automatically by KenyaRouteRoadClosures for animated scrolling NFS chevrons!
-            Object.DestroyImmediate(holoQuad.GetComponent<Collider>());
-            holoQuad.transform.SetParent(barrierCol.transform, false);
-            holoQuad.transform.localPosition = new Vector3(0f, 1.55f, 0f);
-            holoQuad.transform.localScale = new Vector3(13.8f, 2.25f, 1f);
-            holoQuad.GetComponent<Renderer>().sharedMaterial = matHoloStub;
+            Shader litB = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+            var matBollardWhite = MakeMat("KeNhaBollardWhite", litB, new Color(0.94f, 0.95f, 0.96f), 0.35f, 0.05f);
+            for (float bx = -5.6f; bx <= 5.65f; bx += 1.4f)
+            {
+                CreatePrimitiveBox($"SideZebra_{bx:0.0}", ave, new Vector3(bx, 0.115f, 7.2f), new Vector3(0.58f, 0.014f, 3.2f), matBollardWhite, false);
+                CreatePrimitiveCyl($"Bollard_{bx:0.0}", barrierCol.transform, new Vector3(bx, 0.52f, 0f), new Vector3(0.14f, 0.52f, 0.14f), matBollardWhite);
+                CreatePrimitiveCyl($"BollardBandT_{bx:0.0}", barrierCol.transform, new Vector3(bx, 0.82f, 0f), new Vector3(0.155f, 0.11f, 0.155f), matRedStop);
+                CreatePrimitiveCyl($"BollardBandB_{bx:0.0}", barrierCol.transform, new Vector3(bx, 0.42f, 0f), new Vector3(0.155f, 0.09f, 0.155f), matRedStop);
+            }
 
-            CreatePrimitiveBox("ClosedSignBoard", barrierCol.transform, new Vector3(0f, 2.85f, 0f), new Vector3(6.2f, 0.78f, 0.14f), matRedStop, false);
-            CreateSignTMP("ClosedTxt", barrierCol.transform, "ROAD CLOSED  •  CITY DISTRICT", new Vector3(0f, 2.85f, -0.09f), new Vector2(6.0f, 0.72f), 2.8f, Color.white, Quaternion.identity);
+            void AddGroundedPlinth(Transform holder, string nm, Vector3 locPos, float sx, float sz)
+            {
+                Vector3 wp = holder.TransformPoint(locPos);
+                float gy = KenyaNetworkData.GetElevationAt(wp.x, wp.z);
+                float h = Mathf.Max(7.5f, (wp.y - gy) + 5.8f);
+                CreatePrimitiveBox(nm, holder, new Vector3(locPos.x, locPos.y - h * 0.5f + 0.25f, locPos.z), new Vector3(sx + 0.5f, h, sz + 0.5f), matSignDark, false);
+            }
 
-            // Modern Kenyan Bank Building on Left Side (Z = 28m) with 4K Precast Window Facade + Roof Parapet + Kentank!
+            // Modern Kenyan Bank Building on Left Side (Z = 28m) with 4K Precast Window Facade + Roof Parapet + Kentank + deep plinth!
             var bank = new GameObject($"Bank_{bankLabel}").transform;
             bank.SetParent(ave, false);
             bank.localPosition = new Vector3(-16.5f, 0f, 28f);
             bank.localRotation = Quaternion.Euler(0f, 90f, 0f);
+            AddGroundedPlinth(bank, "BankFoundationPlinth", Vector3.zero, 18f, 13f);
             CreatePrimitiveBox("BankTowerCore", bank, new Vector3(0f, 7.5f, 0f), new Vector3(18f, 15f, 13f), matStoneWall, true);
             CreatePrimitiveBox("BankRoofParapet", bank, new Vector3(0f, 15.25f, 0f), new Vector3(18.5f, 0.65f, 13.5f), matSignDark, false);
             CreatePrimitiveCyl("BankKentankRoof", bank, new Vector3(-5.2f, 16.4f, -3.5f), new Vector3(2.4f, 1.3f, 2.4f), matSignDark);
@@ -528,19 +576,24 @@ namespace KenyaStreetSim.Editor
             mall.SetParent(ave, false);
             mall.localPosition = new Vector3(17.5f, 0f, 34f);
             mall.localRotation = Quaternion.Euler(0f, -90f, 0f);
+            AddGroundedPlinth(mall, "MallFoundationPlinth", Vector3.zero, 22f, 15f);
             CreatePrimitiveBox("MallPodium", mall, new Vector3(0f, 6.5f, 0f), new Vector3(22f, 13f, 15f), matStoneWall, true);
             CreatePrimitiveBox("MallRoofParapet", mall, new Vector3(0f, 13.3f, 0f), new Vector3(22.5f, 0.65f, 15.5f), matSignDark, false);
             CreatePrimitiveBox("MallGlassCurtain", mall, new Vector3(0f, 6.5f, 7.56f), new Vector3(19.5f, 10.5f, 0.14f), matGlassTower, false);
             CreatePrimitiveBox("MallSignBand", mall, new Vector3(0f, 12.6f, 7.62f), new Vector3(22.2f, 1.5f, 0.24f), matSignDark, false);
             CreateSignTMP("MallSignTxt", mall, mallLabel, new Vector3(0f, 12.6f, 7.80f), new Vector2(21f, 1.3f), 4.6f, Palette.UiAccentAmber, Quaternion.Euler(0f, 180f, 0f));
 
-            // Deep skyline office towers continuing along the side avenue (Z = 68m & Z = 96m -> makes cities feel HUGE & modern!)
+            // Deep skyline office towers continuing along the side avenue (Z = 68m & Z = 96m) — each anchored with a deep plinth!
+            AddGroundedPlinth(ave, "CityTowerL1Plinth", new Vector3(-18f, 0f, 68f), 15f, 15f);
             CreatePrimitiveBox("CityTowerL1", ave, new Vector3(-18f, 17f, 68f), new Vector3(15f, 34f, 15f), matGlassTower, false);
             CreatePrimitiveBox("CityTowerL1Cap", ave, new Vector3(-18f, 34.4f, 68f), new Vector3(15.6f, 1.0f, 15.6f), matSignDark, false);
+            AddGroundedPlinth(ave, "CityTowerR1Plinth", new Vector3(19f, 0f, 74f), 16f, 15f);
             CreatePrimitiveBox("CityTowerR1", ave, new Vector3(19f, 22f, 74f), new Vector3(16f, 44f, 15f), matGlassTower, false);
             CreatePrimitiveBox("CityTowerR1Cap", ave, new Vector3(19f, 44.5f, 74f), new Vector3(16.6f, 1.2f, 15.6f), matSignDark, false);
+            AddGroundedPlinth(ave, "CityTowerL2Plinth", new Vector3(-17f, 0f, 98f), 16f, 14f);
             CreatePrimitiveBox("CityTowerL2", ave, new Vector3(-17f, 12f, 98f), new Vector3(16f, 24f, 14f), matStoneWall, false);
             CreatePrimitiveBox("CityTowerL2Cap", ave, new Vector3(-17f, 24.4f, 98f), new Vector3(16.6f, 0.8f, 14.6f), matSignDark, false);
+            AddGroundedPlinth(ave, "CityTowerR2Plinth", new Vector3(18f, 0f, 102f), 14f, 14f);
             CreatePrimitiveBox("CityTowerR2", ave, new Vector3(18f, 15f, 102f), new Vector3(14f, 30f, 14f), matGlassTower, false);
         }
 
@@ -730,7 +783,8 @@ namespace KenyaStreetSim.Editor
                 if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(candPt.x, candPt.z), 30f)) continue;
                 Vector3 candRight = Vector3.Cross(Vector3.up, candFwd).normalized;
                 float candYaw = Mathf.Atan2(candFwd.x, candFwd.z) * Mathf.Rad2Deg;
-                float candHW = KenyaNetworkData.IsInsideMajorCityCorridor(new Vector2(candPt.x, candPt.z)) ? 10.6f : 7.4f;
+                Vector2 candXZ = new(candPt.x, candPt.z);
+                float candHW = ComputeExactRoadHalfWidth(candXZ);
                 Vector3 schoolCenter = candPt + candRight * (candHW + 15.5f);
                 Vector2 scXZ = new(schoolCenter.x, schoolCenter.z);
                 bool siteBusy = KenyaNetworkData.GetRiverChannelCarveDepth(scXZ) > 0.2f || KenyaNetworkData.GetRiverChannelCarveDepth(new Vector2(candPt.x, candPt.z)) > 0.2f;
@@ -767,28 +821,36 @@ namespace KenyaStreetSim.Editor
             if (gateBeam != null && gateBeam.localPosition.x > 0f) schInst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             CreateSignTMP("SchoolGateTxt", zoneGo.transform, schoolTitle, new Vector3(roadHW + 7.45f, 4.22f, 0f), new Vector2(9.2f, 0.78f), 2.5f, Color.white, Quaternion.Euler(0f, 90f, 0f));
 
-            // Bright elevation-conforming School Zebra Crossing Bars right ON TOP of the tarmac (+0.074m > +0.05m tarmac!)
+            // Bright elevation-conforming School Zebra Crossing Bars right ON TOP of the tarmac (+0.078m > +0.05m tarmac!)
             Vector3 fwdW = zoneGo.transform.forward;
             float yBack = KenyaNetworkData.GetElevationAt(rPt.x - fwdW.x * 1.6f, rPt.z - fwdW.z * 1.6f);
             float yFwd  = KenyaNetworkData.GetElevationAt(rPt.x + fwdW.x * 1.6f, rPt.z + fwdW.z * 1.6f);
             float zebraPitch = -Mathf.Atan2(yFwd - yBack, 3.2f) * Mathf.Rad2Deg;
-            for (float x = -(roadHW - 1.1f); x <= (roadHW - 1.1f); x += 1.25f)
+            for (float x = -(roadHW - 0.75f); x <= (roadHW - 0.75f); x += 1.25f)
             {
                 Vector3 barW = zoneGo.transform.TransformPoint(new Vector3(x, 0f, 0f));
-                float barY = KenyaNetworkData.GetElevationAt(barW.x, barW.z) + 0.074f - baseY;
+                float barY = KenyaNetworkData.GetElevationAt(barW.x, barW.z) + 0.078f - baseY;
                 var bar = CreatePrimitiveBox($"SchoolZebra_{x:0.0}", zoneGo.transform, new Vector3(x, barY, 0f), new Vector3(0.60f, 0.014f, 3.4f), matWarnYellow, false);
                 bar.transform.localRotation = Quaternion.Euler(zebraPitch, 0f, 0f);
                 bar.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
 
-            // Advance "SCHOOL ZONE • 30 KM/H" Warning Signs on BOTH approaches!
+            // Advance "SCHOOL ZONE • 30 KM/H" Warning Signs on BOTH approaches (nudged strictly off curved tarmac & grounded!)
             for (int dir = -1; dir <= 1; dir += 2)
             {
-                float sx = dir * (roadHW + 1.8f);
+                float sx = dir * (roadHW + 2.5f);
                 float sz = -dir * 26f;
+                for (int nudge = 0; nudge < 8; nudge++)
+                {
+                    Vector3 testW = zoneGo.transform.TransformPoint(new Vector3(sx, 0f, sz));
+                    if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(testW.x, testW.z)) >= 1.8f) break;
+                    sx += dir * 0.85f;
+                }
                 var sp = new GameObject($"SchoolWarnSign_{dir}").transform;
                 sp.SetParent(zoneGo.transform, false);
                 sp.localPosition = new Vector3(sx, 0f, sz);
+                Vector3 spW = sp.position;
+                sp.position = new Vector3(spW.x, KenyaNetworkData.GetElevationAt(spW.x, spW.z) - 0.15f, spW.z);
                 sp.localRotation = Quaternion.Euler(0f, dir > 0 ? 0f : 180f, 0f);
                 CreatePrimitiveCyl("Post", sp, new Vector3(0f, 1.55f, 0f), new Vector3(0.11f, 1.55f, 0.11f), matSteel);
                 CreatePrimitiveBox("Sign", sp, new Vector3(0f, 2.95f, 0f), new Vector3(2.2f, 1.15f, 0.10f), matWarnYellow, false);
@@ -800,10 +862,19 @@ namespace KenyaStreetSim.Editor
             szComp.schoolName = schoolTitle;
             szComp.roadHalfWidth = roadHW;
 
-            // Crossing Guard starts at -X curb ready to step out onto crossing!
+            // Crossing Guard starts cleanly outside -X curb edge (grounded locally, ready to step onto zebra!)
             var guardGo = new GameObject("SchoolCrossingGuard");
             guardGo.transform.SetParent(zoneGo.transform, false);
-            guardGo.transform.localPosition = new Vector3(-(roadHW + 1.1f), 0.05f, -1.6f);
+            float guardX = -(roadHW + 1.65f);
+            for (int nudge = 0; nudge < 6; nudge++)
+            {
+                Vector3 gw = zoneGo.transform.TransformPoint(new Vector3(guardX, 0f, -1.6f));
+                if (KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(gw.x, gw.z)) >= 1.2f) break;
+                guardX -= 0.65f;
+            }
+            guardGo.transform.localPosition = new Vector3(guardX, 0f, -1.6f);
+            Vector3 guardW = guardGo.transform.position;
+            guardGo.transform.position = new Vector3(guardW.x, KenyaNetworkData.GetElevationAt(guardW.x, guardW.z) + 0.05f, guardW.z);
             guardGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             szComp.crossingGuard = guardGo.transform;
 
@@ -854,8 +925,12 @@ namespace KenyaStreetSim.Editor
                 {
                     var kGo = new GameObject($"SchoolKid_{k}");
                     kGo.transform.SetParent(zoneGo.transform, false);
-                    // Wait strictly on the painted zebra crossing edge (Z within [-1.2, +1.2] inside the 3.4m zebra stripe band!)
-                    kGo.transform.localPosition = new Vector3(-(roadHW + 0.85f + k * 0.72f), 0.06f, -0.55f + k * 0.55f);
+                    // Wait strictly outside the painted zebra crossing curb edge (Z within [-1.2, +1.2], grounded locally!)
+                    float kidX = -(roadHW + 1.55f + k * 0.72f);
+                    float kidZ = -0.55f + k * 0.55f;
+                    kGo.transform.localPosition = new Vector3(kidX, 0f, kidZ);
+                    Vector3 kw = kGo.transform.position;
+                    kGo.transform.position = new Vector3(kw.x, KenyaNetworkData.GetElevationAt(kw.x, kw.z) + 0.05f, kw.z);
                     kGo.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
                     kGo.transform.localScale = Vector3.one * (0.70f + k * 0.03f);
 
@@ -888,6 +963,29 @@ namespace KenyaStreetSim.Editor
                 }
                 szComp.schoolKids = kids;
             }
+        }
+
+        private static float ComputeExactRoadHalfWidth(Vector2 xz)
+        {
+            float bestD2 = float.MaxValue;
+            float bestHW = KenyaNetworkData.IsInsideMajorCityCorridor(xz) ? 10.8f : 7.0f;
+            for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
+            {
+                var def = KenyaNetworkData.Highways[h];
+                var pts = KenyaNetworkData.SampleHighway(def, 18f);
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    float dx = pts[i].x - xz.x;
+                    float dz = pts[i].z - xz.y;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < bestD2)
+                    {
+                        bestD2 = d2;
+                        bestHW = KenyaNetworkData.GetRoadHalfWidthAt(def, xz);
+                    }
+                }
+            }
+            return bestHW;
         }
 
         private static void StripIcosphereAndWireRig(GameObject inst, KenyaPedestrianAI ai)

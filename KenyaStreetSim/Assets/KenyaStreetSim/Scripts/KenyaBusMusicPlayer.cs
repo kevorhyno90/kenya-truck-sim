@@ -48,7 +48,7 @@ namespace KenyaStreetSim
         public MusicGenre CurrentGenre { get; private set; } = MusicGenre.Off;
         public bool IsPlaying => CurrentGenre != MusicGenre.Off && !IsPaused && musicSrc != null && musicSrc.isPlaying;
         public bool IsPaused { get; private set; }
-        public float Volume01 { get; private set; } = 0.68f;
+        public float Volume01 { get; private set; } = 0.56f;
         public int TotalSongCount => library.Count;
         public int CustomSongCount { get; private set; }
         public string CustomMusicFolderPath { get; private set; }
@@ -394,7 +394,9 @@ namespace KenyaStreetSim
 
             var loop = StreetGameLoop.Instance;
             bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running)
-                        || RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
+                        || RealWorld.KenyaRealWorldDriveController.IsDrivingActive
+                        || EnaCoachKenyaMapBridge.IsActiveMapBridge
+                        || NairobiHub.EnaCoachNairobiHubBridge.Instance != null;
 
             if (running && !IsPaused && !musicSrc.isPlaying && musicSrc.clip != null && library.Count > 0)
             {
@@ -403,16 +405,26 @@ namespace KenyaStreetSim
             }
 
             bool insideBus = false;
-            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
-            if (running && activeCam != null)
+            var rig = EnaCoachKenyaMapBridge.Instance != null ? EnaCoachKenyaMapBridge.Instance.rig
+                    : (NairobiHub.EnaCoachNairobiHubBridge.Instance != null ? NairobiHub.EnaCoachNairobiHubBridge.Instance.rig : null);
+            if (rig != null)
             {
-                var mode = activeCam.CurrentMode;
-                bool walkOut = KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside;
-                insideBus = !walkOut && (mode == KenyaStreetCamera.CameraMode.CockpitRHD || mode == KenyaStreetCamera.CameraMode.PassengerCabin);
+                insideBus = (rig.cameraMode == 0 && !rig.IsBoardingCameraActive) || rig.cameraMode == 8;
+            }
+            else
+            {
+                var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+                if (running && activeCam != null)
+                {
+                    var mode = activeCam.CurrentMode;
+                    bool walkOut = KenyaDriverWalkAround.Instance != null && KenyaDriverWalkAround.Instance.IsWalkingOutside;
+                    insideBus = !walkOut && (mode == KenyaStreetCamera.CameraMode.CockpitRHD || mode == KenyaStreetCamera.CameraMode.PassengerCabin);
+                }
             }
 
+            // Balanced cabin mix: crisp Capital FM stereo inside while leaving room for the Scania K440 turbo-diesel!
             float targetVol = running && !IsPaused
-                ? Volume01 * (insideBus ? 0.62f : 0.28f)
+                ? Volume01 * (insideBus ? 0.58f : 0.20f)
                 : 0f;
             float targetCutoff = insideBus ? 21500f : 1450f;
 

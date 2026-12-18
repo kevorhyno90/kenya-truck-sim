@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+#pragma warning disable IDE0130
+namespace KenyaStreetSim
+#pragma warning restore IDE0130
+{
+    /// <summary>
+    /// ETS2-Style ENA Coach Dispatch Job Market ([F9] or JOBS button on HUD / [M] Map).
+    /// Lets the driver choose a starting Kenyan city (Nairobi, Mombasa, Kisii, Migori, Kisumu, Busia,
+    /// Nakuru, Eldoret — or ANY of the 47 towns), browse real ENA Coach VIP passenger &amp; courier dispatch jobs,
+    /// inspect distance/corridor/payout, and accept a job to spawn engine-OFF in the origin terminal's BAY 1
+    /// with the exact road-following blue GPS route locked all the way to the destination!
+    /// </summary>
+    public static class KenyaEts2JobBoard
+    {
+        public struct DispatchJob
+        {
+            public string code;
+            public string title;
+            public int startHub;
+            public int endHub;
+            public string corridor;
+            public string departureTime;
+            public int passengers;
+            public int parcels;
+            public int payoutKes;
+            public float approxKm;
+            public bool isFlagship;
+        }
+
+        public static bool HasActiveJob { get; private set; }
+        public static DispatchJob ActiveJob { get; private set; }
+
+        private static readonly List<DispatchJob> catalog = new(24);
+        private static bool built;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            HasActiveJob = false;
+            ActiveJob = default;
+            built = false;
+        }
+
+        public static readonly int[] FilterHubs = { -1, 0, 38, 9, 23, 13, 46, 32, 35 };
+
+        public static IReadOnlyList<DispatchJob> GetAllJobs()
+        {
+            if (built && catalog.Count > 0) return catalog;
+            built = true;
+            catalog.Clear();
+
+            void Add(string code, int s, int e, string corr, string dep, int pax, int parcels, int pay, bool flag = true)
+            {
+                if (s < 0 || s >= KenyaNetworkData.Hubs.Length || e < 0 || e >= KenyaNetworkData.Hubs.Length) return;
+                float dKm = Vector2.Distance(KenyaNetworkData.Hubs[s].xz, KenyaNetworkData.Hubs[e].xz) / 100f;
+                catalog.Add(new DispatchJob
+                {
+                    code = code,
+                    title = $"{KenyaNetworkData.Hubs[s].name.ToUpperInvariant()}  ->  {KenyaNetworkData.Hubs[e].name.ToUpperInvariant()}",
+                    startHub = s,
+                    endHub = e,
+                    corridor = corr,
+                    departureTime = dep,
+                    passengers = pax,
+                    parcels = parcels,
+                    payoutKes = pay,
+                    approxKm = Mathf.Max(2f, dKm * 1.18f),
+                    isFlagship = flag
+                });
+            }
+
+            // Signature real Kenyan ENA Coach departures!
+            Add("ENA-101",  0,  9, "A2 -> B3 (Mai Mahiu • Narok • Bomet • Sotik)",      "08:00 AM", 42, 18,  8800);
+            Add("ENA-102",  0, 38, "A109 (Mlolongo • Mtito Andei • Voi • Mariakani)",    "10:30 AM", 44, 24, 12500);
+            Add("ENA-103", 38,  0, "A109 (Mariakani • Voi • Mtito Andei • Mlolongo)",    "09:00 AM", 44, 22, 12800);
+            Add("ENA-104",  0, 23, "A104 -> B1 (Naivasha • Nakuru • Kericho • Ahero)",   "08:30 AM", 40, 16,  9600);
+            Add("ENA-105",  0, 13, "B3 -> A1 (Narok • Kisii • Rongo • Awendo • Migori)", "07:30 AM", 42, 20, 10200);
+            Add("ENA-106",  0, 46, "A104 -> B1 (Nakuru • Kericho • Kisumu • Busia)",     "07:00 AM", 38, 26, 11400);
+            Add("ENA-107",  0, 35, "A104 (Naivasha • Nakuru • Salgaa • Timboroa)",       "09:30 AM", 39, 14,  8400);
+            Add("ENA-108",  0, 30, "A104 -> C33 (Nakuru • Eldoret • Webuye • Malaba)",   "06:30 AM", 40, 20, 11800);
+            Add("ENA-201",  9,  0, "B3 -> A2 (Sotik • Bomet • Narok • Mai Mahiu)",       "08:00 AM", 43, 19,  8900);
+            Add("ENA-202",  9, 38, "B3 -> A109 (Narok • Nairobi • Voi • Mombasa)",       "04:30 PM", 44, 28, 16800);
+            Add("ENA-203",  9, 23, "A1 (Oyugis • Sondu • Ahero • Kisumu)",               "11:00 AM", 36, 12,  5600);
+            Add("ENA-301", 38, 40, "B8 Coastal Express (Kilifi • Malindi)",              "10:00 AM", 34, 10,  5800);
+            Add("ENA-302", 38,  9, "A109 -> B3 (Voi • Nairobi • Narok • Kisii)",         "05:00 PM", 44, 26, 17200);
+            Add("ENA-401", 23,  0, "B1 -> A104 (Ahero • Kericho • Nakuru • Naivasha)",   "08:15 AM", 41, 16,  9700);
+            Add("ENA-402", 23, 28, "A1 Western (Vihiga • Kakamega • Webuye • Kitale)",   "09:00 AM", 35, 14,  7400);
+            Add("ENA-403", 23, 46, "B1 Border Express (Kisumu • Busia)",                 "11:30 AM", 32, 18,  5200);
+            Add("ENA-501", 13,  0, "A1 -> B3 (Rongo • Kisii • Narok • Nairobi)",         "07:00 AM", 42, 22, 10400);
+            Add("ENA-502", 46,  0, "B1 -> A104 (Kisumu • Kericho • Nakuru • Nairobi)",   "07:15 AM", 39, 24, 11500);
+            Add("ENA-601", 32,  0, "A104 Rift Express (Naivasha • Mai Mahiu • Nairobi)", "10:15 AM", 37, 11,  5900, false);
+            Add("ENA-602", 35,  0, "A104 (Timboroa • Salgaa • Nakuru • Nairobi)",        "08:45 AM", 40, 15,  8600, false);
+            return catalog;
+        }
+
+        public static void AcceptJob(DispatchJob job)
+        {
+            ActiveJob = job;
+            HasActiveJob = true;
+            KenyaWorldPortalManager.SaveCurrentRoute(KenyaRouteCatalog.CustomRouteId, job.startHub, job.endHub);
+
+            var loop = StreetGameLoop.Instance;
+            if (loop != null)
+            {
+                loop.SelectCustomTownRoute(job.startHub, job.endHub, moveToStartIfRunning: true);
+                EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
+                EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
+                var bridge = EnaCoachKenyaMapBridge.Instance;
+                if (bridge != null && bridge.bus != null)
+                {
+                    bridge.bus.SetParkedInStationEngineOff();
+                    bridge.ShowDiscoveryBanner(
+                        $"JOB {job.code}: {job.title}",
+                        $"Payout KES {job.payoutKes:N0} • Open Door [O] & Bay [Y] to board • Start Engine [U]",
+                        6.0f);
+                }
+            }
+            EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
+        }
+
+        public static void AcceptCustomTrip(int startHub, int endHub)
+        {
+            if (startHub < 0 || startHub >= KenyaNetworkData.Hubs.Length) startHub = 0;
+            if (endHub < 0 || endHub >= KenyaNetworkData.Hubs.Length) endHub = (startHub == 0 ? 9 : 0);
+            if (startHub == endHub) endHub = (startHub == 0 ? 9 : 0);
+            float dKm = Mathf.Max(2f, Vector2.Distance(KenyaNetworkData.Hubs[startHub].xz, KenyaNetworkData.Hubs[endHub].xz) / 100f * 1.18f);
+            int pay = Mathf.Clamp(Mathf.RoundToInt(4200 + dKm * 180f), 4500, 22000);
+            AcceptJob(new DispatchJob
+            {
+                code = "CUSTOM",
+                title = $"{KenyaNetworkData.Hubs[startHub].name.ToUpperInvariant()}  ->  {KenyaNetworkData.Hubs[endHub].name.ToUpperInvariant()}",
+                startHub = startHub,
+                endHub = endHub,
+                corridor = "Custom ETS2 Dispatch (Shortest Highway Route)",
+                departureTime = "NOW",
+                passengers = 40,
+                parcels = 16,
+                payoutKes = pay,
+                approxKm = dKm,
+                isFlagship = false
+            });
+        }
+
+        public static int CompleteActiveJobIfMatching(int arrivedHub)
+        {
+            if (!HasActiveJob) return 0;
+            if (ActiveJob.endHub != arrivedHub) return 0;
+            int bonus = ActiveJob.payoutKes;
+            HasActiveJob = false;
+            return bonus;
+        }
+    }
+}

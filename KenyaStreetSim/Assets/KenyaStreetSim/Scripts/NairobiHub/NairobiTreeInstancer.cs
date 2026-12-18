@@ -75,16 +75,51 @@ namespace KenyaStreetSim.NairobiHub
             if (builtRuntimeCache || instances == null || instances.Length == 0 || species == null || species.Length == 0)
                 return;
 
-            // Ensure GPU instancing is enabled on all tree materials
+            // Ensure GPU instancing is enabled on all tree materials & compute each species' lowest local mesh Y
+            var speciesMinY = new float[species.Length];
             for (int s = 0; s < species.Length; s++)
             {
                 var sp = species[s];
-                if (sp.subMaterials == null) continue;
-                for (int m = 0; m < sp.subMaterials.Length; m++)
+                if (sp.subMaterials != null)
                 {
-                    if (sp.subMaterials[m] != null && !sp.subMaterials[m].enableInstancing)
-                        sp.subMaterials[m].enableInstancing = true;
+                    for (int m = 0; m < sp.subMaterials.Length; m++)
+                    {
+                        if (sp.subMaterials[m] != null && !sp.subMaterials[m].enableInstancing)
+                            sp.subMaterials[m].enableInstancing = true;
+                    }
                 }
+                float minY = float.PositiveInfinity;
+                if (sp.subMeshes != null)
+                {
+                    for (int sm = 0; sm < sp.subMeshes.Length; sm++)
+                    {
+                        var mesh = sp.subMeshes[sm];
+                        if (mesh == null) continue;
+                        Bounds b = mesh.bounds;
+                        Matrix4x4 lm = (sp.subLocalMatrices != null && sm < sp.subLocalMatrices.Length)
+                            ? sp.subLocalMatrices[sm] : Matrix4x4.identity;
+                        for (int cx = 0; cx < 2; cx++)
+                        for (int cy = 0; cy < 2; cy++)
+                        for (int cz = 0; cz < 2; cz++)
+                        {
+                            Vector3 corner = new(
+                                cx == 0 ? b.min.x : b.max.x,
+                                cy == 0 ? b.min.y : b.max.y,
+                                cz == 0 ? b.min.z : b.max.z);
+                            float wy = lm.MultiplyPoint3x4(corner).y;
+                            if (wy < minY) minY = wy;
+                        }
+                    }
+                }
+                speciesMinY[s] = float.IsFinite(minY) ? minY : 0f;
+            }
+
+            // Locate rendered Nairobi SRTM terrain collider so every single tree trunk seats flush on actual ground!
+            Collider terrainCol = null;
+            Transform searchRoot = transform.parent != null ? transform.parent : transform;
+            foreach (var col in searchRoot.GetComponentsInChildren<Collider>(true))
+            {
+                if (col != null && col.name.Contains("Terrain")) { terrainCol = col; break; }
             }
 
             int n = instances.Length;
@@ -94,8 +129,16 @@ namespace KenyaStreetSim.NairobiHub
             for (int i = 0; i < n; i++)
             {
                 var inst = instances[i];
+                float baseY = inst.pos.y;
+                if (terrainCol != null &&
+                    terrainCol.Raycast(new Ray(new Vector3(inst.pos.x, inst.pos.y + 45f, inst.pos.z), Vector3.down), out RaycastHit hit, 120f))
+                {
+                    baseY = hit.point.y;
+                }
+                float spMin = inst.species < speciesMinY.Length ? speciesMinY[inst.species] : 0f;
+                Vector3 groundedPos = new(inst.pos.x, baseY - spMin * inst.scale - 0.45f, inst.pos.z);
                 worldMatrices[i] = Matrix4x4.TRS(
-                    inst.pos,
+                    groundedPos,
                     Quaternion.Euler(0f, inst.yawDeg, 0f),
                     new Vector3(inst.scale, inst.scale, inst.scale));
                 int cx = Mathf.FloorToInt(inst.pos.x / CellSize);
@@ -201,7 +244,8 @@ namespace KenyaStreetSim.NairobiHub
                             float fade = Mathf.Clamp01(1f - (d - fadeStart) / (maxD - fadeStart));
                             if (fade < 0.08f) continue;
                             float sc = inst.scale * fade;
-                            baseM = Matrix4x4.TRS(inst.pos, Quaternion.Euler(0f, inst.yawDeg, 0f), new Vector3(sc, sc, sc));
+                            Vector3 gPos = worldMatrices[idx].GetColumn(3);
+                            baseM = Matrix4x4.TRS(gPos, Quaternion.Euler(0f, inst.yawDeg, 0f), new Vector3(sc, sc, sc));
                         }
 
                         var sp = species[inst.species];

@@ -41,6 +41,7 @@ namespace KenyaStreetSim
 
         [Header("Sister ENA Coach (Friendly Horn Salute When Passing)")]
         public bool isEnaSisterCoach;
+        public string sisterPlateNumber = "";
         private float wrongWayFlashTimer;
         private float enaGreetFlashTimer;
         private float lastEnaSaluteTime = -30f;
@@ -1339,18 +1340,19 @@ namespace KenyaStreetSim
             bool isOncoming = headingDot < -0.50f;
 
             // 1) Sister ENA Coach friendly passing air-horn salute & headlight greeting flash!
-            if (isEnaSisterCoach && dist < 48f && dist < lastPlayerDist + 0.4f &&
-                forwardDot > -2f && forwardDot < 46f && lateralDist >= 2.0f && lateralDist <= 14.0f &&
-                Time.time - lastEnaSaluteTime > 24f && (pSpeedMs > 2.5f || currentSpeed > 2.5f))
+            if (isEnaSisterCoach && dist < 82f && dist < lastPlayerDist + 1.2f &&
+                forwardDot > -8f && forwardDot < 78f && lateralDist >= 1.5f && lateralDist <= 18.0f &&
+                Time.time - lastEnaSaluteTime > 14f && (pSpeedMs > 1.2f || currentSpeed > 1.2f))
             {
                 lastEnaSaluteTime = Time.time;
-                enaGreetFlashTimer = 0.85f;
+                enaGreetFlashTimer = 1.15f;
                 lastHeadLit = !lastHeadLit; // Force clean restore after flash ends
                 StartCoroutine(PlayEnaDoubleHornSalute());
-                if (Time.time - lastGlobalSaluteToastTime > 12f)
+                if (Time.time - lastGlobalSaluteToastTime > 8f)
                 {
                     lastGlobalSaluteToastTime = Time.time;
-                    bridge?.ShowDiscoveryBanner("ENA COACH SISTER BUS!", "Friendly air-horn salute passing by", 2.8f);
+                    string plateTag = string.IsNullOrEmpty(sisterPlateNumber) ? "SISTER BUS" : sisterPlateNumber;
+                    bridge?.ShowDiscoveryBanner($"ENA COACH {plateTag} SALUTING!", "Friendly Scania air-horn greeting passing by!", 3.0f);
                 }
             }
             lastPlayerDist = dist;
@@ -1422,27 +1424,27 @@ namespace KenyaStreetSim
 
         private System.Collections.IEnumerator PlayEnaDoubleHornSalute()
         {
-            PlayTrafficWarningBeep(transform.position, 1.04f, 0.52f);
-            yield return new WaitForSeconds(0.32f);
+            PlayTrafficWarningBeep(transform.position, 1.02f, 0.78f);
+            yield return new WaitForSeconds(0.28f);
             if (this != null && gameObject.activeInHierarchy)
-                PlayTrafficWarningBeep(transform.position, 1.08f, 0.58f);
+                PlayTrafficWarningBeep(transform.position, 1.06f, 0.86f);
         }
 
         private static void PlayTrafficWarningBeep(Vector3 worldPos, float pitch, float volume)
         {
             if (sharedEnaHornClip == null)
-                sharedEnaHornClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir")
-                                 ?? Resources.Load<AudioClip>("Audio/MarcopoloG7/G7_Horn_CoachAir");
+                sharedEnaHornClip = Resources.Load<AudioClip>("Audio/MarcopoloG7/G7_Horn_CoachAir")
+                                 ?? Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
             if (sharedEnaHornClip == null) return;
             if (sharedSaluteAudioSrc == null)
             {
                 var go = new GameObject("KenyaTraffic_PooledHornAudio");
                 DontDestroyOnLoad(go);
                 sharedSaluteAudioSrc = go.AddComponent<AudioSource>();
-                sharedSaluteAudioSrc.spatialBlend = 0.85f;
+                sharedSaluteAudioSrc.spatialBlend = 0.28f; // Clearly audible inside coach cockpit with subtle stereo passing feel!
                 sharedSaluteAudioSrc.rolloffMode = AudioRolloffMode.Linear;
-                sharedSaluteAudioSrc.minDistance = 12f;
-                sharedSaluteAudioSrc.maxDistance = 135f;
+                sharedSaluteAudioSrc.minDistance = 28f;
+                sharedSaluteAudioSrc.maxDistance = 190f;
                 sharedSaluteAudioSrc.playOnAwake = false;
             }
             sharedSaluteAudioSrc.transform.position = worldPos;

@@ -644,6 +644,18 @@ namespace KenyaStreetSim
 
             CompletedStageCount++;
             TotalKesEarned += stage.rewardKes;
+            if (stage != null)
+            {
+                int jobBonus = KenyaEts2JobBoard.CompleteActiveJobIfMatching(stage.stageIndex);
+                if (jobBonus > 0)
+                {
+                    TotalKesEarned += jobBonus;
+                    EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner(
+                        $"JOB COMPLETE!  +KES {jobBonus:N0}",
+                        $"Arrived safely at {stage.stageName} • Open [M] or JOBS [F9] for your next dispatch!",
+                        6.0f);
+                }
+            }
             // Police Patrol increments secured checkpoints (+1); Bus boards passengers (+N); Isuzu delivers parcels (+N)
             PassengersBoarded += (ActiveJobRole == KenyaStreetVehicle.VehicleJobRole.PolicePatrol) ? 1 : stage.passengerCount;
 
