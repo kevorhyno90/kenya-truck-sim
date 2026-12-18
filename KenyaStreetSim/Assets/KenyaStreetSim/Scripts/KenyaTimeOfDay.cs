@@ -108,7 +108,7 @@ namespace KenyaStreetSim
 #else
                 pressed = Input.GetKeyDown(KeyCode.T);
 #endif
-                if (pressed)
+                if (pressed && !EnaCoachKenyaMapBridge.IsActiveMapBridge)
                 {
                     CyclePreset();
                 }

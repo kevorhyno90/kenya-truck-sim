@@ -94,6 +94,14 @@ namespace KenyaStreetSim
             prop.transform.localRotation = Quaternion.Euler(0f, (idx * 37) % 360, 0f);
         }
 
+        public int StowedCargoCount => loadedCargoRoot != null ? loadedCargoRoot.transform.childCount : 0;
+
+        public void PopOneStowedCargoVisual()
+        {
+            if (loadedCargoRoot != null && loadedCargoRoot.transform.childCount > 0)
+                Destroy(loadedCargoRoot.transform.GetChild(loadedCargoRoot.transform.childCount - 1).gameObject);
+        }
+
         public void ClearStowedCargoVisuals()
         {
             if (loadedCargoRoot != null)
@@ -118,6 +126,7 @@ namespace KenyaStreetSim
             new(0.18f, 0.18f, 0.20f), // Classic matte black jacket
         };
 
+        // Authentic East African skin tones (used strictly for ALL ENA Coach drivers)
         private static readonly Color[] RealisticKenyaSkins =
         {
             new(0.24f, 0.14f, 0.09f),
@@ -125,6 +134,23 @@ namespace KenyaStreetSim
             new(0.20f, 0.11f, 0.07f),
             new(0.35f, 0.21f, 0.13f),
             new(0.27f, 0.16f, 0.10f),
+        };
+
+        // Diverse real-world Kenyan passenger mix (~75% East African, ~25% Kenyan-Asian, Swahili/coastal & international)
+        private static readonly Color[] MixedPassengerSkins =
+        {
+            new(0.24f, 0.14f, 0.09f),
+            new(0.30f, 0.18f, 0.11f),
+            new(0.20f, 0.11f, 0.07f),
+            new(0.35f, 0.21f, 0.13f),
+            new(0.27f, 0.16f, 0.10f),
+            new(0.32f, 0.19f, 0.12f),
+            new(0.22f, 0.13f, 0.08f),
+            new(0.28f, 0.17f, 0.10f),
+            new(0.38f, 0.23f, 0.14f),
+            new(0.60f, 0.43f, 0.30f), // Kenyan-Asian / Swahili warm brown
+            new(0.68f, 0.51f, 0.38f), // Coastal / light-olive
+            new(0.79f, 0.63f, 0.51f), // International traveler
         };
 
         private void Start()
@@ -170,7 +196,7 @@ namespace KenyaStreetSim
                 driverObj.transform.localPosition = drvSeatLoc;
                 driverObj.transform.localRotation = Quaternion.identity;
                 driverObj.transform.localScale = Vector3.one * 0.90f;
-                PrepHumanRenderers(driverObj, seed: 7, keepUniform: true);
+                PrepHumanRenderers(driverObj, seed: 7, keepUniform: true, isDriver: true);
             }
 
             // 2) Load all 8 realistic pre-posed seated Kenyan passenger GLBs
@@ -206,27 +232,26 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Seat varied Kenyan travelers cleanly inside the left & right executive leather VIP seat columns (aisle 100% clear!)
+            // Seat varied mixed Kenyan travelers cleanly across 11 rows of 2+1 executive leather VIP seats (33 visual slots, aisle 100% clear!)
             var rng = new System.Random(254166);
-            int rows = 9;
-            float[] seatXs = { -0.78f, 0.64f };
+            int rows = 11;
+            float[] seatXs = { -0.78f, 0.58f, 0.96f };
             int paxIdx = 0;
             for (int row = 0; row < rows; row++)
             {
                 float z = Mathf.Lerp(maxZ, minZ, row / (float)Mathf.Max(1, rows - 1));
                 for (int col = 0; col < seatXs.Length; col++)
                 {
-                    if (rng.NextDouble() > 0.72) continue; // ~72% lively ENA Coach occupancy
                     var prefab = paxPrefabs[paxIdx % paxPrefabs.Count];
                     var inst = Instantiate(prefab, crewRoot.transform, false);
                     inst.name = $"Kenya_VIP_Passenger_{paxIdx:00}";
-                    Vector3 lp = new(seatXs[col] + (float)(rng.NextDouble() - 0.5) * 0.04f, seatY, z);
+                    Vector3 lp = new(seatXs[col] + (float)(rng.NextDouble() - 0.5) * 0.03f, seatY, z);
                     Quaternion lr = Quaternion.Euler(0f, (float)(rng.NextDouble() - 0.5) * 8f, 0f);
-                    float scl = 0.86f + (float)rng.NextDouble() * 0.07f;
+                    float scl = 0.86f + (float)rng.NextDouble() * 0.06f;
                     inst.transform.localPosition = lp;
                     inst.transform.localRotation = lr;
                     inst.transform.localScale = Vector3.one * scl;
-                    PrepHumanRenderers(inst, seed: 100 + paxIdx, keepUniform: false);
+                    PrepHumanRenderers(inst, seed: 100 + paxIdx * 5, keepUniform: false, isDriver: false);
                     paxList.Add((inst.transform, lp, lr, (float)(rng.NextDouble() * Mathf.PI * 2.0)));
                     paxIdx++;
                 }
@@ -262,7 +287,7 @@ namespace KenyaStreetSim
             if (driverObj == null) return;
             // Keep the Captain visibly seated on his seat in ALL exterior views, boarding cam, VIP cabin [9] & rear mirror!
             // Hide strictly inside [1] first-person Cockpit eye cam (when not in boarding cam) so camera never clips inside his head.
-            bool wantHidden = EnaDriverWalkController.IsOnFootStatic || (rig != null && rig.cameraMode == 0 && !rig.IsBoardingCameraActive);
+            bool wantHidden = EnaDriverWalkController.IsOnFootStatic || (rig != null && rig.cameraMode == 0 && rig.BoardingCamBlend < 0.30f);
             if (force || wantHidden != driverHiddenForCockpit)
             {
                 driverHiddenForCockpit = wantHidden;
@@ -270,11 +295,12 @@ namespace KenyaStreetSim
             }
         }
 
-        private static void PrepHumanRenderers(GameObject go, int seed, bool keepUniform)
+        private static void PrepHumanRenderers(GameObject go, int seed, bool keepUniform, bool isDriver = false)
         {
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
 
-            Color skin = RealisticKenyaSkins[Mathf.Abs(seed) % RealisticKenyaSkins.Length];
+            Color[] skinPool = isDriver ? RealisticKenyaSkins : MixedPassengerSkins;
+            Color skin = skinPool[Mathf.Abs(seed) % skinPool.Length];
             Color shirt = RealisticKenyaOutfits[Mathf.Abs(seed * 3 + 1) % RealisticKenyaOutfits.Length];
             Color pants = RealisticKenyaOutfits[Mathf.Abs(seed * 5 + 2) % 4]; // Navy/charcoal/denim/dark trousers
 

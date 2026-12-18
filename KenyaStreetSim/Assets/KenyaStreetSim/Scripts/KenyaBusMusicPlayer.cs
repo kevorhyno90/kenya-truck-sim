@@ -333,6 +333,8 @@ namespace KenyaStreetSim
             }
         }
 
+        public void SetVolumeDirect(float v) => Volume01 = Mathf.Clamp01(v);
+
         public void AdjustVolume(float delta)
         {
             Volume01 = Mathf.Clamp(Volume01 + delta, 0.15f, 1.0f);

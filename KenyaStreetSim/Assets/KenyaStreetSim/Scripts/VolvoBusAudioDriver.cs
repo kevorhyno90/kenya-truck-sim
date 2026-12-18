@@ -566,13 +566,14 @@ namespace KenyaStreetSim
             float rpm01 = Mathf.InverseLerp(650f, 2050f, engineRpm);
             float throttle = Mathf.Clamp01(Mathf.Abs(bus.ThrottleInput));
 
-            // Smooth ETS2 load envelope: pressing W surges into LOADED DC13 roar; lifting off drops into crisp UNLOADED coasting!
-            float loadTarget = bus.IsBraking ? 0.0f : Mathf.Clamp01(throttle * 1.18f);
+            // Smooth ETS2 load envelope: pressing W surges into LOADED DC13 roar; climbing steep Kenyan escarpments deepens load & turbo!
+            float grade01 = Mathf.Clamp01(bus.CurrentRoadGradePercent / 7.5f);
+            float loadTarget = bus.IsBraking ? 0.0f : Mathf.Clamp01(throttle * 1.18f + grade01 * 0.45f * throttle);
             smoothedLoad01 = Mathf.MoveTowards(smoothedLoad01, loadTarget, (loadTarget > smoothedLoad01 ? 3.8f : 4.6f) * dt);
 
             // Real Scania VGT turbocharger spool lag
             float boostTarget = !bus.IsBraking
-                ? Mathf.Clamp01(throttle * (0.42f + 0.58f * rpm01) + Mathf.Max(0f, rpm01 - 0.35f) * 0.38f)
+                ? Mathf.Clamp01(throttle * (0.42f + 0.58f * rpm01) + Mathf.Max(0f, rpm01 - 0.35f) * 0.38f + grade01 * 0.55f * throttle)
                 : 0f;
             turboBoost01 = Mathf.MoveTowards(
                 turboBoost01, boostTarget,

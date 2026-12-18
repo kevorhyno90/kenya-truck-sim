@@ -41,6 +41,8 @@ namespace KenyaStreetSim
         private bool boarded;
         private bool walkingToDoor;
         private Vector3 doorTargetPos;
+        private float walkStartY;
+        private float walkStartDistXZ = 1f;
         private Vector3 initialHomePos;
         private Quaternion initialHomeRot;
         private float celebrateTimer;
@@ -107,7 +109,11 @@ namespace KenyaStreetSim
             if (!gameObject.activeSelf) return;
             boarded = false;
             walkingCountsAsBoarding = countAsBoarding;
-            doorTargetPos = new Vector3(worldPos.x, transform.position.y, worldPos.z);
+            doorTargetPos = worldPos;
+            walkStartY = transform.position.y;
+            float dx = worldPos.x - transform.position.x;
+            float dz = worldPos.z - transform.position.z;
+            walkStartDistXZ = Mathf.Max(0.25f, Mathf.Sqrt(dx * dx + dz * dz));
             walkingToDoor = true;
         }
 
@@ -257,6 +263,9 @@ namespace KenyaStreetSim
                     walkingToDoor = false;
                     if (!walkingCountsAsBoarding)
                     {
+                        Vector3 landed = transform.position;
+                        landed.y = doorTargetPos.y;
+                        transform.position = landed;
                         walkingCountsAsBoarding = true;
                         AnimateIdle(instant: false);
                         return;
@@ -273,7 +282,11 @@ namespace KenyaStreetSim
                 }
                 Vector3 stepDir = toDoor.normalized;
                 transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(stepDir, Vector3.up), Time.deltaTime * 10f);
-                transform.position += stepDir * (Mathf.Max(2.2f, walkSpeed * 1.65f) * Time.deltaTime);
+                Vector3 nextPos = transform.position + stepDir * (Mathf.Max(1.55f, walkSpeed * 1.18f) * Time.deltaTime);
+                float remXZ = Vector2.Distance(new Vector2(nextPos.x, nextPos.z), new Vector2(doorTargetPos.x, doorTargetPos.z));
+                float tY = Mathf.SmoothStep(0f, 1f, 1f - Mathf.Clamp01(remXZ / Mathf.Max(0.25f, walkStartDistXZ)));
+                nextPos.y = Mathf.Lerp(walkStartY, doorTargetPos.y, tY);
+                transform.position = nextPos;
                 AnimateWalk();
                 return;
             }
@@ -356,6 +369,10 @@ namespace KenyaStreetSim
                 {
                     shouldWait = true;
                 }
+            }
+            else if (mode == BehaviorMode.StationStroller || mode == BehaviorMode.SidewalkPatrol)
+            {
+                if (IsVehicleNearAhead(dir)) shouldWait = true;
             }
 
             if (shouldWait)

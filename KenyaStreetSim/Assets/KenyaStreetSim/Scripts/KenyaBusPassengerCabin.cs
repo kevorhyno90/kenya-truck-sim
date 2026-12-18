@@ -256,8 +256,8 @@ namespace KenyaStreetSim
                 Vector3 delta = dest - cur;
                 delta.y = 0f;
                 if (delta.sqrMagnitude < 0.16f) break;
-                Vector3 next = Vector3.MoveTowards(cur, dest, Time.deltaTime * 1.95f);
-                next.y = KenyaNetworkData.GetElevationAt(next.x, next.z) + 0.08f;
+                Vector3 next = Vector3.MoveTowards(cur, dest, Time.deltaTime * 1.75f);
+                next.y = Mathf.MoveTowards(cur.y, dest.y, Time.deltaTime * 1.4f);
                 tr.position = next;
                 tr.rotation = Quaternion.Slerp(tr.rotation, Quaternion.LookRotation(delta.normalized, Vector3.up), Time.deltaTime * 9f);
                 yield return null;

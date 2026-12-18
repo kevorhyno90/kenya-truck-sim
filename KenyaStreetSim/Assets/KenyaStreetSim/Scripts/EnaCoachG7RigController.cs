@@ -60,8 +60,8 @@ namespace KenyaStreetSim
         [Header("Live Coach Feature Toggles")]
         public bool driverDoorOpen = false;
         public bool driverWindowOpen = false;
-        public bool sideLightsOn = true;
-        public bool topLightsOn = true;
+        public bool sideLightsOn = false;
+        public bool topLightsOn = false;
         public bool showEts2MirrorHud = false; // Real 3D side mirrors are directly visible from driver seat; [F2] toggles optional virtual HUD overlays!
         public bool showRouteAdvisor = true;
         // 0=[1]Cockpit, 1=[2]FollowChase, 2=[3]TopDownPark, 3=[4]RoofHighway, 4=[5]RightLean,
@@ -132,6 +132,11 @@ namespace KenyaStreetSim
         private bool boardingCamDismissedForThisOpen;
         private float boardingCamBlend;
         public bool IsBoardingCameraActive => boardingCamActive;
+        public float BoardingCamBlend => boardingCamBlend;
+        public float WiperPhase => wiperPhase;
+        public bool IsRadioOn => dashScreens != null && dashScreens.IsRadioOn;
+        public void SetLightingPreset(int preset) { lightingPreset = Mathf.Clamp(preset, 0, 3); ApplyTimeOfDayPreset(); }
+        public void SetDecoAndTopLights(bool on) { sideLightsOn = on; topLightsOn = on; ApplyAllCoachLights(); }
         public void CycleRadioStation() => dashScreens?.CycleNextStation();
         public static bool IsJobBoardOpenStatic { get; private set; }
         public bool IsJobBoardOpen => jobBoardOpen;
@@ -408,7 +413,22 @@ namespace KenyaStreetSim
             var seatT = FindChildDeep("Coach_Luxury_DriverSeat");
             if (seatT != null) driverSeatMeshObj = seatT.gameObject;
             if (GetComponent<EnaCoachUpgradeAndEconomy>() == null) gameObject.AddComponent<EnaCoachUpgradeAndEconomy>();
+            if (GetComponent<EnaCoachJourneyDirector>() == null) gameObject.AddComponent<EnaCoachJourneyDirector>();
             if (GetComponent<EnaDriverWalkController>() == null) gameObject.AddComponent<EnaDriverWalkController>();
+            var manifest = GetComponent<EnaCoachPassengerManifest>() ?? gameObject.AddComponent<EnaCoachPassengerManifest>();
+            if (GetComponent<EnaCoachCabinTvAndSettings>() == null) gameObject.AddComponent<EnaCoachCabinTvAndSettings>();
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge && manifest.Tickets.Count == 0 && StreetGameLoop.Instance != null)
+            {
+                var rt = StreetGameLoop.Instance.ActiveRoute;
+                if (rt.stopHubIndices != null && rt.stopHubIndices.Length >= 2)
+                {
+                    manifest.GenerateForRoute(rt.stopHubIndices, rt.shortName);
+                    manifest.SyncVisualCabinOccupancy();
+                }
+            }
+            // Enforce all coach deco/top lights OFF on startup (even if serialized true in scene) — strictly player-controlled!
+            sideLightsOn = false;
+            topLightsOn = false;
             ApplyAllCoachLights();
             ApplyCameraFov();
         }
@@ -492,6 +512,21 @@ namespace KenyaStreetSim
             SplitSubmeshByPredicate("Lights_Brake", "3rdbrake", p => p.y < 3.20f, thirdBrakeMats, rearRoofRedMats, urpLit);
             SplitSubmeshByPredicate("Side_AmberMarkerLights_Body", "amber", p => p.x < 0f, sideMarkerLeftMats, sideMarkerRightMats, urpLit);
 
+            // 1b. Nudge side marker lamps slightly proud of the outer door/luggage skins (left markers were 3mm buried!)
+            void NudgeMarkerOutwardX(string markerName, float busLocalDeltaX)
+            {
+                var t = FindChildDeep(markerName);
+                if (t == null || t.parent == null) return;
+                t.localPosition += t.parent.InverseTransformVector(transform.TransformVector(new Vector3(busLocalDeltaX, 0f, 0f)));
+            }
+            NudgeMarkerOutwardX("SideMarker_LuggageDoor_L1", -0.018f);
+            NudgeMarkerOutwardX("SideMarker_LuggageDoor_L2", -0.018f);
+            NudgeMarkerOutwardX("SideMarker_LuggageDoor_L3", -0.018f);
+            NudgeMarkerOutwardX("SideMarker_Door_Passenger_Left", -0.018f);
+            NudgeMarkerOutwardX("SideMarker_LuggageDoor_R1", +0.008f);
+            NudgeMarkerOutwardX("SideMarker_LuggageDoor_R2", +0.008f);
+            NudgeMarkerOutwardX("SideMarker_LuggageDoor_R3", +0.008f);
+
             // 2. Upgrade & collect every remaining REAL 3D bus lamp lens directly on the coach meshes!
             foreach (var r in GetComponentsInChildren<Renderer>(true))
             {
@@ -559,8 +594,8 @@ namespace KenyaStreetSim
             rightTurnLights.Add(MakeSpotLight("IndSpot_FR", new Vector3( 1.12f, 1.12f,  7.04f), Quaternion.Euler(14f,  20f, 0f), new Color(1.0f, 0.56f, 0.02f), 5.5f, 80f, 12f));
             rightTurnLights.Add(MakeSpotLight("IndSpot_RR", new Vector3( 1.12f, 1.22f, -7.08f), Quaternion.Euler(16f, 160f, 0f), new Color(1.0f, 0.56f, 0.02f), 5.5f, 80f, 14f));
 
-            // Rearward-aimed Brake SpotLight (casts subtle authentic red light backward onto tarmac ONLY — ZERO pink wash on rear hatch!)
-            brakeGlowLights.Add(MakeSpotLight("BrakeSpot_Rear", new Vector3(0f, 1.45f, -7.06f), Quaternion.Euler(22f, 180f, 0f), new Color(1.0f, 0.05f, 0.02f), 9.0f, 105f, 18f));
+            // Rearward-aimed Brake SpotLight (angled steeply down onto tarmac ONLY — ZERO pink wash on rear hatch or bus behind!)
+            brakeGlowLights.Add(MakeSpotLight("BrakeSpot_Rear", new Vector3(0f, 1.38f, -7.06f), Quaternion.Euler(48f, 180f, 0f), new Color(1.0f, 0.05f, 0.02f), 4.5f, 86f, 10f));
             // Rearward-aimed White Reverse SpotLight (illuminates tarmac behind bus in Reverse gear R!)
             reverseGlowLights.Add(MakeSpotLight("RevSpot_Rear", new Vector3(0f, 1.20f, -7.06f), Quaternion.Euler(20f, 180f, 0f), new Color(0.95f, 0.98f, 1.0f), 12.0f, 95f, 28f));
 
@@ -711,6 +746,9 @@ namespace KenyaStreetSim
                     const float clipY = 2.86f;
                     int AddV(Vector3 coachLocal)
                     {
+                        // Slightly flare sunstrip outward into A-pillars & brow so zero dotted sky slit leaks along edges!
+                        coachLocal.x += (coachLocal.x >= -0.115f ? 0.068f : -0.068f);
+                        if (coachLocal.y > 3.38f) coachLocal.y += 0.045f;
                         Vector3 wsLocal = ws.InverseTransformPoint(transform.TransformPoint(coachLocal)) + inwardLocal;
                         int ni = newVerts.Count;
                         newVerts.Add(wsLocal);
@@ -829,6 +867,207 @@ namespace KenyaStreetSim
                 }
                 if (changed) mr.sharedMaterials = mats;
             }
+
+            SealCoachBodyGaps(urpLit);
+        }
+
+        private void SealCoachBodyGaps(Shader urpLit)
+        {
+            // 1. Try enabling double-sided rendering on outer shell/arch meshes (works when shader exposes a cull property)
+            foreach (var nm in new[]
+            {
+                "Front_CAD_RoofCorner_Arch_LR", "Side_CAD_SlantedPillars_LR",
+                "Front_GlossBlack_APillars_And_Brow", "Front_CAD_FullBumper_Shell",
+                "ENA_G7_Body", "Coach_DashFront_WatertightDeck"
+            })
+            {
+                var tr = FindChildDeep(nm);
+                if (tr == null) continue;
+                var mr = tr.GetComponent<MeshRenderer>();
+                if (mr == null) continue;
+                var mats = mr.sharedMaterials;
+                bool mod = false;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    bool hasCull = m.HasProperty("_Cull") || m.HasProperty("_CullMode") || m.HasProperty("cullMode");
+                    if (!hasCull) continue;
+                    var inst = new Material(m);
+                    if (inst.HasProperty("_Cull")) inst.SetFloat("_Cull", 0f);
+                    if (inst.HasProperty("_CullMode")) inst.SetFloat("_CullMode", 0f);
+                    if (inst.HasProperty("cullMode")) inst.SetFloat("cullMode", 0f);
+                    mats[i] = inst;
+                    mod = true;
+                }
+                if (mod) mr.sharedMaterials = mats;
+            }
+
+            // 2. Explicit thin double-sided matte interior close-out panels & grounded contact shadow
+            //    (Strictly keeps driver mirror window Z=5.20..5.97, right quarter glass, and left door/quarter glass 100% clear!)
+            var oldSeals = transform.Find("Coach_InteriorGapSeals");
+            if (oldSeals != null) DestroyImmediate(oldSeals.gameObject);
+            var root = new GameObject("Coach_InteriorGapSeals").transform;
+            root.SetParent(transform, false);
+
+            var mTrim = new Material(urpLit) { name = "M_Coach_GapSeal_Charcoal" };
+            mTrim.SetColor("_BaseColor", new Color(0.042f, 0.045f, 0.052f, 1f));
+            mTrim.SetFloat("_Smoothness", 0.08f);
+            mTrim.SetFloat("_Metallic", 0f);
+            mTrim.SetFloat("_Cull", 0f);
+
+            void SealBox(string nm, Vector3 lp, Vector3 sc, Material mat, Vector3 eul = default)
+            {
+                var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                g.name = nm;
+                var c = g.GetComponent<Collider>();
+                if (c != null) DestroyImmediate(c);
+                g.transform.SetParent(root, false);
+                g.transform.localPosition = lp;
+                g.transform.localRotation = Quaternion.Euler(eul);
+                g.transform.localScale = sc;
+                var r = g.GetComponent<Renderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+            void SealQuad(string nm, Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, Material mat)
+            {
+                var mesh = new Mesh { name = nm + "_Mesh" };
+                mesh.SetVertices(new[] { v0, v1, v2, v3 });
+                mesh.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+                var g = new GameObject(nm);
+                g.transform.SetParent(root, false);
+                g.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = g.AddComponent<MeshRenderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+
+            // Full interior cab + cabin roof headliner & front brow bridge (recessed cleanly inside rounded white roof!)
+            SealBox("Seal_RoofHeadliner",    new(-0.115f, 3.47f, -0.68f), new(2.16f, 0.06f, 12.35f), mTrim);
+            SealBox("Seal_FrontBrowBridge",  new(-0.115f, 3.42f,  5.64f), new(2.12f, 0.12f,  0.36f), mTrim, new(18f, 0f, 0f));
+
+            // Upper side transom inner seals strictly above door window headers (recessed inside rounded upper corners!)
+            SealBox("Seal_UpperTransom_R",   new( 1.075f, 2.91f,  4.86f), new(0.04f, 1.12f,  1.52f), mTrim);
+            SealBox("Seal_UpperTransom_L",   new(-1.305f, 2.91f,  4.86f), new(0.04f, 1.12f,  1.52f), mTrim);
+            // Exact raked front-upper triangle wedges flush strictly inside the A-pillar rake (zero poke-out, zero sky triangle!)
+            SealQuad("Seal_UpperWedge_R",
+                new( 1.075f, 2.34f, 5.60f), new( 1.035f, 2.34f, 6.12f),
+                new( 1.035f, 3.45f, 5.58f), new( 1.075f, 3.45f, 5.50f), mTrim);
+            SealQuad("Seal_UpperWedge_L",
+                new(-1.305f, 2.34f, 5.60f), new(-1.265f, 2.34f, 6.12f),
+                new(-1.265f, 3.45f, 5.58f), new(-1.305f, 3.45f, 5.50f), mTrim);
+
+            // Narrow horizontal door-header strips (closes sky slit right above DrvWin_TrackTop & passenger door)
+            SealBox("Seal_DoorHeader_R",     new( 1.075f, 2.37f,  5.44f), new(0.07f, 0.08f,  1.36f), mTrim);
+            SealBox("Seal_DoorHeader_L",     new(-1.305f, 2.37f,  5.44f), new(0.07f, 0.08f,  1.36f), mTrim);
+
+            // Slim inner A-pillar edge backing lips (recessed behind curved glass so zero black strip shows outside!)
+            SealQuad("Seal_APillarLip_R",
+                new( 1.000f, 1.46f, 6.48f), new( 1.060f, 1.46f, 6.48f),
+                new( 1.060f, 3.46f, 5.58f), new( 1.000f, 3.46f, 5.58f), mTrim);
+            SealQuad("Seal_APillarLip_L",
+                new(-1.290f, 1.46f, 6.48f), new(-1.230f, 1.46f, 6.48f),
+                new(-1.230f, 3.46f, 5.58f), new(-1.290f, 3.46f, 5.58f), mTrim);
+
+            // Lower dash-to-door corner gussets (strictly recessed INSIDE the rounded white front bumper!)
+            SealBox("Seal_LowerCorner_R",    new( 0.960f, 0.99f,  5.84f), new(0.07f, 0.92f,  0.14f), mTrim);
+            SealBox("Seal_LowerCorner_L",    new(-1.180f, 0.99f,  5.84f), new(0.07f, 0.92f,  0.14f), mTrim);
+            SealBox("Seal_FrontBulkhead",    new(-0.115f, 0.96f,  6.06f), new(1.62f, 0.96f,  0.10f), mTrim);
+
+            // Cabin upper window-header valances (closes sliver of daylight above blue side curtains)
+            SealBox("Seal_CabinValance_R",   new( 1.080f, 3.29f, -1.25f), new(0.04f, 0.42f, 11.10f), mTrim);
+            SealBox("Seal_CabinValance_L",   new(-1.310f, 3.29f, -1.25f), new(0.04f, 0.42f, 11.10f), mTrim);
+
+            // Narrow center-tunnel underbody chassis pan (tucked above side skirts & strictly inside dual rear wheels!) + tucked rear-overhang pan
+            SealBox("Seal_UnderbodyPan",     new(-0.115f, 0.56f, -0.05f), new(1.12f, 0.04f, 8.20f), mTrim);
+            SealBox("Seal_RearOverhangPan",  new(-0.115f, 0.80f, -5.45f), new(1.16f, 0.04f, 1.90f), mTrim, new(-2f, 0f, 0f));
+
+            // 6 smooth 28-segment matte-black rubber fender-arch trim lips hugging every wheel opening (zero blocky cutting slabs!)
+            void BuildSmoothArchLip(string nm, float xCenter, float zCenter, float yCenter, float rIn, float rOut)
+            {
+                const int segs = 28;
+                var verts = new Vector3[(segs + 1) * 2];
+                var tris = new int[segs * 6];
+                for (int s = 0; s <= segs; s++)
+                {
+                    float ang = Mathf.Lerp(-12f, 192f, s / (float)segs) * Mathf.Deg2Rad;
+                    float cz = Mathf.Cos(ang);
+                    float sy = Mathf.Sin(ang);
+                    verts[s * 2] = new Vector3(xCenter, yCenter + sy * rIn, zCenter + cz * rIn);
+                    verts[s * 2 + 1] = new Vector3(xCenter, yCenter + sy * rOut, zCenter + cz * rOut);
+                    if (s < segs)
+                    {
+                        int t0 = s * 6;
+                        int v0 = s * 2;
+                        tris[t0] = v0; tris[t0 + 1] = v0 + 1; tris[t0 + 2] = v0 + 2;
+                        tris[t0 + 3] = v0 + 1; tris[t0 + 4] = v0 + 3; tris[t0 + 5] = v0 + 2;
+                    }
+                }
+                var mesh = new Mesh { name = nm + "_Mesh", vertices = verts, triangles = tris };
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+                var g = new GameObject(nm);
+                g.transform.SetParent(root, false);
+                g.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = g.AddComponent<MeshRenderer>();
+                r.sharedMaterial = mTrim;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+            float[] axleZs = { 4.30f, -2.80f, -4.12f };
+            for (int i = 0; i < axleZs.Length; i++)
+            {
+                BuildSmoothArchLip($"Seal_ArchLip_L_{i}", -1.398f, axleZs[i], 0.52f, 0.565f, 0.645f);
+                BuildSmoothArchLip($"Seal_ArchLip_R_{i}", +1.168f, axleZs[i], 0.52f, 0.565f, 0.645f);
+            }
+
+            // (Original sculpted Blender rear bumper corners are already watertight — no protruding lower corner blocks!)
+
+            // Soft grounded rounded-rect contact shadow quad right under the coach (huge realism boost, <0.01ms GPU!)
+            var shTex = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "ENA_BusContactShadowTex" };
+            for (int y = 0; y < 64; y++)
+            {
+                float v = Mathf.Abs((y / 63f) * 2f - 1f);
+                float fy = 1f - Mathf.SmoothStep(0.68f, 1.0f, v);
+                for (int x = 0; x < 64; x++)
+                {
+                    float u = Mathf.Abs((x / 63f) * 2f - 1f);
+                    float fx = 1f - Mathf.SmoothStep(0.56f, 1.0f, u);
+                    float a = Mathf.Clamp01(fx * fy * 0.58f);
+                    shTex.SetPixel(x, y, new Color(0.02f, 0.03f, 0.04f, a));
+                }
+            }
+            shTex.Apply();
+            Shader pSh = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Sprites/Default");
+            var mShad = new Material(pSh) { name = "M_Coach_ContactShadow" };
+            mShad.SetTexture("_BaseMap", shTex);
+            mShad.mainTexture = shTex;
+            mShad.SetColor("_BaseColor", Color.white);
+            mShad.SetFloat("_Surface", 1f);
+            mShad.SetFloat("_Blend", 0f);
+            mShad.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            mShad.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            mShad.SetInt("_ZWrite", 0);
+            mShad.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mShad.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            mShad.SetOverrideTag("RenderType", "Transparent");
+            mShad.renderQueue = 2990;
+            var sq = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            sq.name = "Coach_ContactShadow";
+            DestroyImmediate(sq.GetComponent<Collider>());
+            sq.transform.SetParent(root, false);
+            sq.transform.localPosition = new Vector3(-0.115f, 0.04f, -0.25f);
+            sq.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            sq.transform.localScale = new Vector3(3.25f, 14.95f, 1f);
+            var sr = sq.GetComponent<Renderer>();
+            sr.sharedMaterial = mShad;
+            sr.shadowCastingMode = ShadowCastingMode.Off;
+            sr.receiveShadows = false;
         }
 
         private void SetupDriverSlidingWindow()
@@ -1337,12 +1576,15 @@ namespace KenyaStreetSim
                 braking ? new Color(1.0f, 0.12f, 0.05f) : (parkOn ? new Color(0.72f, 0.04f, 0.02f) : new Color(0.20f, 0.02f, 0.02f)));
             SetLampMatList(thirdBrakeMats, redEmit, braking ? 7.0f : 0.0f,
                 braking ? new Color(1.0f, 0.10f, 0.04f) : new Color(0.20f, 0.02f, 0.02f));
+            bool isDarkLights = KenyaTimeOfDay.Instance != null
+                ? KenyaTimeOfDay.Instance.CurrentPreset != KenyaTimeOfDay.TimePreset.Day
+                : lightingPreset >= 2;
             for (int i = 0; i < brakeGlowLights.Count; i++)
             {
                 var bl = brakeGlowLights[i];
                 if (bl == null) continue;
-                bl.enabled = braking || parkOn;
-                bl.intensity = braking ? 20f : 5f;
+                bl.enabled = braking || (parkOn && isDarkLights);
+                bl.intensity = braking ? (isDarkLights ? 14f : 4.5f) : (isDarkLights ? 3.2f : 0f);
             }
 
             // 5. REAL 3D REAR REVERSE BACKUP LIGHTS (Automatic in Reverse gear [R]!)
@@ -1416,7 +1658,7 @@ namespace KenyaStreetSim
         {
             bool camNext = false, recenter = false, toggleBar = false, drvDoorKey = false, drvWinKey = false;
             bool sideLKey = false, topLKey = false, mirrorHudKey = false, advisorKey = false, todKey = false;
-            bool lookToggleKey = false, escDisengageKey = false, gpsSizeKey = false, lkaKey = false, jobsKey = false;
+            bool lookToggleKey = false, escDisengageKey = false, gpsSizeKey = false, lkaKey = false, jobsKey = false, weatherKey = false;
             bool glanceLeftDown = false, glanceLeftHeld = false, glanceLeftUp = false;
             bool glanceRightDown = false, glanceRightHeld = false, glanceRightUp = false;
             bool glanceDeepLDown = false, glanceDeepRDown = false;
@@ -1444,6 +1686,7 @@ namespace KenyaStreetSim
                 gpsSizeKey = kb.f7Key.wasPressedThisFrame;
                 lkaKey = kb.f8Key.wasPressedThisFrame;
                 jobsKey = kb.f9Key.wasPressedThisFrame;
+                weatherKey = kb.f10Key.wasPressedThisFrame;
                 lookToggleKey = kb.tabKey.wasPressedThisFrame;
                 escDisengageKey = kb.escapeKey.wasPressedThisFrame;
                 drvDoorKey = kb.fKey.wasPressedThisFrame;
@@ -1503,6 +1746,7 @@ namespace KenyaStreetSim
                 if (EnaCoachUpgradeAndEconomy.AnyModalOpenStatic)
                 {
                     EnaCoachUpgradeAndEconomy.Instance?.CloseAllModals();
+                    EnaCoachPassengerManifest.Instance?.CloseAll();
                     return;
                 }
                 if (jobBoardOpen) { jobBoardOpen = false; IsJobBoardOpenStatic = false; return; }
@@ -1568,6 +1812,10 @@ namespace KenyaStreetSim
             if (jobsKey && EnaCoachKenyaMapBridge.IsActiveMapBridge)
             {
                 ToggleJobBoard();
+            }
+            if (weatherKey && KenyaWeatherSystem.Instance != null)
+            {
+                KenyaWeatherSystem.Instance.CycleWeatherPhase(showToast: true);
             }
             if (Mathf.Abs(keyZoomTicks) > 0.0005f) ApplyZoomDelta(keyZoomTicks);
             if (mirrorHudKey) ToggleMirrorHud();
@@ -1894,6 +2142,7 @@ namespace KenyaStreetSim
             }
             boardingCamBlend = Mathf.MoveTowards(boardingCamBlend, boardingCamActive ? 1f : 0f, dt * 3.0f);
 
+            float lookMult = EnaCoachCabinTvAndSettings.Instance != null ? EnaCoachCabinTvAndSettings.Instance.LookSensitivity : 1.0f;
             if (cameraMode == 0 && cockpitCameraAnchor != null)
             {
                 // [1] Commanding Forward-Balanced ETS2 RHD Driver Cockpit (LMB/RMB touchpad drag + mouse-look + junction glance + head-lean!)
@@ -1911,15 +2160,15 @@ namespace KenyaStreetSim
                         glanceReturning = false;
                     if (glanceDir == 0)
                     {
-                        float sensX = cockpitDrag ? 0.38f : 0.20f;
-                        float sensY = cockpitDrag ? 0.20f : 0.12f;
+                        float sensX = (cockpitDrag ? 0.38f : 0.20f) * lookMult;
+                        float sensY = (cockpitDrag ? 0.20f : 0.12f) * lookMult;
                         lookYaw = Mathf.Clamp(lookYaw + delta.x * sensX, -128f, 128f);
                         lookPitch = Mathf.Clamp(lookPitch - delta.y * sensY, -24f, 22f);
                     }
                 }
                 else if (cockpitMouse && glanceDir == 0 && Mathf.Abs(delta.y) > 0.01f)
                 {
-                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f, -24f, 22f);
+                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f * lookMult, -24f, 22f);
                 }
 
                 // Smooth ETS2 quick-glance sweep & automatic recenter once accelerating straight past a junction
@@ -1979,7 +2228,7 @@ namespace KenyaStreetSim
                 bool orbitActive = validDelta && ((ets2MouseLook && pointerInView && !lmb) || rmbDrag || lmbDrag);
                 if (orbitActive)
                 {
-                    float sens = (rmbDrag || lmbDrag) ? 0.30f : 0.18f;
+                    float sens = ((rmbDrag || lmbDrag) ? 0.30f : 0.18f) * lookMult;
                     orbitYaw += delta.x * sens;
                     orbitPitch = Mathf.Clamp(orbitPitch - delta.y * (sens * 0.72f), -4f, 52f);
                 }
@@ -1988,7 +2237,7 @@ namespace KenyaStreetSim
                 Vector3 pivot = new(transform.position.x, chaseSmoothY + 2.25f, transform.position.z);
                 Vector3 desired = pivot - (q * Vector3.forward) * orbitDist;
                 desired.y = Mathf.Max(0.85f, desired.y);
-                mainCam.transform.position = desired;
+                mainCam.transform.position = ResolveCameraOcclusion(pivot, desired);
                 mainCam.transform.LookAt(pivot + (Quaternion.Euler(0f, chaseHeadingYaw, 0f) * Vector3.forward) * 2.5f);
                 mainCam.fieldOfView = GetBaseCameraFov();
             }
@@ -1997,7 +2246,9 @@ namespace KenyaStreetSim
                 // [3] Official ETS2 Top-Down Overhead Parking / Terminal Maneuver Cam (zoomable height!)
                 Quaternion hq = Quaternion.Euler(0f, chaseHeadingYaw, 0f);
                 float backOff = -5.5f * (topDownHeight / 19.5f);
-                mainCam.transform.position = transform.position + hq * new Vector3(0f, topDownHeight, backOff);
+                Vector3 tdPivot = transform.position + Vector3.up * 2.6f;
+                Vector3 tdDesired = transform.position + hq * new Vector3(0f, topDownHeight, backOff);
+                mainCam.transform.position = ResolveCameraOcclusion(tdPivot, tdDesired);
                 mainCam.transform.LookAt(transform.position + hq * new Vector3(0f, 1.0f, 0.5f));
                 mainCam.fieldOfView = GetBaseCameraFov();
             }
@@ -2013,10 +2264,10 @@ namespace KenyaStreetSim
                 // [5] Official ETS2 Right-Side Lean-Out Driver Window Reversing Cam (looks back along right flank & wheels!)
                 if (freeLookActive)
                 {
-                    lookYaw = Mathf.Clamp(lookYaw + delta.x * 0.18f, -55f, 55f);
-                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f, -20f, 20f);
+                    lookYaw = Mathf.Clamp(lookYaw + delta.x * 0.18f * lookMult, -55f, 55f);
+                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f * lookMult, -20f, 20f);
                 }
-                mainCam.transform.position = transform.TransformPoint(new Vector3(1.62f, 2.22f, 5.10f));
+                mainCam.transform.position = ResolveCameraOcclusion(transform.TransformPoint(new Vector3(0.55f, 2.22f, 5.10f)), transform.TransformPoint(new Vector3(1.62f, 2.22f, 5.10f)));
                 mainCam.transform.rotation = transform.rotation * Quaternion.Euler(9.5f + lookPitch, 173.5f + lookYaw, 0f);
                 mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
@@ -2025,10 +2276,10 @@ namespace KenyaStreetSim
                 // [6] NEW ETS2 Left-Side Passenger Flank / Curb Lean-Out Cam (looks back along left flank, door & rear dual wheels!)
                 if (freeLookActive)
                 {
-                    lookYaw = Mathf.Clamp(lookYaw + delta.x * 0.18f, -55f, 55f);
-                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f, -20f, 20f);
+                    lookYaw = Mathf.Clamp(lookYaw + delta.x * 0.18f * lookMult, -55f, 55f);
+                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f * lookMult, -20f, 20f);
                 }
-                mainCam.transform.position = transform.TransformPoint(new Vector3(-1.62f, 2.22f, 5.10f));
+                mainCam.transform.position = ResolveCameraOcclusion(transform.TransformPoint(new Vector3(-0.65f, 2.22f, 5.10f)), transform.TransformPoint(new Vector3(-1.62f, 2.22f, 5.10f)));
                 mainCam.transform.rotation = transform.rotation * Quaternion.Euler(9.5f + lookPitch, 186.5f + lookYaw, 0f);
                 mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset, 24f, 100f);
             }
@@ -2061,8 +2312,8 @@ namespace KenyaStreetSim
                 // [9] Executive 2+1 VIP Passenger Cabin & Bus TVs Cam
                 if (freeLookActive)
                 {
-                    lookYaw = Mathf.Clamp(lookYaw + delta.x * 0.18f, -95f, 95f);
-                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f, -25f, 25f);
+                    lookYaw = Mathf.Clamp(lookYaw + delta.x * 0.18f * lookMult, -95f, 95f);
+                    lookPitch = Mathf.Clamp(lookPitch - delta.y * 0.12f * lookMult, -25f, 25f);
                 }
                 mainCam.transform.position = cabinCameraAnchor.position;
                 mainCam.transform.rotation = cabinCameraAnchor.rotation * Quaternion.Euler(lookPitch, lookYaw, 0f);
@@ -2075,7 +2326,7 @@ namespace KenyaStreetSim
                 Vector3 ray = frontShowcaseAnchor.position - targetPt;
                 Vector3 zoomedPos = targetPt + ray * showcaseZoomScale;
                 zoomedPos.y = Mathf.Max(0.85f, zoomedPos.y);
-                mainCam.transform.position = zoomedPos;
+                mainCam.transform.position = ResolveCameraOcclusion(targetPt, zoomedPos);
                 mainCam.transform.LookAt(targetPt);
                 mainCam.fieldOfView = GetBaseCameraFov();
             }
@@ -2084,8 +2335,8 @@ namespace KenyaStreetSim
             if (boardingCamBlend > 0.001f)
             {
                 float b = Mathf.SmoothStep(0f, 1f, boardingCamBlend);
-                Vector3 boardPos = transform.TransformPoint(new Vector3(-5.0f, 2.15f, 8.6f));
                 Vector3 boardLook = transform.TransformPoint(new Vector3(-0.90f, 1.45f, 2.2f));
+                Vector3 boardPos = ResolveCameraOcclusion(boardLook, transform.TransformPoint(new Vector3(-5.0f, 2.15f, 8.6f)));
                 Quaternion boardRot = Quaternion.LookRotation((boardLook - boardPos).normalized, Vector3.up);
                 mainCam.transform.position = Vector3.Lerp(mainCam.transform.position, boardPos, b);
                 mainCam.transform.rotation = Quaternion.Slerp(mainCam.transform.rotation, boardRot, b);
@@ -2095,6 +2346,23 @@ namespace KenyaStreetSim
             // Staggered single-camera-per-frame rendering in LateUpdate (zero 4-camera frame spikes = buttery 60 FPS!)
             rtFrameSkip++;
             RenderOneUtilityCameraStaggered();
+        }
+
+        private Vector3 ResolveCameraOcclusion(Vector3 pivot, Vector3 desired)
+        {
+            Vector3 diff = desired - pivot;
+            float dist = diff.magnitude;
+            if (dist < 0.35f) return desired;
+            Vector3 dir = diff / dist;
+            var hits = Physics.SphereCastAll(pivot, 0.26f, dir, dist, ~0, QueryTriggerInteraction.Ignore);
+            float best = dist;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var c = hits[i].collider;
+                if (c == null || c.transform.IsChildOf(transform) || hits[i].distance <= 0.1f) continue;
+                if (hits[i].distance < best) best = hits[i].distance;
+            }
+            return pivot + dir * Mathf.Max(0.45f, best - 0.14f);
         }
 
         private void EnsureStyles()
@@ -2152,6 +2420,30 @@ namespace KenyaStreetSim
             GUI.Label(new Rect(frame.x, frame.y + 1f, frame.width, 16f), label, mirrorTitleStyle);
         }
 
+        public void RequestToggleStationWash()
+        {
+            if (bus == null) return;
+            var w = EnaStationWasherAI.FindNearest(bus.transform.position, 45f);
+            if (w == null)
+            {
+                ShowHudToast("PARK AT A MAJOR STATION (NAIROBI, MOMBASA, KISII, KISUMU...) FOR WASH!", 2.8f);
+                return;
+            }
+            if (w.IsBusy)
+            {
+                w.CancelWash();
+                ShowHudToast("BUS WASH STOPPED — WASHER RETURNING TO BUCKET", 2.2f);
+                return;
+            }
+            if (bus.CurrentSpeedKmh >= 1.0f)
+            {
+                ShowHudToast("STOP BUS COMPLETELY BEFORE ALLOWING WASH!", 2.4f);
+                return;
+            }
+            if (w.BeginWash(bus.transform, force: true, chargeFee: false))
+                ShowHudToast("BUS WASH STARTED — CLICK WASH AGAIN TO STOP!", 2.6f);
+        }
+
         private void OnGUI()
         {
             if (bus == null) return;
@@ -2201,11 +2493,12 @@ namespace KenyaStreetSim
                 2 => "SUNSET",
                 _ => "NIGHT"
             };
+            string wthLabel = KenyaWeatherSystem.Instance != null ? KenyaWeatherSystem.Instance.PhaseLabel : "CLEAR";
             string ltLabel = bus.LightStage == 0 ? "OFF" : (bus.LightStage == 1 ? "PARK" : "HEAD");
             string lookBadge = ets2MouseLook ? "<color=#42FF7A><b>LOOK:ON</b></color>" : "<color=#FF9944><b>LOOK:OFF</b></color>";
             string info =
-                $"<b>ENA COACH • MARCOPOLO G7 (KDL 166V • SCANIA K440 6x2 • 12-SPD)</b>  |  Cam [C/1-0]: <color=#FFD24A><b>{camLabel}</b></color>  |  {lookBadge}  |  Sky: <b>{todLabel}</b>\n" +
-                $"<b>[U] Engine</b> • W/S Drive • A/D Steer • <b>[O] Door • [Y] Bay</b> • <b>[N] FM Radio</b> • <b>[H]/[F6] Horn</b> • <b>[F7] GPS Size</b> • <b>[F8] Lane Keep</b> • <b>[F9] Jobs</b> • <b>[M] Map</b>";
+                $"<b>ENA COACH • MARCOPOLO G7 (KDL 166V • 12-SPD)</b>  |  Cam [C/1-0]: <color=#FFD24A><b>{camLabel}</b></color>  |  {lookBadge}  |  Sky: <b>{todLabel}</b>  |  Wth: <b>{wthLabel}</b>\n" +
+                $"<b>[U] Engine</b> • W/S Drive • A/D Steer • <b>[O] Door • [Y] Bay</b> • <b>[K] Wiper</b> • <b>[N] Radio</b> • <b>[H] Horn</b> • <b>[F8] LKA</b> • <b>[F9] Jobs</b> • <b>[F10] Weather</b> • <b>[M] Map</b>";
             GUI.Box(new Rect(12f, 10f, Mathf.Min(Screen.width - 24f, 940f), 44f), info, panelStyle);
 
             if (lookToastTimer > 0f && !string.IsNullOrEmpty(lookToastText))
@@ -2220,7 +2513,8 @@ namespace KenyaStreetSim
             // OFFICIAL ETS2 BOTTOM-RIGHT ROUTE ADVISOR / TELEMETRY PANEL ([F3] toggle)!
             if (showRouteAdvisor)
             {
-                float rw = 318f, rh = 128f;
+                var dir = EnaCoachJourneyDirector.Instance;
+                float rw = 326f, rh = 158f;
                 float rx = Screen.width - rw - 12f;
                 float ry = Screen.height - rh - (showControlBar ? 38f : 12f);
                 string sigL = (bus.LeftIndicatorActive && bus.BlinkPhaseOn) ? "<color=#36FF6E><b>◄</b></color>" : "<color=#465060>◄</color>";
@@ -2237,21 +2531,39 @@ namespace KenyaStreetSim
                 string engTag = bus.EngineRunning ? "" : (bus.IsCranking ? "  <color=#FFD24A><b>CRANK...</b></color>" : "  <color=#FF5544><b>ENG OFF [U]</b></color>");
                 int busAc = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.TotalKesEarned : 50000;
                 int parcelAc = EnaCoachUpgradeAndEconomy.Instance != null ? EnaCoachUpgradeAndEconomy.Instance.ParcelAccountKes : 0;
+                float mood = dir != null ? dir.PassengerMood : 92f;
+                string eta = dir != null ? dir.FormatEtaLabel() : "";
+                string rankLine = dir != null
+                    ? $"<color=#FFE066>★{dir.AverageStars:0.0}</color> <color=#B8D4EE>{dir.RankTitle}</color>{(string.IsNullOrEmpty(eta) ? "" : "  •  " + eta)}\n"
+                    : "";
+                string moodCol = mood >= 75f ? "#42FF7A" : (mood >= 45f ? "#FFD24A" : "#FF5544");
+                string paxLine = "";
+                var pMan = EnaCoachPassengerManifest.Instance;
+                if (pMan != null)
+                {
+                    int curHub = (StreetGameLoop.Instance != null && StreetGameLoop.Instance.CurrentStageIndex >= 0) ? StreetGameLoop.Instance.CurrentStageIndex : -1;
+                    string deltaTag = "";
+                    if (curHub >= 0) { pMan.GetStopCounts(curHub, out int nAl, out int nBd); deltaTag = $" (-{nAl}/+{nBd})"; }
+                    paxLine = $" | Pax: <b>{pMan.OnboardCount}/{EnaCoachPassengerManifest.MaxSeats}</b>{deltaTag}";
+                }
                 string advisorTxt =
                     $"<size=11><color=#88B4E0><b>{routeHeader}</b></color></size>\n" +
+                    $"<size=10>{rankLine}</size>" +
                     $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
                     $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}{engTag}\n" +
-                    $"<size=10>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag} | Air: <b>{bus.AirPressureBar:0.0}</b> | Cond: <b>{bus.ConditionPercent:0}%</b> | Clean: <b>{bus.CleanlinessPercent:0}%</b>\n" +
-                    $"Fuel: <b>{bus.FuelPercent:0}%</b> | Odo: <b>{bus.OdometerKm:0.0} km</b>\n" +
-                    $"<color=#42FF7A>BUS A/C: <b>KES {busAc:N0}</b></color> | <color=#42D8FF>PARCEL A/C: <b>KES {parcelAc:N0}</b></color></size>";
+                    $"<size=10>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag} | Air: <b>{bus.AirPressureBar:0.0}</b> | Cond: <b>{bus.ConditionPercent:0}%</b>{paxLine}\n" +
+                    $"Fuel: <b>{bus.FuelPercent:0}%</b> | Mood: <color={moodCol}><b>{mood:0}%</b></color> | Odo: <b>{bus.OdometerKm:0.0} km</b>\n" +
+                    $"<color=#42FF7A>BUS A/C: <b>KES {busAc:N0}</b></color> | <color=#42D8FF>EPH A/C: <b>KES {parcelAc:N0}</b></color></size>";
                 GUI.Box(new Rect(rx, ry, rw, rh), advisorTxt, panelStyle);
 
-                // Clean fuel & air visual bars inside bottom of Route Advisor
+                // Clean fuel, air & passenger mood bars inside bottom of Route Advisor
                 float barY = ry + rh - 12f;
-                GUI.DrawTexture(new Rect(rx + 10f, barY, 144f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 10f, barY, 144f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
-                GUI.DrawTexture(new Rect(rx + 164f, barY, 144f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 164f, barY, 144f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
+                GUI.DrawTexture(new Rect(rx + 10f, barY, 96f, 6f), texOff);
+                GUI.DrawTexture(new Rect(rx + 10f, barY, 96f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
+                GUI.DrawTexture(new Rect(rx + 114f, barY, 96f, 6f), texOff);
+                GUI.DrawTexture(new Rect(rx + 114f, barY, 96f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
+                GUI.DrawTexture(new Rect(rx + 218f, barY, 98f, 6f), texOff);
+                GUI.DrawTexture(new Rect(rx + 218f, barY, 98f * Mathf.Clamp01(mood / 100f), 6f), mood >= 45f ? texOn : texWarn);
             }
 
             if (jobBoardOpen && EnaCoachKenyaMapBridge.IsActiveMapBridge)
@@ -2274,11 +2586,23 @@ namespace KenyaStreetSim
                 if (GUI.Button(new Rect(px + 146f, py, 70f, pillH), "[.] R >>", stR)) SetJunctionGlance(1, latch: true);
             }
 
+            // Explicit clickable WASH BUS button shown strictly when parked at a station with a Bus Washer!
+            var nearWasher = (mapClosed && EnaCoachKenyaMapBridge.IsActiveMapBridge && BusStageZone.AnyPlayerInsideStage)
+                ? EnaStationWasherAI.FindNearest(bus.transform.position, 42f) : null;
+            if (nearWasher != null && (nearWasher.IsBusy || bus.CurrentSpeedKmh < 1.5f))
+            {
+                float wy = Screen.height - (showControlBar ? 228f : 202f);
+                float wx = Screen.width - 178f - 12f;
+                string wLbl = nearWasher.IsBusy ? "STOP BUS WASH" : $"WASH BUS ({bus.CleanlinessPercent:0}%)";
+                if (GUI.Button(new Rect(wx, wy, 178f, 26f), wLbl, nearWasher.IsBusy ? btnWarnStyle : btnOnStyle))
+                    RequestToggleStationWash();
+            }
+
             if (showControlBar)
             {
-                // Compact ETS2 Interactive Bottom Control Bar with WALK, GAR, 3-Stage Lights [L], Signals [Q/E/Z], Side [G], Top [T], Look [TAB]!
+                // Compact ETS2 Interactive Bottom Control Bar with WALK, GAR, WTH, WSH, 3-Stage Lights [L], Signals [Q/E/Z], Look [TAB]!
                 float barH = 26f, y = Screen.height - barH - 6f, x = 6f, gap = 2f;
-                float bwScale = Mathf.Clamp((Screen.width - 12f) / 1188f, 0.72f, 1.0f);
+                float bwScale = Mathf.Clamp((Screen.width - 12f) / 1410f, 0.62f, 1.0f);
                 void Btn(string label, float w, GUIStyle st, System.Action onClick)
                 {
                     float sw = Mathf.Floor(w * bwScale);
@@ -2309,24 +2633,45 @@ namespace KenyaStreetSim
                 Btn($"RET:{bus.RetarderStage}", 38f, bus.RetarderStage > 0 ? btnAmberStyle : btnOffStyle, bus.CycleRetarder);
                 Btn("LKA", 32f, bus.laneKeepAssistEnabled ? btnOnStyle : btnOffStyle, bus.ToggleLaneKeepAssist);
                 Btn("SKY[B]", 40f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
+                if (KenyaWeatherSystem.Instance != null)
+                    Btn("WTH", 34f, KenyaWeatherSystem.Instance.IsRaining ? btnOnStyle : btnOffStyle, () => KenyaWeatherSystem.Instance.CycleWeatherPhase(showToast: true));
                 Btn("HRN[H]", 42f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
                 Btn("RAD[N]", 42f, (dashScreens != null && dashScreens.IsRadioOn) ? btnOnStyle : btnOffStyle, CycleRadioStation);
                 Btn(bus.IsManualGear ? "MAN" : "AUTO", 36f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
                 Btn(playerOnFoot ? "BOARD" : "WALK", 46f, playerOnFoot ? btnOnStyle : btnAmberStyle, () => EnaDriverWalkController.Instance?.ToggleOnFoot());
                 if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
                 {
+                    var stW = EnaStationWasherAI.FindNearest(bus.transform.position, 42f);
+                    Btn("WSH", 34f, (stW != null && stW.IsBusy) ? btnOnStyle : btnOffStyle, RequestToggleStationWash);
                     var actGar = KenyaServiceGarageZone.ActivePlayerGarage;
                     Btn("GAR", 34f, actGar != null ? btnOnStyle : btnOffStyle, () =>
                     {
                         if (actGar != null) EnaCoachUpgradeAndEconomy.Instance?.OpenGarage(actGar);
                         else EnaCoachUpgradeAndEconomy.Instance?.RouteToNearestGarage();
                     });
+                    var pManBar = EnaCoachPassengerManifest.Instance;
+                    Btn("PAX", 32f, (pManBar != null && pManBar.IsManifestOpen) ? btnOnStyle : btnOffStyle, () =>
+                    {
+                        EnaCoachUpgradeAndEconomy.Instance?.CloseAllModals();
+                        jobBoardOpen = false; IsJobBoardOpenStatic = false;
+                        EnaCoachPassengerManifest.Instance?.ToggleManifest();
+                    });
+                    Btn("BNK", 32f, (pManBar != null && pManBar.IsBankOpen) ? btnOnStyle : btnOffStyle, () =>
+                    {
+                        EnaCoachUpgradeAndEconomy.Instance?.CloseAllModals();
+                        jobBoardOpen = false; IsJobBoardOpenStatic = false;
+                        EnaCoachPassengerManifest.Instance?.ToggleBank();
+                    });
+                    var tv = EnaCoachCabinTvAndSettings.Instance;
+                    Btn("TV", 26f, (tv != null && tv.TvChannel > 0) ? btnOnStyle : btnOffStyle, () => EnaCoachCabinTvAndSettings.Instance?.CycleTvChannel());
+                    Btn("ROAM", 38f, EnaCoachJourneyDirector.IsFreeRoamMode ? btnOnStyle : btnOffStyle, () => EnaCoachJourneyDirector.SetFreeRoamMode(!EnaCoachJourneyDirector.IsFreeRoamMode));
                     Btn("JOBS[F9]", 54f, jobBoardOpen ? btnOnStyle : btnAmberStyle, ToggleJobBoard);
                     Btn("MAP[M]", 48f, btnAmberStyle, () => { jobBoardOpen = false; IsJobBoardOpenStatic = false; EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap(); });
                 }
             }
 
             EnaCoachUpgradeAndEconomy.Instance?.DrawModalsAndAdvisor(panelStyle, btnOffStyle, btnOnStyle, btnAmberStyle, btnWarnStyle);
+            EnaCoachPassengerManifest.Instance?.DrawModals(panelStyle, btnOffStyle, btnOnStyle, btnAmberStyle, btnWarnStyle);
             EnaDriverWalkController.Instance?.DrawOnFootHud(panelStyle, btnAmberStyle, btnOffStyle);
         }
 
@@ -2388,9 +2733,15 @@ namespace KenyaStreetSim
             float mh = Mathf.Min(Screen.height - 64f, 610f);
             Rect r = new((Screen.width - mw) * 0.5f, (Screen.height - mh) * 0.5f, mw, mh);
             GUI.Box(r, "", panelStyle);
-            GUI.Label(new Rect(r.x + 18f, r.y + 12f, mw - 240f, 30f),
-                "<size=17><color=#FFD24A><b>ENA COACH DISPATCH — ETS2 JOB MARKET</b></color></size>  <size=11><color=#B8D4EE>Choose a job or click MAP [M] to pick ANY Start & End town!</color></size>",
+            GUI.Label(new Rect(r.x + 18f, r.y + 12f, mw - 420f, 30f),
+                "<size=16><color=#FFD24A><b>ENA COACH DISPATCH — ETS2 JOB MARKET</b></color></size>  <size=10><color=#B8D4EE>Or click MAP [M] for any Start & End town!</color></size>",
                 panelStyle);
+            // 1-Click Day / Sunset / Night-Runner (+30%) departure toggle
+            int depMode = EnaCoachJourneyDirector.SelectedDepartureTimeMode;
+            float dx = r.x + mw - 388f;
+            if (GUI.Button(new Rect(dx, r.y + 14f, 68f, 28f), "DAY", depMode == 0 ? btnOnStyle : btnOffStyle)) EnaCoachJourneyDirector.SelectedDepartureTimeMode = 0;
+            if (GUI.Button(new Rect(dx + 72f, r.y + 14f, 76f, 28f), "SUNSET", depMode == 1 ? btnAmberStyle : btnOffStyle)) EnaCoachJourneyDirector.SelectedDepartureTimeMode = 1;
+            if (GUI.Button(new Rect(dx + 152f, r.y + 14f, 110f, 28f), "NIGHT +30%", depMode == 2 ? btnOnStyle : btnAmberStyle)) EnaCoachJourneyDirector.SelectedDepartureTimeMode = 2;
             if (GUI.Button(new Rect(r.x + mw - 118f, r.y + 14f, 102f, 28f), "CLOSE [F9]", btnWarnStyle))
                 ToggleJobBoard();
 

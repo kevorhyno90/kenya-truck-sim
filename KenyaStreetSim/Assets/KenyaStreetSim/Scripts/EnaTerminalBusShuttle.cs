@@ -128,6 +128,20 @@ namespace KenyaStreetSim
 
             if (!waitingToRespawn)
             {
+                for (int i = 0; i < EnaStationWasherAI.All.Count; i++)
+                {
+                    var w = EnaStationWasherAI.All[i];
+                    if (w != null && w.IsBusy && ShouldYieldTo(w.transform.position, fwdW, 12.0f, 2.8f))
+                    {
+                        currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 9f * Time.deltaTime);
+                        SpinWheels(currentSpeed * Time.deltaTime);
+                        return;
+                    }
+                }
+            }
+
+            if (!waitingToRespawn)
+            {
                 for (int i = 0; i < All.Count; i++)
                 {
                     var other = All[i];

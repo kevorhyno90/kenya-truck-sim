@@ -16,10 +16,15 @@ namespace KenyaStreetSim
         public bool isGrazerOnly;
         public Transform[] legs;
         public Transform neckPivot;
+        public string animalName = "Wildlife";
+        public int fineKes = 15000;
 
         private float progress;
         private float direction = 1f;
         private float pauseTimer;
+        private bool isDead;
+        private float fallT;
+        private Quaternion deathStartRot;
 
         private void Start()
         {
@@ -35,6 +40,43 @@ namespace KenyaStreetSim
 
         private void Update()
         {
+            if (isDead)
+            {
+                if (fallT < 1f)
+                {
+                    fallT = Mathf.Clamp01(fallT + Time.deltaTime * 3.2f);
+                    float ease = Mathf.SmoothStep(0f, 1f, fallT);
+                    transform.localRotation = deathStartRot * Quaternion.Euler(0f, 0f, 90f * ease);
+                }
+                return;
+            }
+
+            // Detect real collision with player's ENA Coach (or legacy vehicle): animal falls over & dies + instant ETS2 fine!
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            var g7Bus = (bridge != null && bridge.bus != null) ? bridge.bus : null;
+            var loop = StreetGameLoop.Instance;
+            Transform playerTr = g7Bus != null ? g7Bus.transform : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.transform : null);
+            if (playerTr != null)
+            {
+                Vector3 dBus = playerTr.position - transform.position;
+                dBus.y = 0f;
+                float hitRadius = g7Bus != null ? 3.85f : 3.2f;
+                float spdKmh = g7Bus != null ? g7Bus.CurrentSpeedKmh : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.SpeedKmh : 0f);
+                if (dBus.sqrMagnitude < hitRadius * hitRadius && spdKmh > 6f)
+                {
+                    isDead = true;
+                    fallT = 0f;
+                    deathStartRot = transform.localRotation;
+                    if (g7Bus != null)
+                    {
+                        if (g7Bus.busRigidbody != null) g7Bus.busRigidbody.linearVelocity *= 0.84f;
+                        g7Bus.SetConditionPercent(g7Bus.ConditionPercent - 3.5f);
+                    }
+                    EnaCoachJourneyDirector.Instance?.ApplyAnimalCollisionFine(animalName, fineKes);
+                    return;
+                }
+            }
+
             if (isGrazerOnly)
             {
                 // Gentle grazing head/neck bob beside the road
@@ -52,10 +94,9 @@ namespace KenyaStreetSim
 
             // Yield gently if player's bus/truck is very close ahead along the crossing!
             bool yieldToPlayer = false;
-            var loop = StreetGameLoop.Instance;
-            if (loop != null && loop.ActiveVehicle != null)
+            if (playerTr != null)
             {
-                Vector3 toVeh = loop.ActiveVehicle.transform.position - transform.position;
+                Vector3 toVeh = playerTr.position - transform.position;
                 toVeh.y = 0f;
                 float d = toVeh.magnitude;
                 if (d < 13.5f && Vector3.Dot(toVeh.normalized, transform.forward) > 0.25f)

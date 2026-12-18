@@ -159,7 +159,11 @@ namespace KenyaStreetSim
                     WeatherPhase.DryingOut => "WEATHER: RAIN STOPPED  •  ROADS GRADUALLY DRYING IN SUNSHINE [F8]",
                     _ => "WEATHER: CLEAR SUNNY NAIROBI HIGHLAND SKIES [F8]"
                 };
-                if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
+                {
+                    EnaCoachKenyaMapBridge.Instance?.rig?.ShowHudToast($"WEATHER: {PhaseLabel} [F10]", 2.2f);
+                }
+                else if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.hud != null)
                     StreetGameLoop.Instance.hud.ShowToast(msg);
                 else
                     RealWorld.KenyaRealWorldDriveController.ShowGlobalToast(msg);
@@ -305,7 +309,7 @@ namespace KenyaStreetSim
 
             if (running)
             {
-                if (WasRainTogglePressed())
+                if (!EnaCoachKenyaMapBridge.IsActiveMapBridge && WasRainTogglePressed())
                 {
                     CycleWeatherPhase(showToast: true);
                 }
@@ -343,15 +347,24 @@ namespace KenyaStreetSim
 
             Vector3 anchorCenter = Vector3.zero;
             float speedKmh = 0f;
-            var activeVeh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
-            if (activeVeh != null)
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null && bridge.bus != null)
             {
-                anchorCenter = activeVeh.transform.position;
-                speedKmh = activeVeh.SpeedKmh;
+                anchorCenter = bridge.bus.transform.position;
+                speedKmh = bridge.bus.CurrentSpeedKmh;
             }
-            else if (Camera.main != null)
+            else
             {
-                anchorCenter = Camera.main.transform.position;
+                var activeVeh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
+                if (activeVeh != null)
+                {
+                    anchorCenter = activeVeh.transform.position;
+                    speedKmh = activeVeh.SpeedKmh;
+                }
+                else if (Camera.main != null)
+                {
+                    anchorCenter = Camera.main.transform.position;
+                }
             }
 
             // Drift soft painted high-altitude cloud sheets & shift into real overcast storm clouds when raining!
@@ -396,7 +409,7 @@ namespace KenyaStreetSim
             {
                 float sx = anchorCenter.x + fwd.x * 11f;
                 float sz = anchorCenter.z + fwd.z * 11f;
-                float groundY = (loop == null && RealWorld.KenyaRealWorldDriveController.HasActiveWorldController)
+                float groundY = ((loop == null && RealWorld.KenyaRealWorldDriveController.HasActiveWorldController) || BusStageZone.AnyPlayerInsideStage)
                     ? anchorCenter.y
                     : KenyaNetworkData.GetElevationAt(sx, sz);
                 splashAnchor.position = new Vector3(sx, groundY + 0.08f, sz);
@@ -507,18 +520,30 @@ namespace KenyaStreetSim
         private void UpdateWindshieldDrops(StreetGameLoop loop, float speedKmh)
         {
             if (windshieldDrops == null || RainIntensity < 0.02f) return;
-            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
-            bool inCockpit = activeCam != null && activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            bool inCockpit;
+            bool wipersOn;
+            float wPhase = 0f;
+            if (bridge != null && bridge.rig != null && bridge.bus != null)
+            {
+                inCockpit = bridge.rig.cameraMode == 0 && !bridge.rig.IsBoardingCameraActive && !EnaDriverWalkController.IsOnFootStatic;
+                wipersOn = bridge.bus.WipersOn;
+                wPhase = bridge.rig.WiperPhase;
+            }
+            else
+            {
+                var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+                inCockpit = activeCam != null && activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+                var activeVeh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
+                var dw = activeVeh != null ? activeVeh.GetComponent<KenyaVehicleDoorAndWipers>() : null;
+                wipersOn = dw != null && dw.WipersOn;
+                wPhase = dw != null ? dw.WiperPhase : 0f;
+            }
             if (!inCockpit) return;
 
-            var activeVeh = loop != null ? loop.ActiveVehicle : RealWorld.KenyaRealWorldDriveController.ActiveVehicleStatic;
-            var dw = activeVeh != null ? activeVeh.GetComponent<KenyaVehicleDoorAndWipers>() : null;
-            bool wipersOn = dw != null && dw.WipersOn;
-            float wiperSweepX = 0.5f;
             if (wipersOn)
             {
-                float s = Mathf.Sin(dw.WiperPhase);
-                wiperSweepX = 0.5f + s * 0.44f;
+                float s = Mathf.Sin(wPhase);
                 if (Mathf.Sign(s) != Mathf.Sign(prevWiperSin)) wiperClearFlash01 = 1f;
                 prevWiperSin = s;
             }
@@ -536,8 +561,8 @@ namespace KenyaStreetSim
                 // Wipe droplets clean inside the physical wiper blade arc when wipers are active!
                 if (wipersOn && d.y01 > 0.08f && d.y01 < 0.60f)
                 {
-                    float distFromBladeL = Mathf.Abs(d.x01 - (0.30f + Mathf.Sin(dw.WiperPhase) * 0.24f));
-                    float distFromBladeR = Mathf.Abs(d.x01 - (0.72f + Mathf.Sin(dw.WiperPhase) * 0.22f));
+                    float distFromBladeL = Mathf.Abs(d.x01 - (0.30f + Mathf.Sin(wPhase) * 0.24f));
+                    float distFromBladeR = Mathf.Abs(d.x01 - (0.72f + Mathf.Sin(wPhase) * 0.22f));
                     if (distFromBladeL < 0.065f || distFromBladeR < 0.065f)
                     {
                         d.alpha = 0.01f;
@@ -563,9 +588,18 @@ namespace KenyaStreetSim
             bool running = (loop != null && loop.State == StreetGameLoop.RunState.Running)
                         || RealWorld.KenyaRealWorldDriveController.IsDrivingActive;
             if (!running) return;
-            var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
-            if (activeCam == null || activeCam.CurrentMode != KenyaStreetCamera.CameraMode.CockpitRHD) return;
-            if (KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen) return;
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null && bridge.rig != null)
+            {
+                if (bridge.rig.cameraMode != 0 || bridge.rig.IsBoardingCameraActive || EnaDriverWalkController.IsOnFootStatic) return;
+                if (bridge.rig.IsJobBoardOpen || EnaCoachKenyaMapBridge.IsFullMapOpenStatic || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic) return;
+            }
+            else
+            {
+                var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+                if (activeCam == null || activeCam.CurrentMode != KenyaStreetCamera.CameraMode.CockpitRHD) return;
+                if (KenyaBussidGarageUI.Instance != null && KenyaBussidGarageUI.Instance.IsGarageOpen) return;
+            }
 
             float w = Screen.width;
             float h = Screen.height;

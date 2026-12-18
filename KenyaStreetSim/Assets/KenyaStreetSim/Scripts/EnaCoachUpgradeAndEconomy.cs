@@ -66,6 +66,14 @@ namespace KenyaStreetSim
             public int parcelPaidKes;
             public int safetyBonusKes;
             public int cleanBonusKes;
+            public int moodPercent;
+            public int tipBonusKes;
+            public int onTimeBonusKes;
+            public int nightBonusKes;
+            public float starsEarned;
+            public int xpEarned;
+            public string rankTitle;
+            public bool rankedUp;
             public int totalBusCreditedKes;
         }
 
@@ -83,7 +91,10 @@ namespace KenyaStreetSim
         public bool IsReceiptOpen { get; private set; }
         public bool IsManagerOpen { get; private set; }
         public bool UnderglowEnabled { get; set; } = true;
-        public static bool AnyModalOpenStatic => Instance != null && (Instance.IsGarageOpen || Instance.IsReceiptOpen || Instance.IsManagerOpen);
+        public static bool AnyModalOpenStatic => (Instance != null && (Instance.IsGarageOpen || Instance.IsReceiptOpen || Instance.IsManagerOpen))
+            || EnaCoachPassengerManifest.AnyModalOpenStatic;
+
+        private int garageTab = 0; // 0 = Service & Upgrades, 1 = Controls & Settings
 
         private MarcopoloBusController bus;
         private EnaCoachG7RigController rig;
@@ -146,8 +157,9 @@ namespace KenyaStreetSim
 
             var bridge = EnaCoachKenyaMapBridge.Instance;
             if (bridge != null)
-                bridge.ShowDiscoveryBanner($"PARCEL PAID: +KES {amountKes:N0} -> PARCEL A/C",
-                    $"{originTown}: {summary}  (Parcel Bal: KES {ParcelAccountKes:N0})", 5.2f);
+                bridge.ShowDiscoveryBanner($"EPH PARCEL PAID: +KES {amountKes:N0} -> EPH PARCEL A/C",
+                    $"{originTown}: {summary}  (EPH Bal: KES {ParcelAccountKes:N0})", 5.2f);
+            EnaCoachPassengerManifest.RecordBankTransaction("EPH PARCEL", $"{originTown} ({itemCount} items -> EPH)", amountKes);
         }
 
         public bool TransferAllParcelsToBusAccount()
@@ -157,9 +169,10 @@ namespace KenyaStreetSim
             ParcelAccountKes = 0;
             PlayerPrefs.SetInt(PrefParcelAc, 0);
             PlayerPrefs.Save();
-            StreetGameLoop.Instance?.AwardBonusKes(amt, "PARCEL A/C TRANSFER");
+            StreetGameLoop.Instance?.AwardBonusKes(amt, "EPH PARCEL A/C TRANSFER");
+            EnaCoachPassengerManifest.RecordBankTransaction("EPH XFER", "EPH Parcel A/C -> Bus Bank", amt);
             KenyaStreetAudio.Instance?.PlayPickupBlip();
-            rig?.ShowHudToast($"TRANSFERRED KES {amt:N0} FROM PARCEL A/C TO BUS A/C!", 2.8f);
+            rig?.ShowHudToast($"TRANSFERRED KES {amt:N0} FROM EPH PARCEL A/C TO BUS A/C!", 2.8f);
             return true;
         }
 
@@ -172,6 +185,7 @@ namespace KenyaStreetSim
             IsReceiptOpen = true;
             IsGarageOpen = false;
             IsManagerOpen = false;
+            EnaCoachPassengerManifest.Instance?.CloseAll();
             rig?.SetMouseLookEnabled(false, showToast: false);
             KenyaStreetAudio.Instance?.PlayMilestoneSting();
         }
@@ -179,9 +193,11 @@ namespace KenyaStreetSim
         public void OpenGarage(KenyaServiceGarageZone zone)
         {
             activeGarage = zone;
+            garageTab = 0;
             IsGarageOpen = true;
             IsReceiptOpen = false;
             IsManagerOpen = false;
+            EnaCoachPassengerManifest.Instance?.CloseAll();
             rig?.SetMouseLookEnabled(false, showToast: false);
             EnaDashScreensRenderer.ActiveNavigator?.ClearTemporaryGpsTarget();
         }
@@ -194,6 +210,7 @@ namespace KenyaStreetSim
             IsManagerOpen = true;
             IsGarageOpen = false;
             IsReceiptOpen = false;
+            EnaCoachPassengerManifest.Instance?.CloseAll();
             rig?.SetMouseLookEnabled(false, showToast: false);
         }
 
@@ -210,9 +227,10 @@ namespace KenyaStreetSim
             var loop = StreetGameLoop.Instance;
             if (loop == null || !loop.TrySpendKes(def.costKes))
             {
-                rig?.ShowHudToast($"NEED KES {def.costKes:N0} IN BUS A/C (TRANSFER PARCEL A/C?)", 2.6f);
+                rig?.ShowHudToast($"NEED KES {def.costKes:N0} IN BUS A/C (TRANSFER EPH PARCEL A/C?)", 2.6f);
                 return false;
             }
+            EnaCoachPassengerManifest.RecordBankTransaction("UPGRADE", def.title, -def.costKes);
             PlayerPrefs.SetInt(PrefUpgPrefix + def.id, 1);
             PlayerPrefs.Save();
             if (def.id == UpgradeId.CeramicCoat && bus != null) bus.WashBus(100f);
@@ -347,6 +365,7 @@ namespace KenyaStreetSim
             if (best == null) return;
             const int towFee = 1500;
             StreetGameLoop.Instance?.TrySpendKes(towFee);
+            EnaCoachPassengerManifest.RecordBankTransaction("TOW", best.garageName, -towFee);
             Vector3 wp = best.transform.TransformPoint(best.bayLocalCenter + new Vector3(0f, 0.25f, 0f));
             BusStageZone.ClearActiveInsideStage();
             bus.transform.SetPositionAndRotation(wp, best.transform.rotation);
@@ -403,17 +422,30 @@ namespace KenyaStreetSim
         private void DrawGarageModal(GUIStyle panel, GUIStyle btnOff, GUIStyle btnOn, GUIStyle btnAmber, GUIStyle btnWarn, int busKes)
         {
             float mw = Mathf.Min(Screen.width - 48f, 820f);
-            float mh = Mathf.Min(Screen.height - 64f, 540f);
+            float mh = Mathf.Min(Screen.height - 64f, 560f);
             Rect r = new((Screen.width - mw) * 0.5f, (Screen.height - mh) * 0.5f, mw, mh);
             GUI.Box(r, "", panel);
             string gTitle = activeGarage != null ? activeGarage.garageName : "ENA COACH GARAGE & UPGRADES";
             GUI.Label(new Rect(r.x + 16f, r.y + 10f, mw - 220f, 40f),
-                $"<size=16><color=#42D8FF><b>{gTitle}</b></color></size>\n<size=11><color=#C8DCF0>BUS A/C: <b>KES {busKes:N0}</b>  •  PARCEL A/C: <b>KES {ParcelAccountKes:N0}</b>  •  COND: <b>{bus.ConditionPercent:0}%</b>  •  FUEL: <b>{bus.FuelPercent:0}%</b>  •  CLEAN: <b>{bus.CleanlinessPercent:0}%</b></color></size>",
+                $"<size=16><color=#42D8FF><b>{gTitle}</b></color></size>\n<size=11><color=#C8DCF0>BUS A/C: <b>KES {busKes:N0}</b>  •  EPH PARCEL A/C: <b>KES {ParcelAccountKes:N0}</b>  •  COND: <b>{bus.ConditionPercent:0}%</b>  •  FUEL: <b>{bus.FuelPercent:0}%</b>  •  CLEAN: <b>{bus.CleanlinessPercent:0}%</b></color></size>",
                 panel);
             if (GUI.Button(new Rect(r.x + mw - 108f, r.y + 14f, 92f, 28f), "CLOSE [ESC]", btnWarn)) CloseAllModals();
 
+            // 2-Tab ETS2 Workshop Header (Service & Upgrades | Controls & Settings)
+            float tabY = r.y + 54f;
+            float tabW = (mw - 40f) * 0.5f;
+            if (GUI.Button(new Rect(r.x + 16f, tabY, tabW, 28f), "SERVICE & UPGRADES", garageTab == 0 ? btnOn : btnOff)) garageTab = 0;
+            if (GUI.Button(new Rect(r.x + 24f + tabW, tabY, tabW, 28f), "CONTROLS & SETTINGS", garageTab == 1 ? btnOn : btnOff)) garageTab = 1;
+
+            if (garageTab == 1)
+            {
+                Rect setR = new(r.x + 16f, tabY + 38f, mw - 32f, mh - 108f);
+                EnaCoachCabinTvAndSettings.Instance?.DrawSettingsTab(setR, panel, btnOff, btnOn, btnAmber);
+                return;
+            }
+
             // Quick Service Row
-            float sy = r.y + 58f, sx = r.x + 16f;
+            float sy = tabY + 36f, sx = r.x + 16f;
             float dmg = Mathf.Max(0f, 100f - bus.ConditionPercent);
             int repairCost = Mathf.CeilToInt(dmg * 35f);
             float needFuel = Mathf.Max(0f, 100f - bus.FuelPercent);
@@ -426,6 +458,7 @@ namespace KenyaStreetSim
                 if (loop == null || loop.TrySpendKes(repairCost))
                 {
                     bus.RepairCondition(100f);
+                    EnaCoachPassengerManifest.RecordBankTransaction("REPAIR", gTitle, -repairCost);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
                     rig?.ShowHudToast($"BUS REPAIRED TO 100% (-KES {repairCost:N0})", 2.4f);
                 }
@@ -436,6 +469,7 @@ namespace KenyaStreetSim
                 if (loop == null || loop.TrySpendKes(fuelCost))
                 {
                     bus.RefuelPercent(100f);
+                    EnaCoachPassengerManifest.RecordBankTransaction("DIESEL", gTitle, -fuelCost);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
                     rig?.ShowHudToast($"DIESEL FULL (-KES {fuelCost:N0})", 2.4f);
                 }
@@ -446,17 +480,18 @@ namespace KenyaStreetSim
                 if (loop == null || loop.TrySpendKes(washCost))
                 {
                     bus.WashBus(100f);
+                    EnaCoachPassengerManifest.RecordBankTransaction("WASH", gTitle, -washCost);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
                     rig?.ShowHudToast($"WASHED & WAXED (-KES {washCost:N0})", 2.4f);
                 }
             }
-            if (GUI.Button(new Rect(sx + 579f, sy, mw - 611f, 36f), ParcelAccountKes > 0 ? $"TRANSFER PARCEL A/C\n+KES {ParcelAccountKes:N0}" : "PARCEL A/C: KES 0", ParcelAccountKes > 0 ? btnOn : btnOff))
+            if (GUI.Button(new Rect(sx + 579f, sy, mw - 611f, 36f), ParcelAccountKes > 0 ? $"TRANSFER EPH A/C\n+KES {ParcelAccountKes:N0}" : "EPH PARCEL A/C: KES 0", ParcelAccountKes > 0 ? btnOn : btnOff))
             {
                 TransferAllParcelsToBusAccount();
             }
 
-            GUI.Label(new Rect(r.x + 16f, sy + 44f, mw - 32f, 22f), "<size=12><color=#FFD24A><b>BUSSID-STYLE COACH UPGRADES &amp; VISUAL UPDATES (SAVED PERMANENTLY)</b></color></size>", panel);
-            Rect viewR = new(r.x + 16f, sy + 70f, mw - 32f, mh - 144f);
+            GUI.Label(new Rect(r.x + 16f, sy + 44f, mw - 32f, 22f), "<size=12><color=#FFD24A><b>BUSSID-STYLE COACH UPGRADES & VISUAL UPDATES (SAVED PERMANENTLY)</b></color></size>", panel);
+            Rect viewR = new(r.x + 16f, sy + 70f, mw - 32f, mh - 176f);
             float rowH = 50f;
             Rect contR = new(0f, 0f, viewR.width - 18f, Upgrades.Length * (rowH + 6f));
             garageScroll = GUI.BeginScrollView(viewR, garageScroll, contR);
@@ -483,31 +518,50 @@ namespace KenyaStreetSim
 
         private void DrawReceiptModal(GUIStyle panel, GUIStyle btnOff, GUIStyle btnOn, GUIStyle btnAmber, GUIStyle btnWarn, int busKes)
         {
-            float mw = 540f, mh = 330f;
+            float mw = 600f, mh = 436f;
             Rect r = new((Screen.width - mw) * 0.5f, (Screen.height - mh) * 0.5f, mw, mh);
             var rec = latestReceipt;
+            string rankLine = rec.rankedUp
+                ? $"<color=#42FF7A><b>RANK UP! -> {rec.rankTitle}</b></color> (+{rec.xpEarned} XP)"
+                : $"Rank: <b>{rec.rankTitle}</b>  •  <color=#42D8FF>+{rec.xpEarned} XP</color>";
+            string nightRow = rec.nightBonusKes > 0 ? $"<color=#FFD24A>Night-Runner (+30%):  <b>+KES {rec.nightBonusKes:N0}</b></color>\n" : "";
             string body =
                 $"<size=17><color=#42FF7A><b>JOURNEY COMPLETE — PAID TO ACCOUNT!</b></color></size>\n" +
-                $"<size=12><color=#FFD24A><b>[{rec.jobCode}] {rec.routeTitle}</b></color>  •  Arrived: {rec.arrivalTown}</size>\n\n" +
+                $"<size=12><color=#FFD24A><b>[{rec.jobCode}] {rec.routeTitle}</b></color></size>\n" +
+                $"<size=11><color=#B8D4EE>Arrived: {rec.arrivalTown}</color></size>\n" +
+                $"<size=13><color=#FFE066><b>★ {rec.starsEarned:0.0} / 5.0</b></color>   •   {rankLine}</size>\n\n" +
                 $"<size=12>" +
                 $"Passengers Alighted: <b>{rec.passengersDropped} PAX</b>   →   <b>+KES {rec.passengerFareKes:N0}</b>\n" +
                 $"Dispatch Job Bonus:   <b>+KES {rec.jobBonusKes:N0}</b>\n" +
+                $"VIP Pax Tip ({rec.moodPercent}% mood): <b>+KES {rec.tipBonusKes:N0}</b>\n" +
+                $"On-Time Express:      <b>+KES {rec.onTimeBonusKes:N0}</b>\n" +
+                nightRow +
                 $"Safety Rating Bonus:  <b>+KES {rec.safetyBonusKes:N0}</b>\n" +
                 $"Clean Coach Bonus:    <b>+KES {rec.cleanBonusKes:N0}</b>\n" +
                 $"<color=#42FF7A><b>TOTAL CREDITED TO BUS A/C:  +KES {rec.totalBusCreditedKes:N0}</b></color>\n\n" +
-                $"<color=#42D8FF>Parcels Delivered ({rec.parcelCount} items): <b>KES {rec.parcelPaidKes:N0}</b> → <b>PARCEL A/C</b></color>\n" +
+                $"<color=#42D8FF>EPH Parcels Unloaded ({rec.parcelCount} items): <b>KES {rec.parcelPaidKes:N0}</b> → <b>EPH PARCEL A/C</b></color>\n" +
                 $"<size=10><color=#B8D4EE>{rec.parcelSummary}</color></size>\n\n" +
-                $"New Bus Account: <b>KES {busKes:N0}</b>   |   Parcel Account: <b>KES {ParcelAccountKes:N0}</b></size>";
+                $"New Bus Account: <b>KES {busKes:N0}</b>   |   EPH Parcel Account: <b>KES {ParcelAccountKes:N0}</b>\n" +
+                $"<color=#FFD24A>Would you like to rest 8 hours or take another dispatch job?</color></size>";
             GUI.Box(r, body, panel);
             float by = r.y + mh - 46f;
-            if (GUI.Button(new Rect(r.x + 16f, by, 180f, 34f), "CHOOSE NEXT JOB [F9]", btnAmber))
+            if (GUI.Button(new Rect(r.x + 14f, by, 148f, 34f), "REST (+8 HRS)", btnOn))
+            {
+                if (KenyaTimeOfDay.Instance != null)
+                    KenyaTimeOfDay.Instance.SetClockHour(Mathf.Repeat(KenyaTimeOfDay.Instance.CurrentHour + 8f, 24f), silent: false);
+                KenyaEts2RouteAdvisor.Instance?.RestoreFullRestAndComfort();
+                EnaCoachJourneyDirector.Instance?.RestoreMoodAfterRest();
+                IsReceiptOpen = false;
+                rig?.ShowHudToast("RESTED 8 HOURS — REFRESHED & READY FOR NEXT JOB [F9]!", 3.8f);
+            }
+            if (GUI.Button(new Rect(r.x + 168f, by, 166f, 34f), "NEXT JOB [F9]", btnAmber))
             {
                 IsReceiptOpen = false;
                 rig?.OpenJobBoard();
             }
-            if (GUI.Button(new Rect(r.x + 204f, by, 162f, 34f), "TRANSFER PARCELS", ParcelAccountKes > 0 ? btnOn : btnOff))
+            if (GUI.Button(new Rect(r.x + 340f, by, 140f, 34f), "TRANSFER EPH", ParcelAccountKes > 0 ? btnOn : btnOff))
                 TransferAllParcelsToBusAccount();
-            if (GUI.Button(new Rect(r.x + 374f, by, 150f, 34f), "CONTINUE", btnOff))
+            if (GUI.Button(new Rect(r.x + 486f, by, 100f, 34f), "CONTINUE", btnOff))
                 IsReceiptOpen = false;
         }
 
@@ -523,13 +577,13 @@ namespace KenyaStreetSim
                 lineTxt += $"  • {man.lines[i].count}x {man.lines[i].item.displayName} ({man.lines[i].item.weightKg * man.lines[i].count} kg) — <b>KES {man.lines[i].count * man.lines[i].item.feeKes:N0}</b>\n";
 
             string body =
-                $"<size=16><color=#FFD24A><b>STATION MANAGER — PARCEL OFFICE</b></color></size>\n" +
+                $"<size=16><color=#FFD24A><b>STATION MANAGER — EPH PARCEL OFFICE</b></color></size>\n" +
                 $"<size=11><color=#B8D4EE>{stName}</color></size>\n\n" +
-                $"<size=12>\"Karibu Captain! Here is today's regional parcel manifest\n({KenyaRegionalParcelCatalog.GetHubSpecialtyTag(hIdx)}):\"</size>\n\n" +
+                $"<size=12>\"Karibu Captain! Here is today's regional EPH parcel manifest\n({KenyaRegionalParcelCatalog.GetHubSpecialtyTag(hIdx)}):\"</size>\n\n" +
                 $"<size=11>{lineTxt}</size>\n" +
                 $"<size=12>Total Manifest: <b>{man.totalItems} parcels — KES {man.totalFeeKes:N0}</b> " +
-                (man.paidToParcelAccount ? "<color=#42FF7A><b>[PAID TO PARCEL A/C]</b></color>" : "<color=#FFD24A><b>[READY TO COLLECT]</b></color>") +
-                $"\nBUS A/C: <b>KES {busKes:N0}</b>   |   PARCEL A/C: <b>KES {ParcelAccountKes:N0}</b></size>";
+                (man.paidToParcelAccount ? "<color=#42FF7A><b>[PAID TO EPH PARCEL A/C]</b></color>" : "<color=#FFD24A><b>[READY TO COLLECT]</b></color>") +
+                $"\nBUS A/C: <b>KES {busKes:N0}</b>   |   EPH PARCEL A/C: <b>KES {ParcelAccountKes:N0}</b></size>";
             GUI.Box(r, body, panel);
             float by = r.y + mh - 46f;
             if (!man.paidToParcelAccount)

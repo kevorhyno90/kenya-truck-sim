@@ -58,6 +58,13 @@ namespace KenyaStreetSim
             activeDiners.Clear();
         }
 
+        private static void NotifyMeal(StreetGameLoop loop, string title, string sub = "")
+        {
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null) bridge.ShowDiscoveryBanner(title, sub, 4.2f);
+            else loop?.hud?.ShowToast(string.IsNullOrEmpty(sub) ? title : $"{title}  •  {sub}");
+        }
+
         private void Update()
         {
             // Animate friendly roadside Kenyan hotel greeters gesturing & pointing toward the eatery!
@@ -77,10 +84,14 @@ namespace KenyaStreetSim
             }
 
             var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.State != StreetGameLoop.RunState.Running || loop.ActiveVehicle == null) return;
-
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            var g7Bus = (bridge != null && bridge.bus != null) ? bridge.bus : null;
+            if (loop == null || loop.State != StreetGameLoop.RunState.Running) return;
             var veh = loop.ActiveVehicle;
-            Vector3 d = veh.transform.position - transform.position;
+            Transform playerTr = g7Bus != null ? g7Bus.transform : (veh != null ? veh.transform : null);
+            if (playerTr == null) return;
+
+            Vector3 d = playerTr.position - transform.position;
             d.y = 0f;
             float dist = d.magnitude;
 
@@ -95,10 +106,12 @@ namespace KenyaStreetSim
             }
             if (dist > parkRadius) return;
 
-            var doorSys = veh.GetComponent<KenyaVehicleDoorAndWipers>();
-            var cabin = veh.GetComponent<KenyaBusPassengerCabin>();
-            bool stopped = veh.SpeedKmh < 5.5f;
-            bool doorOpen = doorSys != null && doorSys.DoorOpen;
+            var doorSys = veh != null ? veh.GetComponent<KenyaVehicleDoorAndWipers>() : null;
+            var cabin = veh != null ? veh.GetComponent<KenyaBusPassengerCabin>() : null;
+            float spdKmh = g7Bus != null ? g7Bus.CurrentSpeedKmh : (veh != null ? veh.SpeedKmh : 0f);
+            bool stopped = spdKmh < 5.5f;
+            bool doorOpen = g7Bus != null ? g7Bus.DoorOpen : (doorSys != null && doorSys.DoorOpen);
+            string walkHint = g7Bus != null ? "CLICK WALK TO STEP OUT" : "PRESS [P] TO STEP OUT";
 
             if (promptCooldown > 0f) promptCooldown -= Time.deltaTime;
 
@@ -107,12 +120,12 @@ namespace KenyaStreetSim
                 case MealPhase.Idle:
                     if (stopped && doorOpen)
                     {
-                        Begin20SecondMealStop(veh, doorSys, cabin, loop);
+                        Begin20SecondMealStop(playerTr, veh, doorSys, cabin, loop);
                     }
                     else if (promptCooldown <= 0f)
                     {
                         promptCooldown = 5.5f;
-                        loop.hud?.ShowToast($"{hotelName}  •  STOP & OPEN DOOR [O] FOR 20-SEC PASSENGER MEAL & CHAI STOP!");
+                        NotifyMeal(loop, hotelName, "STOP & OPEN DOOR [O] FOR 20-SEC MEAL & CHAI STOP (+KES 750 • MOOD 100%)");
                     }
                     break;
 
@@ -129,7 +142,7 @@ namespace KenyaStreetSim
 
                     phaseTimer += Time.deltaTime;
                     float remaining = Mathf.Max(0f, mealDurationSeconds - phaseTimer);
-                    Vector3 doorWorld = doorSys != null ? doorSys.GetDoorWorldPoint() : veh.transform.position;
+                    Vector3 doorWorld = g7Bus != null ? BusStageZone.GetCoachDoorWorldPoint(playerTr, doorSys) : (doorSys != null ? doorSys.GetDoorWorldPoint() : playerTr.position);
 
                     float walkOutEnd = mealDurationSeconds * 0.24f;   // ~4.8s upright walk out to dining tables
                     float eatEnd     = mealDurationSeconds * 0.78f;   // ~10.8s dining & chai at tables -> ~4.4s walk back!
@@ -155,7 +168,7 @@ namespace KenyaStreetSim
                         phase = MealPhase.WaitCloseDoor;
                         promptCooldown = 0f;
                         KenyaStreetAudio.Instance?.PlayPickupBlip();
-                        loop.hud?.ShowToast($"{hotelName}: ALL PASSENGERS BACK ONBOARD! CLOSE DOOR [O] TO CONTINUE!");
+                        NotifyMeal(loop, $"{hotelName}: ALL BACK ONBOARD!", "CLOSE DOOR [O] TO CONTINUE JOURNEY");
                         return;
                     }
 
@@ -164,8 +177,8 @@ namespace KenyaStreetSim
                     {
                         toastTickTimer = 3.0f;
                         string act = phase == MealPhase.Disembarking ? "PASSENGERS WALKING OUT TO EATERY TABLES"
-                                   : (phase == MealPhase.Reboarding ? "PASSENGERS WALKING BACK TO BUS" : "PASSENGERS EATING NYAMA CHOMA & CHAI • PRESS [P] TO STEP OUT");
-                        loop.hud?.ShowToast($"{hotelName} ({Mathf.CeilToInt(remaining)}s): {act}");
+                                   : (phase == MealPhase.Reboarding ? "PASSENGERS WALKING BACK TO BUS" : $"NYAMA CHOMA & CHAI • {walkHint}");
+                        NotifyMeal(loop, $"{hotelName} ({Mathf.CeilToInt(remaining)}s)", act);
                     }
                     break;
 
@@ -176,7 +189,9 @@ namespace KenyaStreetSim
                         KenyaEts2RouteAdvisor.Instance?.RestoreFullRestAndComfort();
                         KenyaTimeOfDay.Instance?.SetClockHour(KenyaTimeOfDay.Instance.CurrentHour + 0.35f, silent: true);
                         loop.AwardBonusKes(hospitalityBonusKes, $"{hotelName} MEAL STOP COMPLETE");
+                        EnaCoachJourneyDirector.Instance?.OnMealStopCompleted(hotelName, hospitalityBonusKes);
                         KenyaStreetAudio.Instance?.PlayMilestoneSting();
+                        NotifyMeal(loop, "MEAL STOP COMPLETE!", $"{hotelName} • PAX MOOD 100% • +KES {hospitalityBonusKes:N0}");
                         loop.hud?.ShowMilestoneBanner(
                             "20-SEC MEAL STOP COMPLETE!",
                             $"{hotelName}  •  REST & COMFORT 100%  •  +KES {hospitalityBonusKes:N0}");
@@ -184,13 +199,13 @@ namespace KenyaStreetSim
                     else if (promptCooldown <= 0f)
                     {
                         promptCooldown = 4.0f;
-                        loop.hud?.ShowToast("PASSENGERS BACK ONBOARD — CLOSE DOOR [O] TO CONTINUE JOURNEY!");
+                        NotifyMeal(loop, "PASSENGERS BACK ONBOARD", "CLOSE DOOR [O] TO CONTINUE JOURNEY");
                     }
                     break;
             }
         }
 
-        private void Begin20SecondMealStop(KenyaStreetVehicle veh, KenyaVehicleDoorAndWipers doorSys, KenyaBusPassengerCabin cabin, StreetGameLoop loop)
+        private void Begin20SecondMealStop(Transform playerTr, KenyaStreetVehicle veh, KenyaVehicleDoorAndWipers doorSys, KenyaBusPassengerCabin cabin, StreetGameLoop loop)
         {
             CleanupDiners();
             phase = MealPhase.Disembarking;
@@ -199,28 +214,46 @@ namespace KenyaStreetSim
             savedOnboardBeforeMeal = cabin != null ? cabin.CurrentOnboardCount : 24;
 
             int dinerCount = Mathf.Clamp(savedOnboardBeforeMeal, 4, 6);
-            if (cabin != null)
+            Vector3 doorWorld = EnaCoachKenyaMapBridge.IsActiveMapBridge
+                ? BusStageZone.GetCoachDoorWorldPoint(playerTr, doorSys)
+                : (doorSys != null ? doorSys.GetDoorWorldPoint() : playerTr.position);
+            if (cabin != null) cabin.SetOnboardCount(Mathf.Max(0, savedOnboardBeforeMeal - dinerCount));
+
+            for (int i = 0; i < dinerCount; i++)
             {
-                cabin.SetOnboardCount(Mathf.Max(0, savedOnboardBeforeMeal - dinerCount));
-                Vector3 doorWorld = doorSys != null ? doorSys.GetDoorWorldPoint() : veh.transform.position;
-                // Spawn real UPRIGHT animated walking 3D passengers stepping out of the open bus door over to the outdoor tables!
-                for (int i = 0; i < dinerCount; i++)
-                {
-                    float tz = Mathf.Lerp(-7.6f, 7.6f, i / (float)Mathf.Max(1, dinerCount - 1));
-                    float tx = (i % 2 == 0) ? 2.4f : 3.9f;
-                    Vector3 tableWorld = transform.TransformPoint(new Vector3(tx, 0.30f, tz));
-                    Vector3 spawnPos = doorWorld + (veh.transform.forward * (i * 0.32f - 0.7f));
-                    spawnPos.y = transform.position.y + 0.08f;
-                    Transform diner = cabin.SpawnStandingRealPassenger(spawnPos, i * 17 + 5);
-                    if (diner != null)
-                    {
-                        activeDiners.Add((diner, tableWorld, i * 1.1f));
-                    }
-                }
+                float tz = Mathf.Lerp(-7.6f, 7.6f, i / (float)Mathf.Max(1, dinerCount - 1));
+                float tx = (i % 2 == 0) ? 2.4f : 3.9f;
+                Vector3 tableWorld = transform.TransformPoint(new Vector3(tx, 0.30f, tz));
+                Vector3 spawnPos = doorWorld + (playerTr.forward * (i * 0.32f - 0.7f));
+                spawnPos.y = transform.position.y + 0.08f;
+                Transform diner = cabin != null ? cabin.SpawnStandingRealPassenger(spawnPos, i * 17 + 5) : SpawnFallbackRealDiner(spawnPos, i);
+                if (diner != null) activeDiners.Add((diner, tableWorld, i * 1.1f));
             }
-            veh.PulseBoardingSpring(0.8f);
+            veh?.PulseBoardingSpring(0.8f);
             KenyaStreetAudio.Instance?.PlayPickupBlip();
-            loop.hud?.ShowToast($"{hotelName} (20s): PASSENGERS WALKING OUT TO EAT & DRINK — YOU CAN STEP OUT WITH [P]!");
+            NotifyMeal(loop, $"{hotelName} (20s MEAL STOP)", "PASSENGERS WALKING OUT FOR NYAMA CHOMA & CHAI!");
+        }
+
+        private static Transform SpawnFallbackRealDiner(Vector3 pos, int idx)
+        {
+            var pf = Resources.Load<GameObject>($"RealHumans/Kenya_Pax_Walking_{(idx % 6) + 1}")
+                  ?? Resources.Load<GameObject>("RealHumans/Kenya_Pax_Walking_1");
+            if (pf == null) return null;
+            var root = new GameObject($"MealDiner_{idx}");
+            root.transform.position = pos;
+            var vis = Instantiate(pf, root.transform, false);
+            vis.name = "DriverVisual";
+            foreach (var c in vis.GetComponentsInChildren<Collider>(true)) Destroy(c);
+            foreach (var r in vis.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (r is SkinnedMeshRenderer smr) smr.quality = SkinQuality.Bone2;
+            }
+            var ai = root.AddComponent<KenyaPedestrianAI>();
+            ai.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+            KenyaPedestrianAI.BindSkeletalBones(root, ai);
+            ai.SetLoaderState(active: true, walking: false, carrying: false, raiseHandAllClear: false);
+            return root.transform;
         }
 
         private void MoveDinersToward(bool useTable, Vector3 doorWorld)

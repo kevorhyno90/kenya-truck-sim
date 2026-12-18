@@ -186,8 +186,8 @@ namespace KenyaStreetSim
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 295f;
-            RenderSettings.fogEndDistance = 530f;
+            RenderSettings.fogStartDistance = 235f;
+            RenderSettings.fogEndDistance = 490f;
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
                 urp.supportsHDR = true;
@@ -537,7 +537,8 @@ namespace KenyaStreetSim
                 "Kenya_Narok_Tsavo_Wildlife_Crossings",
                 "Kenya_Rift_Volcanic_Cliffs",
                 "Kenya_Climbing_Lane_Signs",
-                "Kenya_CurveChevrons_And_GradeWarnings"
+                "Kenya_CurveChevrons_And_GradeWarnings",
+                "V10_WorldAddons"
             })
             {
                 var g = GameObject.Find(rootName);
@@ -668,6 +669,8 @@ namespace KenyaStreetSim
             trafficEntries.Clear();
             var trafficRoot = GameObject.Find("Kenya_Highway_LHT_Traffic");
             if (trafficRoot == null) return;
+            var antiGlareMpb = new MaterialPropertyBlock();
+            int smoothnessId = Shader.PropertyToID("_Smoothness");
             for (int i = 0; i < trafficRoot.transform.childCount; i++)
             {
                 Transform ch = trafficRoot.transform.GetChild(i);
@@ -675,10 +678,21 @@ namespace KenyaStreetSim
                 long tris = 0;
                 for (int k = 0; k < mrs.Length; k++)
                 {
-                    if (mrs[k] == null) continue;
-                    mrs[k].shadowCastingMode = ShadowCastingMode.Off;
-                    var mf = mrs[k].GetComponent<MeshFilter>();
+                    var mr = mrs[k];
+                    if (mr == null) continue;
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    var mf = mr.GetComponent<MeshFilter>();
                     if (mf != null && mf.sharedMesh != null) tris += mf.sharedMesh.GetIndexCount(0) / 3;
+                    // Clamp glossy traffic bodywork so player's headlights never cause blinding specular glare!
+                    var sm = mr.sharedMaterial;
+                    if (sm != null && sm.HasProperty(smoothnessId) && sm.GetFloat(smoothnessId) > 0.42f &&
+                        sm.name.IndexOf("glass", System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                        sm.name.IndexOf("window", System.StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        mr.GetPropertyBlock(antiGlareMpb);
+                        antiGlareMpb.SetFloat(smoothnessId, 0.38f);
+                        mr.SetPropertyBlock(antiGlareMpb);
+                    }
                 }
                 bool isSisterEna = ch.name.StartsWith("SisterENA_", System.StringComparison.Ordinal);
                 trafficEntries.Add(new TrafficRenderEntry
@@ -746,10 +760,16 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 2. AI Traffic visual + collider pool: nearest 14 within 260m (sister ENA coaches always clearly seen approaching!)
-            const float trafficDistSqr = 260f * 260f;
-            const float heavyDistSqr = 135f * 135f;
-            const int maxVisibleTraffic = 14;
+            // 2. AI Traffic visual + collider pool: push culling cleanly into horizon fog (440/480m) & protect forward-cone vehicles from popping!
+            const float trafficOnSqr = 440f * 440f;
+            const float trafficOffSqr = 480f * 480f;
+            const float heavyOnSqr = 210f * 210f;
+            const float heavyOffSqr = 245f * 245f;
+            const float fwdProtectSqr = 420f * 420f;
+            const int maxVisibleTraffic = 18;
+            Vector3 pFwd = bus.transform.forward;
+            pFwd.y = 0f;
+            if (pFwd.sqrMagnitude > 0.0001f) pFwd.Normalize();
             trafficSortBuf.Clear();
             for (int i = 0; i < trafficEntries.Count; i++)
             {
@@ -762,8 +782,16 @@ namespace KenyaStreetSim
                 float d2 = dx * dx + dz * dz;
                 // Never pop a hidden vehicle ON directly inside the player's coach footprint (< 12m)!
                 if (!te.lastOn && d2 < 12f * 12f) continue;
-                if (d2 <= (te.isUltraHeavy ? heavyDistSqr : trafficDistSqr))
+                float limSqr = te.isUltraHeavy ? (te.lastOn ? heavyOffSqr : heavyOnSqr) : (te.lastOn ? trafficOffSqr : trafficOnSqr);
+                if (d2 <= limSqr)
                     trafficSortBuf.Add((i, d2));
+                // Keep any currently visible vehicle inside the forward cone (< 420m) from ever popping off mid-sight!
+                if (te.lastOn && d2 > 1f && d2 < fwdProtectSqr)
+                {
+                    float invD = 1f / Mathf.Sqrt(d2);
+                    if ((dx * pFwd.x + dz * pFwd.z) * invD > 0.35f)
+                        trafficKeepFlags[i] = true;
+                }
             }
             trafficSortBuf.Sort((a, b) => a.d2.CompareTo(b.d2));
             int keepCount = Mathf.Min(maxVisibleTraffic, trafficSortBuf.Count);
@@ -963,9 +991,11 @@ namespace KenyaStreetSim
             discoveryBoxStyle = new GUIStyle(GUI.skin.box)
             {
                 richText = true,
+                wordWrap = true,
                 alignment = TextAnchor.MiddleCenter,
-                fontSize = 14,
-                normal = { textColor = Color.white, background = MakeTex(new Color(0.04f, 0.08f, 0.14f, 0.88f)) }
+                fontSize = 13,
+                padding = new RectOffset(10, 10, 4, 4),
+                normal = { textColor = Color.white, background = MakeTex(new Color(0.04f, 0.08f, 0.14f, 0.90f)) }
             };
             gatewayBtnStyle = new GUIStyle(GUI.skin.button)
             {
@@ -993,8 +1023,9 @@ namespace KenyaStreetSim
                     ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiEntryName
                     : "NAIROBI CBD • KICC • EXPRESSWAY";
                 float gw = 496f;
+                string enterHint = (BusStageZone.AnyPlayerInsideStage || EnaDriverWalkController.IsOnFootStatic) ? "CLICK TO ENTER" : "[ENTER]";
                 if (GUI.Button(new Rect(Screen.width - gw - 12f, rightY, gw, 34f),
-                    $"<size=11><color=#FFE066><b>ENTER 1:1 NAIROBI MAP</b></color> ({entryLabel}) • [ENTER]</size>", gatewayBtnStyle))
+                    $"<size=11><color=#FFE066><b>ENTER 1:1 NAIROBI MAP</b></color> ({entryLabel}) • {enterHint}</size>", gatewayBtnStyle))
                 {
                     EnterFullNairobiCityNow(jumpIdx);
                 }
@@ -1005,7 +1036,7 @@ namespace KenyaStreetSim
             if (discoveryTimer > 0f && !string.IsNullOrEmpty(discoveryTitle))
             {
                 float w = 496f;
-                GUI.Box(new Rect(Screen.width - w - 12f, rightY, w, 46f),
+                GUI.Box(new Rect(Screen.width - w - 12f, rightY, w, 58f),
                     $"<size=11><color=#42E8FF><b>{discoveryTitle}</b></color></size>\n<size=10><color=#DCEBF6>{discoverySub}</color></size>", discoveryBoxStyle);
             }
         }

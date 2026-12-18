@@ -90,6 +90,7 @@ namespace KenyaStreetSim
             Add("ENA-403", 23, 46, "B1 Border Express (Kisumu • Busia)",                 "11:30 AM", 32, 18,  5200);
             Add("ENA-501", 13,  0, "A1 -> B3 (Rongo • Kisii • Narok • Nairobi)",         "07:00 AM", 42, 22, 10400);
             Add("ENA-502", 46,  0, "B1 -> A104 (Kisumu • Kericho • Nakuru • Nairobi)",   "07:15 AM", 39, 24, 11500);
+            Add("ENA-503", 13, 38, "A1 -> B3 -> A109 (Kisii • Keroka • Bomet • Narok • Nairobi • Voi • Mombasa)", "04:30 PM", 44, 28, 19500);
             Add("ENA-601", 32,  0, "A104 Rift Express (Naivasha • Mai Mahiu • Nairobi)", "10:15 AM", 37, 11,  5900, false);
             Add("ENA-602", 35,  0, "A104 (Timboroa • Salgaa • Nakuru • Nairobi)",        "08:45 AM", 40, 15,  8600, false);
             return catalog;
@@ -112,14 +113,19 @@ namespace KenyaStreetSim
                 BusStageZone.ClearActiveInsideStage();
                 EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
                 EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
+                EnaCoachPassengerManifest.Instance?.CloseAll();
+                EnaCoachPassengerManifest.Instance?.GenerateForRoute(loop.ActiveRoute.stopHubIndices, $"[{job.code}] {job.title}");
+                EnaCoachPassengerManifest.Instance?.SyncVisualCabinOccupancy();
                 EnaCoachUpgradeAndEconomy.Instance?.RefreshCurrentManifestForActiveHub();
                 var bridge = EnaCoachKenyaMapBridge.Instance;
                 if (bridge != null && bridge.bus != null)
                 {
                     bridge.bus.SetParkedInStationEngineOff();
+                    EnaCoachJourneyDirector.ApplyDepartureTimeMode(bridge.rig, bridge.bus);
                     string cargoTag = KenyaRegionalParcelCatalog.GetHubSpecialtyTag(job.startHub);
+                    string nightNote = EnaCoachJourneyDirector.SelectedDepartureTimeMode == 2 ? " • NIGHT-RUNNER +30%" : "";
                     bridge.ShowDiscoveryBanner(
-                        $"JOB {job.code}: {job.title}",
+                        $"JOB {job.code}: {job.title}{nightNote}",
                         $"Pay KES {job.payoutKes:N0} on arrival • Cargo: {cargoTag} • [O] Door [Y] Bay [U] Engine",
                         6.2f);
                 }

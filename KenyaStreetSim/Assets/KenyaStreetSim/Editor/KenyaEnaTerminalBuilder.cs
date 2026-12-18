@@ -278,6 +278,13 @@ namespace KenyaStreetSim.Editor
             rTmp.fontSizeMin = 0.45f;
             rTmp.fontSizeMax = 1.60f;
 
+            var wiperNormal = new Vector3(0f, 0.378f, 0.926f).normalized;
+            foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null) continue;
+                if (t.name == "Wiper_L") t.localRotation *= Quaternion.AngleAxis( 66f, wiperNormal);
+                else if (t.name == "Wiper_R") t.localRotation *= Quaternion.AngleAxis(-66f, wiperNormal);
+            }
             foreach (var mr in inst.GetComponentsInChildren<MeshRenderer>(true))
             {
                 mr.shadowCastingMode = ShadowCastingMode.Off;
@@ -351,13 +358,13 @@ namespace KenyaStreetSim.Editor
             var urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
             var matEnaOrange = MakeMat("ENA_Term_Orange", urpLit, new Color(0.92f, 0.36f, 0.04f, 1f), 0.42f, 0.06f);
             var matEnaNavy   = MakeMat("ENA_Term_Navy",   urpLit, new Color(0.08f, 0.14f, 0.28f, 1f), 0.34f, 0.10f);
-            var matWallCream = MakeMat("ENA_Term_Cream",  urpLit, new Color(0.93f, 0.91f, 0.87f, 1f), 0.18f, 0.00f);
+            var matWallCream = MakeMat("ENA_Term_Cream",  urpLit, new Color(0.82f, 0.80f, 0.76f, 1f), 0.10f, 0.00f);
             var matBenchWood = MakeMat("ENA_Term_Wood",   urpLit, new Color(0.42f, 0.26f, 0.14f, 1f), 0.26f, 0.02f);
             var matParcel    = MakeMat("ENA_Term_Parcel", urpLit, new Color(0.72f, 0.52f, 0.30f, 1f), 0.14f, 0.00f);
             var matDarkTrim  = MakeMat("ENA_Term_Dark",   urpLit, new Color(0.11f, 0.12f, 0.14f, 1f), 0.28f, 0.12f);
-            var matNeonGreen = MakeMat("ENA_Term_NeonGreen", urpLit, new Color(0.08f, 1.00f, 0.38f, 1f), 0.65f, 0.05f, new Color(0.08f, 1.00f, 0.38f) * 2.4f);
-            var matBayPad    = MakeMat("ENA_Term_BayPad", urpLit, new Color(0.16f, 0.21f, 0.19f, 1f), 0.24f, 0.02f);
-            var matFenceWall = MakeMat("ENA_Term_Fence",  urpLit, new Color(0.76f, 0.74f, 0.70f, 1f), 0.18f, 0.02f);
+            var matNeonGreen = MakeMat("ENA_Term_NeonGreen", urpLit, new Color(0.10f, 0.84f, 0.38f, 1f), 0.45f, 0.05f, new Color(0.08f, 0.72f, 0.32f) * 1.3f);
+            var matBayPad    = MakeMat("ENA_Term_BayPad", urpLit, new Color(0.12f, 0.18f, 0.15f, 1f), 0.18f, 0.02f);
+            var matFenceWall = MakeMat("ENA_Term_Fence",  urpLit, new Color(0.64f, 0.63f, 0.60f, 1f), 0.08f, 0.00f);
             var matSafetyYel = MakeMat("ENA_Term_SafetyYel", urpLit, new Color(0.95f, 0.76f, 0.08f, 1f), 0.28f, 0.02f);
             var matPlanterGr = MakeMat("ENA_Term_Planter", urpLit, new Color(0.18f, 0.42f, 0.16f, 1f), 0.12f, 0.00f);
             var matLampWarm  = MakeMat("ENA_Term_FloodGlow", urpLit, new Color(1.00f, 0.95f, 0.80f, 1f), 0.80f, 0.00f, new Color(1.00f, 0.92f, 0.72f) * 1.6f);
@@ -471,7 +478,7 @@ namespace KenyaStreetSim.Editor
             // Open-corner rear/side perimeter walls (stop at X = +8.0 so the front corners X = +8..+22 are 100% open & flared!)
             Box("WallNorth", root, new Vector3(-7.0f, 1.25f,  48.0f), new Vector3(30f, 2.3f, 0.55f), matFence, collider: true);
             Box("WallNorthBanner", root, new Vector3(0.5f, 1.55f, 47.62f), new Vector3(13.5f, 1.15f, 0.14f), matNavy, collider: false);
-            Sign("WallNorthBannerTxt", root, "ENA COACH  •  EXIT RIGHT  >>", new Vector3(0.5f, 1.55f, 47.48f), new Vector2(12.8f, 0.95f), 3.4f, new Color(1f, 0.88f, 0.28f), Quaternion.Euler(0f, 180f, 0f));
+            Sign("WallNorthBannerTxt", root, "ENA COACH  •  EXIT RIGHT  >>", new Vector3(0.5f, 1.55f, 47.46f), new Vector2(12.8f, 0.95f), 3.4f, new Color(1f, 0.88f, 0.28f), Quaternion.identity);
             Box("WallSouth", root, new Vector3(-7.0f, 1.25f, -48.0f), new Vector3(30f, 2.3f, 0.55f), matFence, collider: true);
             // Low landscaped center frontage planter island between GateIN & GateOUT (NO high solid wall blocking sightlines!)
             Box("FrontPlanterCurb", root, new Vector3(21.1f, 0.36f, 0f), new Vector3(1.1f, 0.52f, 34f), matFence, collider: true);
@@ -625,7 +632,7 @@ namespace KenyaStreetSim.Editor
             // Open-corner low end walls (stop at X = +2.0 so entire front X = +2..+15 is 100% open & corner-free! NO WallFrontMid!)
             Box("WallNorth", root, new Vector3(-6.5f, 0.95f,  32.0f), new Vector3(17f, 1.7f, 0.45f), matFence, collider: true);
             Box("WallNorthBanner", root, new Vector3(-1.8f, 1.20f, 31.68f), new Vector3(7.2f, 0.80f, 0.12f), matNavy, collider: false);
-            Sign("WallNorthBannerTxt", root, "EXIT RIGHT >>", new Vector3(-1.8f, 1.20f, 31.56f), new Vector2(6.8f, 0.65f), 2.8f, new Color(1f, 0.88f, 0.28f), Quaternion.Euler(0f, 180f, 0f));
+            Sign("WallNorthBannerTxt", root, "EXIT RIGHT >>", new Vector3(-1.8f, 1.20f, 31.54f), new Vector2(6.8f, 0.65f), 2.8f, new Color(1f, 0.88f, 0.28f), Quaternion.identity);
             Box("WallSouth", root, new Vector3(-6.5f, 0.95f, -32.0f), new Vector3(17f, 1.7f, 0.45f), matFence, collider: true);
 
             // Named GateIN & GateOUT with slim 18m-wide overhead arches (zero post colliders!) so GPS routes into ALL 47 towns!
@@ -680,10 +687,10 @@ namespace KenyaStreetSim.Editor
             AddGuide("BayLineB", new(center.x, yLine, center.z - halfL), new(halfW * 2f + 0.24f, 0.03f, 0.24f));
             for (int sx = -1; sx <= 1; sx += 2)
                 for (int sz = -1; sz <= 1; sz += 2)
-                    AddGuide($"BayPost_{sx}_{sz}", new(center.x + sx * (halfW + 0.12f), center.y + 0.85f, center.z + sz * (halfL + 0.12f)), new(0.18f, 1.70f, 0.18f));
+                    AddGuide($"BayPost_{sx}_{sz}", new(center.x + sx * (halfW + 0.12f), center.y + 0.52f, center.z + sz * (halfL + 0.12f)), new(0.09f, 1.05f, 0.09f));
             zone.bayGuideRenderers = guides.ToArray();
 
-            var beacon = Box("StageBeaconDiamond", root, new(center.x, center.y + 5.8f, center.z), new(1.15f, 1.15f, 1.15f), matNeon, collider: false);
+            var beacon = Box("StageBeaconDiamond", root, new(center.x, center.y + 5.8f, center.z), new(0.58f, 0.58f, 0.58f), matNeon, collider: false);
             beacon.transform.localRotation = Quaternion.Euler(45f, 45f, 45f);
             zone.beaconVisual = beacon.transform;
 
@@ -891,8 +898,8 @@ namespace KenyaStreetSim.Editor
             Box("PostL", g, new(0f, 3.4f, -halfW), new(0.50f, 6.8f, 0.50f), matSteel, collider: false);
             Box("PostR", g, new(0f, 3.4f,  halfW), new(0.50f, 6.8f, 0.50f), matSteel, collider: false);
             Box("Beam",  g, new(0f, 6.45f, 0f),    new(0.65f, 1.15f, clearWidth + 0.8f), matBeam, collider: false);
-            Sign("TxtOut", g, label, new( 0.38f, 6.45f, 0f), new(clearWidth - 1.5f, 0.98f), 3.6f, Color.white, Quaternion.Euler(0f, -90f, 0f));
-            Sign("TxtIn",  g, label, new(-0.38f, 6.45f, 0f), new(clearWidth - 1.5f, 0.98f), 3.6f, Color.white, Quaternion.Euler(0f,  90f, 0f));
+            Sign("TxtOut", g, label, new( 0.42f, 6.45f, 0f), new(clearWidth - 1.5f, 0.98f), 4.0f, Color.white, Quaternion.Euler(0f, -90f, 0f));
+            Sign("TxtIn",  g, label, new(-0.42f, 6.45f, 0f), new(clearWidth - 1.5f, 0.98f), 4.0f, Color.white, Quaternion.Euler(0f,  90f, 0f));
         }
 
         private static void BuildAdvancePylon(Transform root, Vector3 localPos, Material matOrange, Material matNavy, Material matSteel)

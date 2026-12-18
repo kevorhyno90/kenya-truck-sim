@@ -29,6 +29,7 @@ namespace KenyaStreetSim
         private Texture2D chevronTex;
         private int lastAppliedRoute = int.MinValue;
         private int lastCustomRev = -1;
+        private bool lastFreeRoam = false;
 
         private void Awake()
         {
@@ -63,7 +64,10 @@ namespace KenyaStreetSim
             }
 
             var loop = StreetGameLoop.Instance;
-            if (loop != null && (loop.ActiveRouteIndex != lastAppliedRoute || KenyaRouteCatalog.CustomRouteRevision != lastCustomRev))
+            bool roamNow = EnaCoachKenyaMapBridge.IsActiveMapBridge
+                ? EnaCoachJourneyDirector.IsFreeRoamMode
+                : (loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya);
+            if (roamNow != lastFreeRoam || (loop != null && (loop.ActiveRouteIndex != lastAppliedRoute || KenyaRouteCatalog.CustomRouteRevision != lastCustomRev)))
             {
                 ApplyForCurrentRoute(force: false);
             }
@@ -73,11 +77,14 @@ namespace KenyaStreetSim
         {
             var loop = StreetGameLoop.Instance;
             int routeIdx = loop != null ? loop.ActiveRouteIndex : 0;
-            // Keep the full connected Kenya highway network open when driving the owned ENA Coach (no artificial cut-off walls!)
-            bool freeRoam = EnaCoachKenyaMapBridge.IsActiveMapBridge || (loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya);
-            if (!force && routeIdx == lastAppliedRoute && KenyaRouteCatalog.CustomRouteRevision == lastCustomRev) return;
+            // In Job mode, close off-route highway branches with glowing NFS barriers; in Free Roam mode, open ALL Kenya roads!
+            bool freeRoam = EnaCoachKenyaMapBridge.IsActiveMapBridge
+                ? EnaCoachJourneyDirector.IsFreeRoamMode
+                : (loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya);
+            if (!force && freeRoam == lastFreeRoam && routeIdx == lastAppliedRoute && KenyaRouteCatalog.CustomRouteRevision == lastCustomRev) return;
             lastAppliedRoute = routeIdx;
             lastCustomRev = KenyaRouteCatalog.CustomRouteRevision;
+            lastFreeRoam = freeRoam;
 
             for (int i = 0; i < branchBarriers.Count; i++)
             {

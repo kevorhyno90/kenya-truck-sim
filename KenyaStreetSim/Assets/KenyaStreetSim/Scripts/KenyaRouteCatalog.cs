@@ -51,9 +51,9 @@ namespace KenyaStreetSim
                 id = 1,
                 shortName = "MIGORI – NAROK – NAIROBI – MOMBASA (4:30 PM)",
                 fullTitle = "Epic Cross-Kenya Coach Expedition (Evening → Morning)",
-                highwaySummary = "Migori → Kisii → Bomet → Narok [Hotel Meal Stop] → Nairobi → Emali → Mtito Andei → Voi → Mombasa",
+                highwaySummary = "Migori → Kisii → Keroka → Kaplong → Bomet → Narok [Hotel] → Nairobi → Emali → Mtito Andei → Voi → Mariakani → Mombasa",
                 kind = RouteKind.BusPassenger,
-                stopHubIndices = new[] { 13, 9, 4, 3, 0, 42, 36, 37, 45, 38 },
+                stopHubIndices = new[] { 13, 9, 8, 5, 4, 3, 0, 42, 36, 37, 45, 38 },
                 highwayIndices = new[] { 1, 7, 0, 14 },
                 bonusKes = 16500,
                 departureHour24 = 16.5f, // Classic Kenyan Migori-Mombasa 4:30 PM departure!
@@ -281,6 +281,22 @@ namespace KenyaStreetSim
             if (startHubIdx == endHubIdx)
                 endHubIdx = (startHubIdx + 1) % n;
 
+            // If start & end match a curated flagship route (e.g. Migori -> Mombasa), preserve its exact authentic stop list!
+            for (int r = 0; r < Routes.Length; r++)
+            {
+                var st = Routes[r].stopHubIndices;
+                if (Routes[r].kind == RouteKind.BusPassenger && st != null && st.Length >= 2 &&
+                    st[0] == startHubIdx && st[st.Length - 1] == endHubIdx)
+                {
+                    var matched = Routes[r];
+                    matched.id = CustomRouteId;
+                    CustomActiveRoute = matched;
+                    HasCustomRoute = true;
+                    CustomRouteRevision++;
+                    return CustomActiveRoute;
+                }
+            }
+
             float[] dist = new float[n];
             int[] prev = new int[n];
             int[] prevHwy = new int[n];
@@ -335,11 +351,11 @@ namespace KenyaStreetSim
                 hwys.Add(0);
             }
 
-            // Keep stop list brisk and enjoyable (max 9 stops including exact Start & exact End town!)
-            if (stops.Count > 9)
+            // Keep stop list authentic and enjoyable (max 12 stops including exact Start & exact End town!)
+            if (stops.Count > 12)
             {
-                var trimmed = new List<int>(9) { stops[0] };
-                int inner = 7;
+                var trimmed = new List<int>(12) { stops[0] };
+                int inner = 10;
                 for (int k = 1; k <= inner; k++)
                 {
                     int idx = Mathf.RoundToInt((float)k / (inner + 1) * (stops.Count - 1));

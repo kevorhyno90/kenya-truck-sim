@@ -65,6 +65,22 @@ namespace KenyaStreetSim
         }
 
         private static readonly List<KenyaSplineTraffic> ActiveTraffic = new List<KenyaSplineTraffic>(96);
+
+        public static KenyaSplineTraffic FindNearestSisterCoach(Vector3 worldPos, float maxDist)
+        {
+            KenyaSplineTraffic best = null;
+            float bestSq = maxDist * maxDist;
+            for (int i = 0; i < ActiveTraffic.Count; i++)
+            {
+                var c = ActiveTraffic[i];
+                if (c == null || !c.isEnaSisterCoach || !c.gameObject.activeInHierarchy) continue;
+                Vector3 d = c.transform.position - worldPos;
+                d.y = 0f;
+                float sq = d.sqrMagnitude;
+                if (sq <= bestSq) { bestSq = sq; best = c; }
+            }
+            return best;
+        }
         private static List<OutgoingEdge>[] roundaboutExits;
         private static int globalRouteCounter;
         private static int nextTrafficUid;
@@ -944,26 +960,28 @@ namespace KenyaStreetSim
             if (Time.time - lastGlobalRecycleTime < 0.85f) return false;
 
             var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.State != StreetGameLoop.RunState.Running || loop.ActiveVehicle == null) return false;
-            Vector3 pPos = loop.ActiveVehicle.transform.position;
-            Vector3 pFwd = loop.ActiveVehicle.transform.forward;
+            var bridgeBus = EnaCoachKenyaMapBridge.IsActiveMapBridge ? EnaCoachKenyaMapBridge.Instance?.bus : null;
+            Transform playerTr = bridgeBus != null ? bridgeBus.transform : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.transform : null);
+            if (loop == null || loop.State != StreetGameLoop.RunState.Running || playerTr == null) return false;
+            Vector3 pPos = playerTr.position;
+            Vector3 pFwd = playerTr.forward;
 
             // Only recycle if THIS AI car is genuinely far (>540m) away from the player
             float myD2 = FlatDistSqr(transform.position, pPos);
             if (myD2 < 540f * 540f) return false;
 
-            // Count how many AI vehicles are currently visible near the player (target 20 lively vehicles in view!)
+            // Count how many AI vehicles are currently visible near the player (target 24 lively vehicles!)
             int nearCount = 0;
             for (int i = 0; i < ActiveTraffic.Count; i++)
             {
                 var a = ActiveTraffic[i];
-                if (a != null && a.visualsVisible && FlatDistSqr(a.transform.position, pPos) < 380f * 380f)
+                if (a != null && a.visualsVisible && FlatDistSqr(a.transform.position, pPos) < 480f * 480f)
                     nearCount++;
             }
-            if (nearCount >= 20) return false;
+            if (nearCount >= 24) return false;
 
-            // Pick a target road anchor 165m..320m ahead of the player's bus!
-            float aheadM = 165f + ((trafficUid * 37 + globalRouteCounter * 23) % 155);
+            // Pick a target road anchor strictly inside horizon fog (410m..560m ahead) so ZERO cars pop into view!
+            float aheadM = 410f + ((trafficUid * 37 + globalRouteCounter * 23) % 150);
             Vector3 probe = pPos + pFwd * aheadM;
             int bestH = -1;
             float bestD = 95f;
@@ -1000,7 +1018,7 @@ namespace KenyaStreetSim
             float targetDist = chosenFwd ? bestArc : Mathf.Max(10f, totalLength - bestArc);
             targetDist = Mathf.Clamp(targetDist, 15f, totalLength - 15f);
             EvaluateWheelbasePose(targetDist, out Vector3 candPos, out Quaternion candRot);
-            if (FlatDistSqr(candPos, pPos) < 120f * 120f) return false;
+            if (FlatDistSqr(candPos, pPos) < 380f * 380f) return false;
             if (WouldOverlapOtherAi(candPos, candRot)) return false;
 
             currentDist = targetDist;
@@ -1013,14 +1031,16 @@ namespace KenyaStreetSim
 
         private void UpdateDistanceLod()
         {
+            var bridgeBus = EnaCoachKenyaMapBridge.IsActiveMapBridge ? EnaCoachKenyaMapBridge.Instance?.bus : null;
             var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.ActiveVehicle == null) return;
-            Vector3 pPos = loop.ActiveVehicle.transform.position;
+            Transform playerTr = bridgeBus != null ? bridgeBus.transform : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.transform : null);
+            if (playerTr == null) return;
+            Vector3 pPos = playerTr.position;
             float dx = transform.position.x - pPos.x;
             float dz = transform.position.z - pPos.z;
             float d2 = dx * dx + dz * dz;
 
-            bool wantVisible = visualsVisible ? (d2 <= 410f * 410f) : (d2 <= 360f * 360f);
+            bool wantVisible = visualsVisible ? (d2 <= 620f * 620f) : (d2 <= 560f * 560f);
             if (wantVisible == visualsVisible) return;
 
             // Never pop a hidden AI vehicle's collider ON directly inside/underneath the player's coach!
@@ -1339,10 +1359,13 @@ namespace KenyaStreetSim
             float combinedLen = vehicleHalfLength + playerHalfLen;
             bool isOncoming = headingDot < -0.50f;
 
-            // 1) Sister ENA Coach friendly passing air-horn salute & headlight greeting flash!
-            if (isEnaSisterCoach && dist < 82f && dist < lastPlayerDist + 1.2f &&
+            // 1) Sister ENA Coach friendly passing air-horn salute & headlight greeting flash (BOTH oncoming AND same-direction overtaking!)
+            bool oncomingSalute = isOncoming && dist < 82f && dist < lastPlayerDist + 1.2f &&
                 forwardDot > -8f && forwardDot < 78f && lateralDist >= 1.5f && lateralDist <= 18.0f &&
-                Time.time - lastEnaSaluteTime > 14f && (pSpeedMs > 1.2f || currentSpeed > 1.2f))
+                (pSpeedMs > 1.2f || currentSpeed > 1.2f);
+            bool overtakeSalute = headingDot > 0.50f && dist < 44f &&
+                lateralDist >= 1.5f && lateralDist <= 10.5f && Mathf.Abs(pSpeedMs - currentSpeed) > 1.0f;
+            if (isEnaSisterCoach && (oncomingSalute || overtakeSalute) && Time.time - lastEnaSaluteTime > 14f)
             {
                 lastEnaSaluteTime = Time.time;
                 enaGreetFlashTimer = 1.15f;
