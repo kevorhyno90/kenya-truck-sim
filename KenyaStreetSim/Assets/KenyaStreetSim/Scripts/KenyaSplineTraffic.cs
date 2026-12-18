@@ -1359,11 +1359,11 @@ namespace KenyaStreetSim
             float combinedLen = vehicleHalfLength + playerHalfLen;
             bool isOncoming = headingDot < -0.50f;
 
-            // 1) Sister ENA Coach friendly passing air-horn salute & headlight greeting flash (BOTH oncoming AND same-direction overtaking!)
-            bool oncomingSalute = isOncoming && dist < 82f && dist < lastPlayerDist + 1.2f &&
-                forwardDot > -8f && forwardDot < 78f && lateralDist >= 1.5f && lateralDist <= 18.0f &&
-                (pSpeedMs > 1.2f || currentSpeed > 1.2f);
-            bool overtakeSalute = headingDot > 0.50f && dist < 44f &&
+            // 1) Sister ENA Coach friendly passing air-horn salute & headlight greeting flash (only when actively driving on the road — never while parked in a station!)
+            bool playerDriving = !BusStageZone.AnyPlayerInsideStage && pSpeedMs > 1.8f;
+            bool oncomingSalute = playerDriving && isOncoming && dist < 82f && dist < lastPlayerDist + 1.2f &&
+                forwardDot > -8f && forwardDot < 78f && lateralDist >= 1.5f && lateralDist <= 18.0f;
+            bool overtakeSalute = playerDriving && headingDot > 0.50f && dist < 44f &&
                 lateralDist >= 1.5f && lateralDist <= 10.5f && Mathf.Abs(pSpeedMs - currentSpeed) > 1.0f;
             if (isEnaSisterCoach && (oncomingSalute || overtakeSalute) && Time.time - lastEnaSaluteTime > 14f)
             {
@@ -1384,7 +1384,7 @@ namespace KenyaStreetSim
             if (isOncoming && forwardDot > 4f && forwardDot < 95f && lateralDist < 4.05f && (currentSpeed > 0.8f || forwardDot < 34f))
             {
                 wrongWayFlashTimer = 1.25f;
-                if (forwardDot < 72f && Time.time - lastWrongWayBeepTime > 4.5f)
+                if (!BusStageZone.AnyPlayerInsideStage && forwardDot < 72f && Time.time - lastWrongWayBeepTime > 4.5f)
                 {
                     lastWrongWayBeepTime = Time.time;
                     PlayTrafficWarningBeep(transform.position, vehicleHalfLength > 4.5f ? 0.92f : 1.48f, 0.42f);

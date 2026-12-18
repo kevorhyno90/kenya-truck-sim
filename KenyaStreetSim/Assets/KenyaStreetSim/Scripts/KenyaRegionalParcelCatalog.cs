@@ -57,10 +57,14 @@ namespace KenyaStreetSim
         {
             public int originHub;
             public string originName;
+            public int destinationHub = -1;
+            public string destinationName;
             public readonly List<(CargoItemDef item, int count)> lines = new(6);
             public int totalItems;
             public int totalFeeKes;
             public string shortSummary;
+            public bool loadedOnBus;
+            public bool delivered;
             public bool paidToParcelAccount;
         }
 

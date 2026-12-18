@@ -177,10 +177,20 @@ namespace KenyaStreetSim
         public void RepairCondition(float amount = 100f) => conditionPercent = Mathf.Clamp(conditionPercent + Mathf.Max(0f, amount), 0f, 100f);
         public void SetFuelPercent(float v) => fuelPercent = Mathf.Clamp(v, 0f, 100f);
         public void SetConditionPercent(float v) => conditionPercent = Mathf.Clamp(v, 0f, 100f);
+        public void SetDoorOpen(bool open) => doorOpen = open;
         public void SetLuggageOpen(bool open) => luggageOpen = open;
         public void SetParkingBrake(bool on) { parkingBrakeOn = on; if (on) cruiseControlOn = false; }
-        public void SetLightStage(int stage) { lightStage = Mathf.Clamp(stage, 0, 2); headlightsOn = lightStage >= 2; }
-        public void SetCabinLights(bool on) => cabinLightsOn = on;
+        public void SetLightStage(int stage)
+        {
+            if (stage > 0 && !IsElectricalPowerOn) return;
+            lightStage = Mathf.Clamp(stage, 0, 2);
+            headlightsOn = lightStage >= 2;
+        }
+        public void SetCabinLights(bool on)
+        {
+            if (on && !IsElectricalPowerOn) return;
+            cabinLightsOn = on;
+        }
         public bool IsHornHeldNow => isHornHeldNow;
 
         public void ApplyUpgradeModifiers(bool stage2Engine, bool twinTank, bool reinforcedChassis, bool ceramicCoat)
@@ -207,13 +217,36 @@ namespace KenyaStreetSim
             dirtPercent = 0f;
         }
 
+        private void TurnOffAllElectricalAccessories()
+        {
+            lightStage = 0;
+            headlightsOn = false;
+            cabinLightsOn = false;
+            wipersOn = false;
+            indicatorState = 0;
+            retarderStage = 0;
+            cruiseControlOn = false;
+            isHornHeldNow = false;
+        }
+
+        private bool RequireElectricalPower()
+        {
+            if (IsElectricalPowerOn) return true;
+            if (engineOffPromptCooldown <= 0f)
+            {
+                engineOffPromptCooldown = 2.4f;
+                GetComponent<EnaCoachG7RigController>()?.ShowHudToast("BUS IS OFF — PRESS [U] TO START ENGINE", 2.4f);
+            }
+            return false;
+        }
+
         public void SetParkedInStationEngineOff()
         {
             engineRunning = false;
             isCranking = false;
             crankTimer = 0f;
             parkingBrakeOn = true;
-            cruiseControlOn = false;
+            TurnOffAllElectricalAccessories();
             fuelPedal01 = 0f;
             engineRpm = 0f;
             currentAutoGear = 1;
@@ -229,6 +262,7 @@ namespace KenyaStreetSim
                 busRigidbody.linearVelocity = Vector3.zero;
                 busRigidbody.angularVelocity = Vector3.zero;
             }
+            GetComponent<VolvoBusAudioDriver>()?.SyncEngineStateSilently();
         }
         public void SetEngineRunningDirectly(bool on)
         {
@@ -236,6 +270,7 @@ namespace KenyaStreetSim
             isCranking = false;
             crankTimer = 0f;
             parkingBrakeOn = !on;
+            if (!on) TurnOffAllElectricalAccessories();
             engineRpm = on ? 680f : 0f;
             gearLabel = on ? "N" : "P";
         }
@@ -260,6 +295,8 @@ namespace KenyaStreetSim
         public bool ParkingBrakeOn => parkingBrakeOn;
         public bool EngineRunning => engineRunning;
         public bool IsCranking => isCranking;
+        public bool IsElectricalPowerOn => engineRunning || isCranking;
+        public float CrankProgress01 => isCranking ? Mathf.Clamp01(1f - crankTimer / 1.90f) : (engineRunning ? 1f : 0f);
         public int RetarderStage => retarderStage;
         public bool CruiseControlOn => cruiseControlOn;
         public float CruiseTargetKmh => cruiseTargetKmh;
@@ -275,8 +312,9 @@ namespace KenyaStreetSim
             if (engineRunning)
             {
                 engineRunning = false;
-                cruiseControlOn = false;
+                TurnOffAllElectricalAccessories();
                 fuelPedal01 = 0f;
+                engineRpm = 0f;
             }
             else
             {
@@ -309,27 +347,29 @@ namespace KenyaStreetSim
         }
         public void ToggleDoor() => doorOpen = !doorOpen;
         public void ToggleLuggage() => luggageOpen = !luggageOpen;
-        public void ToggleWipers() => wipersOn = !wipersOn;
+        public void ToggleWipers() { if (RequireElectricalPower()) wipersOn = !wipersOn; }
         public void ToggleHeadlights()
         {
+            if (!RequireElectricalPower()) return;
             lightStage = (lightStage + 1) % 3; // ETS2 3-stage light switch: OFF -> PARKING -> HEADLIGHTS
             headlightsOn = lightStage >= 2;
         }
         public void ToggleParkingLights()
         {
+            if (!RequireElectricalPower()) return;
             lightStage = (lightStage == 1) ? 0 : 1;
             headlightsOn = false;
         }
-        public void ToggleCabinLights() => cabinLightsOn = !cabinLightsOn;
-        public void ToggleLeftSignal() => indicatorState = (indicatorState == -1) ? 0 : -1;
-        public void ToggleRightSignal() => indicatorState = (indicatorState == 1) ? 0 : 1;
-        public void ToggleHazards() => indicatorState = (indicatorState == 2) ? 0 : 2;
+        public void ToggleCabinLights() { if (RequireElectricalPower()) cabinLightsOn = !cabinLightsOn; }
+        public void ToggleLeftSignal() { if (RequireElectricalPower()) indicatorState = (indicatorState == -1) ? 0 : -1; }
+        public void ToggleRightSignal() { if (RequireElectricalPower()) indicatorState = (indicatorState == 1) ? 0 : 1; }
+        public void ToggleHazards() { if (RequireElectricalPower()) indicatorState = (indicatorState == 2) ? 0 : 2; }
         public void ToggleParkingBrake()
         {
             parkingBrakeOn = !parkingBrakeOn;
             if (parkingBrakeOn) cruiseControlOn = false;
         }
-        public void CycleRetarder() => retarderStage = (retarderStage + 1) % 3;
+        public void CycleRetarder() { if (RequireElectricalPower()) retarderStage = (retarderStage + 1) % 3; }
         public void ToggleCruiseControl()
         {
             if (cruiseControlOn)
@@ -568,7 +608,7 @@ namespace KenyaStreetSim
             if (KeyDown(KeyCode.PageUp) || (!EnaCoachKenyaMapBridge.IsActiveMapBridge && KeyDown(KeyCode.M))) ShiftGearUp();
             if (KeyDown(KeyCode.PageDown) || (!EnaCoachKenyaMapBridge.IsActiveMapBridge && KeyDown(KeyCode.N))) ShiftGearDown();
             if (KeyDown(KeyCode.F5)) ToggleAutoManualGear();
-            isHornHeldNow = HornHeld();
+            isHornHeldNow = IsElectricalPowerOn && HornHeld();
             var audioDrv = GetComponent<VolvoBusAudioDriver>();
             if (audioDrv != null)
             {
@@ -1223,24 +1263,27 @@ namespace KenyaStreetSim
 
         void UpdateLights()
         {
-            bool braking = BrakeLightsActive;
-            blinkPhaseOn = Mathf.FloorToInt(Time.time * 2.5f) % 2 == 0;
+            bool powerOn = IsElectricalPowerOn;
+            bool braking = powerOn && BrakeLightsActive;
+            bool headOn = powerOn && HeadlightsOn;
+            bool parkOn = powerOn && ParkingLightsOn;
+            blinkPhaseOn = powerOn && (Mathf.FloorToInt(Time.time * 2.5f) % 2 == 0);
 
-            SetEmission(headlightMat, Color.white, HeadlightsOn ? 4f : (ParkingLightsOn ? 1.2f : 0f));
-            SetEmission(taillightMat, Color.red, braking ? 6f : (ParkingLightsOn ? 1.8f : 0f));
-            SetEmission(cabinLightMat, new Color(1f, 0.95f, 0.85f), cabinLightsOn ? 2.5f : 0f);
+            SetEmission(headlightMat, Color.white, headOn ? 4f : (parkOn ? 1.2f : 0f));
+            SetEmission(taillightMat, Color.red, braking ? 6f : (parkOn ? 1.8f : 0f));
+            SetEmission(cabinLightMat, new Color(1f, 0.95f, 0.85f), (powerOn && cabinLightsOn) ? 2.5f : 0f);
 
             if (headlightBeams != null)
             {
                 for (int i = 0; i < headlightBeams.Length; i++)
                 {
                     if (headlightBeams[i] != null)
-                        headlightBeams[i].enabled = HeadlightsOn;
+                        headlightBeams[i].enabled = headOn;
                 }
             }
 
-            bool leftActive = LeftIndicatorActive && blinkPhaseOn;
-            bool rightActive = RightIndicatorActive && blinkPhaseOn;
+            bool leftActive = powerOn && LeftIndicatorActive && blinkPhaseOn;
+            bool rightActive = powerOn && RightIndicatorActive && blinkPhaseOn;
 
             SetEmission(indicatorLeftMat, new Color(1f, 0.45f, 0f), leftActive ? 5f : 0f);
             SetEmission(indicatorRightMat, new Color(1f, 0.45f, 0f), rightActive ? 5f : 0f);

@@ -1068,6 +1068,8 @@ namespace KenyaStreetSim
             var oldCam = Camera.main != null ? Camera.main.GetComponent<KenyaStreetCamera>() : FindAnyObjectByType<KenyaStreetCamera>();
             if (oldCam != null) oldCam.enabled = false;
 
+            var legacyAudio = KenyaStreetAudio.Instance ?? FindAnyObjectByType<KenyaStreetAudio>();
+            if (legacyAudio != null) legacyAudio.SilenceAllLoops();
             DisableBehaviour<KenyaStreetAudio>();
             DisableBehaviour<KenyaStreetHUD>();
             DisableBehaviour<KenyaEts2RouteAdvisor>();

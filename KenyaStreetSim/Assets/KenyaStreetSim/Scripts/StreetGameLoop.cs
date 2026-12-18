@@ -315,12 +315,20 @@ namespace KenyaStreetSim
 
             if (stComp != null && stComp.departureSpawnAnchor != null)
             {
-                // Raycast downward onto the terminal's solid YardDriveFloor so the coach never sinks beneath a sloped pad!
+                // Raycast downward onto the terminal's solid YardDriveFloor (ignoring overhead canopies/barriers!) so the coach never lands on a roof!
                 Physics.SyncTransforms();
                 float terrY = KenyaNetworkData.GetElevationAt(spawn.x, spawn.z);
                 float floorY = Mathf.Max(spawn.y - 0.16f, terrY);
-                if (Physics.Raycast(new Vector3(spawn.x, Mathf.Max(spawn.y, terrY) + 8f, spawn.z), Vector3.down, out RaycastHit hit, 24f, ~0, QueryTriggerInteraction.Ignore))
-                    floorY = hit.point.y;
+                float maxAllowedY = Mathf.Max(spawn.y, terrY) + 3.0f;
+                var hits = Physics.RaycastAll(new Vector3(spawn.x, Mathf.Max(spawn.y, terrY) + 8f, spawn.z), Vector3.down, 24f, ~0, QueryTriggerInteraction.Ignore);
+                float bestY = float.NegativeInfinity;
+                for (int i = 0; i < hits.Length; i++)
+                {
+                    string cn = hits[i].collider.gameObject.name;
+                    if (cn.Contains("Canopy") || cn.Contains("Roof") || cn.Contains("Overhead") || cn.Contains("Gantry") || cn.Contains("RoadClosed") || cn.Contains("Barrier") || cn.Contains("StationGate")) continue;
+                    if (hits[i].point.y <= maxAllowedY && hits[i].point.y > bestY) bestY = hits[i].point.y;
+                }
+                if (bestY > -500f) floorY = bestY;
                 spawn.y = floorY + 0.16f;
             }
             else
@@ -647,6 +655,19 @@ namespace KenyaStreetSim
             }
         }
 
+        public void ClearActiveStageAfterCancel()
+        {
+            CurrentStageIndex = -1;
+            CurrentRouteStopStep = 0;
+            CompletedStageCount = 0;
+            if (stages != null)
+            {
+                for (int i = 0; i < stages.Length; i++)
+                    if (stages[i] != null) stages[i].ResetStage(active: false);
+            }
+            KenyaRouteRoadClosures.Instance?.ApplyForCurrentRoute(force: true);
+        }
+
         private void ResetStagesForNewRun()
         {
             if (stages == null) return;
@@ -706,7 +727,10 @@ namespace KenyaStreetSim
                     string destNm = (nextIdx < KenyaNetworkData.Hubs.Length) ? KenyaNetworkData.Hubs[nextIdx].name.ToUpperInvariant() : stages[nextIdx].stageName.ToUpperInvariant();
                     bool departedOrigin = stage != null && route.stopHubIndices != null && route.stopHubIndices.Length > 0 && stage.stageIndex == route.stopHubIndices[0];
                     if (departedOrigin)
+                    {
+                        KenyaEts2JobBoard.EnsureActiveJobForCurrentRoute();
                         EnaCoachJourneyDirector.Instance?.OnDepartOrigin(destNm, remM);
+                    }
                     else
                         EnaCoachKenyaMapBridge.Instance?.rig?.ShowHudToast($"NEXT STOP: {destNm}  ({CurrentRouteStopStep + 1}/{route.stopHubIndices.Length})", 3.6f);
                     string stopTag = (route.stopHubIndices != null) ? $"STOP {CurrentRouteStopStep + 1}/{route.stopHubIndices.Length}" : "NEXT STOP";
@@ -717,10 +741,12 @@ namespace KenyaStreetSim
                 }
                 else
                 {
-                    // Final destination arrival: passengers just stepped off -> credit full itemized payout to BUS A/C & open Receipt!
+                    // Final destination arrival: passengers alighted & EPH parcels unloaded -> settle BOTH BUS A/C & EPH A/C & unlock next job!
                     bool hadJob = KenyaEts2JobBoard.HasActiveJob;
                     var prevJob = KenyaEts2JobBoard.ActiveJob;
-                    int jobBonus = stage != null ? KenyaEts2JobBoard.CompleteActiveJobIfMatching(stage.stageIndex) : 0;
+                    int arrivedHub = stage != null ? stage.stageIndex : -1;
+                    int jobBonus = stage != null ? KenyaEts2JobBoard.CompleteActiveJobIfMatching(arrivedHub) : 0;
+                    KenyaEts2JobBoard.ForceMarkArrived(arrivedHub);
                     if (jobBonus == 0) jobBonus = route.bonusKes;
                     int passengerFare = (stage != null ? stage.rewardKes : 1500) + 2200;
                     int safetyBonus = Mathf.RoundToInt(SafetyRating * 12f);
@@ -749,7 +775,9 @@ namespace KenyaStreetSim
 
                     string lastTown = stage != null ? stage.stageName.ToUpperInvariant() : "FINAL TERMINAL";
                     var eco = EnaCoachUpgradeAndEconomy.Instance;
+                    eco?.SettleLoadedManifestOnDelivery(lastTown);
                     var man = eco != null ? eco.CurrentManifest : null;
+                    int manifestAlighted = EnaCoachPassengerManifest.Instance != null ? EnaCoachPassengerManifest.Instance.TotalAlightedCount : 0;
                     if (eco != null)
                     {
                         eco.ShowJobCompleteReceipt(new EnaCoachUpgradeAndEconomy.JobReceipt
@@ -757,7 +785,7 @@ namespace KenyaStreetSim
                             jobCode = hadJob ? prevJob.code : "EXPRESS",
                             routeTitle = hadJob ? prevJob.title : route.shortName,
                             arrivalTown = lastTown,
-                            passengersDropped = hadJob ? prevJob.passengers : (stage != null ? stage.LastAlightedCount : 36),
+                            passengersDropped = manifestAlighted > 0 ? manifestAlighted : (hadJob ? prevJob.passengers : (stage != null ? stage.LastAlightedCount : 36)),
                             passengerFareKes = passengerFare,
                             jobBonusKes = jobBonus,
                             parcelCount = man != null ? man.totalItems : 0,

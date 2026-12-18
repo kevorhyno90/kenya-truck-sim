@@ -48,24 +48,29 @@ namespace KenyaStreetSim
 
         private const int GpsW = 384, GpsH = 272;
         private const int RadW = 256, RadH = 160;
+        private const int ClustW = 512, ClustH = 184;
 
-        private Texture2D texGps, texRadio;
-        private Material matGps, matRadio;
-        private Color32[] gpsBuf, radBuf;
+        private Texture2D texGps, texRadio, texCluster;
+        private Material matGps, matRadio, matCluster;
+        private Color32[] gpsBuf, radBuf, clustBuf;
         private MarcopoloBusController bus;
         private EnaCoachG7RigController rig;
         private KenyaTurnByTurnNavigator navigator;
 
         private List<Vector2>[] cachedRoads;
-        private int stationIndex = 0; // Start live on Capital FM 98.4 (balanced cleanly with Scania engine!)
+        private int stationIndex = 0; // Start live on Capital FM 98.4 (starts automatically once engine ignition is ON!)
         private int displayStationIdx = 0;
         private bool radioAutoStartPending = true;
+        private bool lastPowerOn = true;
         private float gpsZoomMult = 1.0f; // 0.50 (tight) .. 4.5 (wide overview)
         private float nextGpsRedraw;
         private float nextRadioRedraw;
+        private float nextClusterRedraw;
         private float eqPhase;
 
+        public bool IsPowerOn => bus == null || bus.IsElectricalPowerOn;
         public Texture2D GpsTexture => texGps;
+        public Texture2D ClusterTexture => texCluster;
         public float GpsZoomMult => gpsZoomMult;
         public void AdjustGpsZoom(float factor)
         {
@@ -78,7 +83,7 @@ namespace KenyaStreetSim
         public string ActiveStationShort => IsRadioOn ? $"{Stations[stationIndex].freq} FM" : "OFF";
         public string ActiveStationLabel => Stations[Mathf.Clamp(stationIndex, 0, Stations.Length - 1)].name;
 
-        public void Initialize(MarcopoloBusController coach, EnaCoachG7RigController rigCtrl, Transform gpsScreenMesh, Transform radioScreenMesh)
+        public void Initialize(MarcopoloBusController coach, EnaCoachG7RigController rigCtrl, Transform gpsScreenMesh, Transform radioScreenMesh, Transform clusterScreenMesh = null)
         {
             Instance = this;
             bus = coach;
@@ -98,26 +103,48 @@ namespace KenyaStreetSim
             matRadio = MakeScreenMat(unlit, texRadio);
             BindScreen(radioScreenMesh, matRadio);
 
-            // Cache simplified 2D highway polylines once (zero per-frame allocations!)
+            texCluster = new Texture2D(ClustW, ClustH, TextureFormat.RGBA32, false) { name = "TEX_ModernDigitalCluster", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            clustBuf = new Color32[ClustW * ClustH];
+            matCluster = MakeScreenMat(unlit, texCluster);
+            BindScreen(clusterScreenMesh, matCluster);
+
+            // Cache simplified 2D highway polylines once (reusing cached road samples — zero extra spline overhead!)
             if (KenyaNetworkData.Highways != null)
             {
                 cachedRoads = new List<Vector2>[KenyaNetworkData.Highways.Length];
                 for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
                 {
-                    var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 18f);
+                    var pts = KenyaNetworkData.GetSampledHighwayReadOnly(KenyaNetworkData.Highways[h], 18f);
                     var list = new List<Vector2>(pts.Count);
                     for (int i = 0; i < pts.Count; i++) list.Add(new Vector2(pts[i].x, pts[i].z));
                     cachedRoads[h] = list;
                 }
             }
 
-            // Default tuned live to Capital FM 98.4 (balanced softly against Scania K440 engine; press [N] to cycle/mute!)
+            // Default tuned to Capital FM 98.4 — stays OFF & silent while bus is off, wakes up cleanly once engine starts!
             stationIndex = 0;
             displayStationIdx = 0;
             radioAutoStartPending = true;
-            TryStartCapitalFm();
-            RedrawGps();
-            RedrawRadio();
+            lastPowerOn = IsPowerOn;
+            if (bus == null || bus.EngineRunning) TryStartCapitalFm();
+            if (lastPowerOn)
+            {
+                RedrawGps();
+                RedrawRadio();
+                RedrawCluster();
+            }
+            else
+            {
+                BlankAllScreensOff();
+            }
+        }
+
+        private void BlankAllScreensOff()
+        {
+            var offGlass = new Color32(4, 6, 9, 255);
+            if (gpsBuf != null && texGps != null) { Fill(gpsBuf, GpsW, GpsH, offGlass); texGps.SetPixels32(gpsBuf); texGps.Apply(false, false); }
+            if (radBuf != null && texRadio != null) { Fill(radBuf, RadW, RadH, offGlass); texRadio.SetPixels32(radBuf); texRadio.Apply(false, false); }
+            if (clustBuf != null && texCluster != null) { Fill(clustBuf, ClustW, ClustH, offGlass); texCluster.SetPixels32(clustBuf); texCluster.Apply(false, false); }
         }
 
         private void TryStartCapitalFm()
@@ -135,6 +162,11 @@ namespace KenyaStreetSim
 
         public void CycleNextStation()
         {
+            if (bus != null && !bus.IsElectricalPowerOn)
+            {
+                rig?.ShowHudToast("BUS IS OFF — PRESS [U] TO START ENGINE", 2.2f);
+                return;
+            }
             if (stationIndex == Stations.Length - 1) stationIndex = 0;
             else stationIndex = (stationIndex + 1) % Stations.Length;
 
@@ -165,27 +197,43 @@ namespace KenyaStreetSim
             if (ActiveNavigator == navigator) ActiveNavigator = null;
             if (texGps != null) Destroy(texGps);
             if (texRadio != null) Destroy(texRadio);
+            if (texCluster != null) Destroy(texCluster);
             if (matGps != null) Destroy(matGps);
             if (matRadio != null) Destroy(matRadio);
+            if (matCluster != null) Destroy(matCluster);
         }
 
         private void Update()
         {
             if (texGps == null || texRadio == null) return;
-            if (radioAutoStartPending) TryStartCapitalFm();
+            if (radioAutoStartPending && (bus == null || bus.EngineRunning)) TryStartCapitalFm();
+
+            bool power = IsPowerOn;
+            bool powerChanged = power != lastPowerOn;
+            lastPowerOn = power;
+            if (!power)
+            {
+                if (powerChanged) BlankAllScreensOff();
+                return;
+            }
 
             float now = Time.unscaledTime;
             // Always repaint shared GPS texture (~9 Hz) so BOTH the enlarged dash monitor AND the big HUD GPS stay live in every camera!
-            if (now >= nextGpsRedraw)
+            if (powerChanged || now >= nextGpsRedraw)
             {
                 nextGpsRedraw = now + 0.11f;
                 RedrawGps();
             }
-            if ((rig == null || rig.cameraMode == 0) && now >= nextRadioRedraw)
+            if ((rig == null || rig.cameraMode == 0) && (powerChanged || now >= nextRadioRedraw))
             {
                 nextRadioRedraw = now + (IsRadioOn ? 0.16f : 0.75f);
                 eqPhase += 0.55f;
                 RedrawRadio();
+            }
+            if (texCluster != null && (powerChanged || ((rig == null || rig.cameraMode == 0) && now >= nextClusterRedraw)))
+            {
+                nextClusterRedraw = now + 0.065f; // Crisp ~15 Hz modern digital TFT speedometer & RPM updates!
+                RedrawCluster();
             }
         }
 
@@ -674,6 +722,237 @@ namespace KenyaStreetSim
 
             texRadio.SetPixels32(radBuf);
             texRadio.Apply(false, false);
+        }
+
+        // =========================================================================
+        // 3. 2026 MODERN FULL-TFT DIGITAL INSTRUMENT CLUSTER (SPEEDO + MID + RPM)
+        // =========================================================================
+        private void RedrawCluster()
+        {
+            if (clustBuf == null || texCluster == null) return;
+            var bg = new Color32(5, 9, 15, 255);
+            var panel = new Color32(10, 17, 27, 255);
+            var dimSeg = new Color32(22, 34, 48, 255);
+            var border = new Color32(28, 86, 132, 255);
+            var cyan = new Color32(28, 224, 255, 255);
+            var green = new Color32(36, 238, 118, 255);
+            var amber = new Color32(255, 182, 34, 255);
+            var red = new Color32(255, 56, 48, 255);
+            var orange = new Color32(242, 108, 24, 255);
+            var white = new Color32(244, 250, 255, 255);
+            var muted = new Color32(130, 156, 182, 255);
+
+            Fill(clustBuf, ClustW, ClustH, bg);
+            // Outer sleek chrome-cyan hairline frame & center glass card
+            FillRect(clustBuf, ClustW, ClustH, 4, 4, ClustW - 8, 2, border);
+            FillRect(clustBuf, ClustW, ClustH, 4, ClustH - 6, ClustW - 8, 2, border);
+            FillRect(clustBuf, ClustW, ClustH, 4, 4, 2, ClustH - 8, border);
+            FillRect(clustBuf, ClustW, ClustH, ClustW - 6, 4, 2, ClustH - 8, border);
+
+            bool cranking = bus != null && bus.IsCranking;
+            float speedKmh = bus != null ? Mathf.Clamp(bus.CurrentSpeedKmh, 0f, 160f) : 0f;
+            float rpm = bus != null ? Mathf.Clamp(bus.EngineRpm, 0f, 2600f) : 0f;
+
+            // Left (Speed) & Right (RPM) segmented radial arc gauges (240 deg sweep: 210 deg -> -30 deg)
+            const int lCx = 104, rCx = 408, gCy = 86;
+            const float rIn = 62f, rOut = 76f;
+            const int totalSegs = 28;
+            float sweepTest = cranking ? Mathf.Sin(Mathf.Clamp01(bus.CrankProgress01) * Mathf.PI) : 0f;
+            float spdFrac = cranking ? sweepTest : Mathf.Clamp01(speedKmh / 140f);
+            float rpmFrac = cranking ? sweepTest : Mathf.Clamp01(rpm / 2500f);
+
+            for (int i = 0; i < totalSegs; i++)
+            {
+                float t0 = i / (float)totalSegs;
+                float t1 = (i + 0.72f) / totalSegs;
+                float a0 = Mathf.Lerp(214f, -34f, t0) * Mathf.Deg2Rad;
+                float a1 = Mathf.Lerp(214f, -34f, t1) * Mathf.Deg2Rad;
+
+                // Speedometer arc: cyan -> amber (>90) -> red (>105)
+                bool spdLit = t0 <= spdFrac && (spdFrac > 0.005f || i == 0);
+                Color32 sCol = !spdLit ? dimSeg : (t0 >= 0.75f ? red : (t0 >= 0.64f ? amber : cyan));
+                DrawArcSeg(clustBuf, ClustW, ClustH, lCx, gCy, rIn, rOut, a0, a1, sCol);
+
+                // RPM arc: cyan (0..1000) -> bright Scania ECO green (1000..1550) -> amber (1550..2000) -> crimson redline (2000..2500)
+                bool rpmLit = t0 <= rpmFrac && rpmFrac > 0.01f;
+                Color32 rCol;
+                if (rpmLit) rCol = t0 >= 0.80f ? red : (t0 >= 0.62f ? amber : (t0 >= 0.40f ? green : cyan));
+                else rCol = (t0 >= 0.40f && t0 < 0.62f) ? new Color32(16, 48, 30, 255) : (t0 >= 0.80f ? new Color32(54, 18, 18, 255) : dimSeg);
+                DrawArcSeg(clustBuf, ClustW, ClustH, rCx, gCy, rIn, rOut, a0, a1, rCol);
+            }
+
+            // Inner subtle circular ring accents
+            DrawTextCentered(clustBuf, ClustW, ClustH, "0", lCx - 48, gCy - 46, 1, muted);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "70", lCx, gCy + 48, 1, muted);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "140", lCx + 46, gCy - 46, 1, muted);
+
+            DrawTextCentered(clustBuf, ClustW, ClustH, "0", rCx - 48, gCy - 46, 1, muted);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "12", rCx, gCy + 48, 1, green);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "25", rCx + 48, gCy - 46, 1, red);
+
+            if (cranking)
+            {
+                FillRect(clustBuf, ClustW, ClustH, 192, 22, 128, 140, panel);
+                FillRect(clustBuf, ClustW, ClustH, 192, 158, 128, 4, orange);
+                DrawTextCentered(clustBuf, ClustW, ClustH, "ENA COACH", ClustW / 2, 108, 2, orange);
+                DrawTextCentered(clustBuf, ClustW, ClustH, "MARCOPOLO G7", ClustW / 2, 86, 1, white);
+                DrawTextCentered(clustBuf, ClustW, ClustH, "STARTING...", ClustW / 2, 58, 1, cyan);
+                int progW = Mathf.RoundToInt(96f * Mathf.Clamp01(bus.CrankProgress01));
+                FillRect(clustBuf, ClustW, ClustH, ClustW / 2 - 48, 42, 96, 6, dimSeg);
+                FillRect(clustBuf, ClustW, ClustH, ClustW / 2 - 48, 42, progW, 6, cyan);
+                DrawSevenSegCentered(clustBuf, ClustW, ClustH, "---", lCx, gCy - 18, 22, 38, 4, cyan);
+                DrawSevenSegCentered(clustBuf, ClustW, ClustH, "---", rCx, gCy - 18, 20, 34, 4, green);
+                texCluster.SetPixels32(clustBuf);
+                texCluster.Apply(false, false);
+                return;
+            }
+
+            // HUGE crisp 7-segment digital SPEED readout
+            string spdStr = Mathf.RoundToInt(speedKmh).ToString();
+            Color32 spdTxtCol = speedKmh >= 105f ? red : (speedKmh >= 90f ? amber : white);
+            DrawSevenSegCentered(clustBuf, ClustW, ClustH, spdStr, lCx, gCy - 18, 22, 40, 4, spdTxtCol);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "KM/H", lCx, gCy - 34, 2, cyan);
+            if (bus != null && bus.CruiseControlOn)
+                DrawTextCentered(clustBuf, ClustW, ClustH, $"CC {bus.CruiseTargetKmh:0}", lCx, 20, 1, green);
+            else
+                DrawTextCentered(clustBuf, ClustW, ClustH, "SPEED", lCx, 20, 1, muted);
+
+            // HUGE crisp 7-segment digital RPM readout
+            string rpmStr = Mathf.RoundToInt(rpm).ToString();
+            bool inEco = rpm >= 980f && rpm <= 1560f;
+            Color32 rpmTxtCol = rpm >= 2000f ? red : (rpm >= 1600f ? amber : (inEco ? green : white));
+            DrawSevenSegCentered(clustBuf, ClustW, ClustH, rpmStr, rCx, gCy - 16, 17, 34, 4, rpmTxtCol);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "RPM", rCx, gCy - 34, 2, inEco ? green : cyan);
+            if (inEco)
+                DrawTextCentered(clustBuf, ClustW, ClustH, "ECO BAND", rCx, 20, 1, green);
+            else
+                DrawTextCentered(clustBuf, ClustW, ClustH, "X100 SCALE", rCx, 20, 1, muted);
+
+            // CENTER DRIVER INFO DISPLAY (MID)
+            FillRect(clustBuf, ClustW, ClustH, 190, 14, 132, 156, panel);
+            FillRect(clustBuf, ClustW, ClustH, 190, 168, 132, 2, cyan);
+            FillRect(clustBuf, ClustW, ClustH, 190, 14, 132, 2, border);
+
+            // Turn signal arrows at top corners of MID
+            bool blink = bus != null && bus.BlinkPhaseOn;
+            bool sigL = bus != null && bus.LeftIndicatorActive && blink;
+            bool sigR = bus != null && bus.RightIndicatorActive && blink;
+            DrawTriangle(clustBuf, ClustW, ClustH, 198, 154, 212, 162, 212, 146, sigL ? green : dimSeg);
+            DrawTriangle(clustBuf, ClustW, ClustH, 314, 154, 300, 162, 300, 146, sigR ? green : dimSeg);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "ENA G7", ClustW / 2, 150, 1, orange);
+
+            // Telltale badges strip (PARK / BEAM / DECO / (P) / RET)
+            bool headOn = bus != null && bus.HeadlightsOn;
+            bool parkOn = bus != null && bus.ParkingLightsOn;
+            bool decoOn = rig != null && (rig.sideLightsOn || rig.topLightsOn);
+            bool pBrk = bus != null && bus.ParkingBrakeOn;
+            bool retOn = bus != null && bus.RetarderStage > 0;
+            FillRect(clustBuf, ClustW, ClustH, 196, 130, 28, 12, headOn ? new Color32(28, 120, 255, 255) : (parkOn ? new Color32(18, 140, 72, 255) : dimSeg));
+            DrawTextCentered(clustBuf, ClustW, ClustH, headOn ? "HI" : "LT", 210, 133, 1, white);
+            FillRect(clustBuf, ClustW, ClustH, 228, 130, 28, 12, decoOn ? orange : dimSeg);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "DC", 242, 133, 1, white);
+            FillRect(clustBuf, ClustW, ClustH, 260, 130, 24, 12, pBrk ? red : dimSeg);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "P", 272, 133, 1, white);
+            FillRect(clustBuf, ClustW, ClustH, 288, 130, 28, 12, retOn ? amber : dimSeg);
+            DrawTextCentered(clustBuf, ClustW, ClustH, retOn ? $"R{bus.RetarderStage}" : "RT", 302, 133, 1, pBrk || retOn ? new Color32(12, 14, 18, 255) : muted);
+
+            // Big glowing GEAR readout card
+            string gear = bus != null && !string.IsNullOrEmpty(bus.GearLabel) ? bus.GearLabel : "P";
+            Color32 gearCol = gear == "P" ? red : (gear == "R" ? amber : (gear == "N" ? white : new Color32(255, 214, 72, 255)));
+            FillRect(clustBuf, ClustW, ClustH, 216, 78, 80, 44, new Color32(14, 24, 38, 255));
+            FillRect(clustBuf, ClustW, ClustH, 216, 78, 80, 2, gearCol);
+            FillRect(clustBuf, ClustW, ClustH, 216, 120, 80, 2, gearCol);
+            int gScale = gear.Length >= 3 ? 3 : 4;
+            DrawTextCentered(clustBuf, ClustW, ClustH, gear, ClustW / 2, 100 - (7 * gScale) / 2, gScale, gearCol);
+
+            // Fuel & Air pressure digital bars
+            float fuel01 = bus != null ? Mathf.Clamp01(bus.FuelPercent / 100f) : 1f;
+            float air01 = bus != null ? Mathf.Clamp01(bus.AirPressureBar / 10f) : 0.85f;
+            Color32 fuelCol = fuel01 < 0.18f ? red : (fuel01 < 0.35f ? amber : green);
+            Color32 airCol = air01 < 0.55f ? red : cyan;
+            DrawText(clustBuf, ClustW, ClustH, "F", 198, 60, 1, muted);
+            FillRect(clustBuf, ClustW, ClustH, 208, 60, 74, 7, dimSeg);
+            FillRect(clustBuf, ClustW, ClustH, 208, 60, Mathf.RoundToInt(74f * fuel01), 7, fuelCol);
+            DrawText(clustBuf, ClustW, ClustH, $"{Mathf.RoundToInt(fuel01 * 100f)}", 286, 60, 1, white);
+
+            DrawText(clustBuf, ClustW, ClustH, "A", 198, 46, 1, muted);
+            FillRect(clustBuf, ClustW, ClustH, 208, 46, 74, 7, dimSeg);
+            FillRect(clustBuf, ClustW, ClustH, 208, 46, Mathf.RoundToInt(74f * air01), 7, airCol);
+            DrawText(clustBuf, ClustW, ClustH, $"{(bus != null ? bus.AirPressureBar : 8.5f):0.0}", 286, 46, 1, white);
+
+            // Door / Bay warning OR Clock + Odometer footer
+            bool doorOpen = bus != null && bus.DoorOpen;
+            bool bayOpen = bus != null && bus.LuggageOpen;
+            if (doorOpen || bayOpen)
+            {
+                string warn = (doorOpen && bayOpen) ? "DOOR & BAY OPEN" : (doorOpen ? "DOOR OPEN" : "LUGGAGE BAY OPEN");
+                FillRect(clustBuf, ClustW, ClustH, 196, 22, 120, 14, new Color32(165, 58, 12, 255));
+                DrawTextCentered(clustBuf, ClustW, ClustH, warn, ClustW / 2, 25, 1, white);
+            }
+            else
+            {
+                string clk = KenyaTimeOfDay.Instance != null ? KenyaTimeOfDay.Instance.FormattedClock24 : "16:45";
+                float odo = bus != null ? bus.OdometerKm : 0f;
+                DrawText(clustBuf, ClustW, ClustH, clk, 198, 25, 1, cyan);
+                DrawText(clustBuf, ClustW, ClustH, $"{odo:0.0}KM", 268, 25, 1, muted);
+            }
+
+            texCluster.SetPixels32(clustBuf);
+            texCluster.Apply(false, false);
+        }
+
+        private static void DrawArcSeg(Color32[] buf, int w, int h, int cx, int cy, float rIn, float rOut, float a0, float a1, Color32 c)
+        {
+            float c0 = Mathf.Cos(a0), s0 = Mathf.Sin(a0);
+            float c1 = Mathf.Cos(a1), s1 = Mathf.Sin(a1);
+            int ix0 = cx + Mathf.RoundToInt(c0 * rIn), iy0 = cy + Mathf.RoundToInt(s0 * rIn);
+            int ox0 = cx + Mathf.RoundToInt(c0 * rOut), oy0 = cy + Mathf.RoundToInt(s0 * rOut);
+            int ix1 = cx + Mathf.RoundToInt(c1 * rIn), iy1 = cy + Mathf.RoundToInt(s1 * rIn);
+            int ox1 = cx + Mathf.RoundToInt(c1 * rOut), oy1 = cy + Mathf.RoundToInt(s1 * rOut);
+            DrawTriangle(buf, w, h, ix0, iy0, ox0, oy0, ox1, oy1, c);
+            DrawTriangle(buf, w, h, ix0, iy0, ox1, oy1, ix1, iy1, c);
+        }
+
+        private static void DrawTextCentered(Color32[] buf, int w, int h, string text, int cx, int y, int scale, Color32 c)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            int tw = text.Length * 6 * scale - scale;
+            DrawText(buf, w, h, text, cx - tw / 2, y, scale, c);
+        }
+
+        private static void DrawSevenSegCentered(Color32[] buf, int w, int h, string s, int cx, int y, int dw, int dh, int th, Color32 c)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            int gap = Mathf.Max(3, th);
+            int totalW = s.Length * (dw + gap) - gap;
+            int x = cx - totalW / 2;
+            int halfH = dh / 2;
+            for (int i = 0; i < s.Length; i++)
+            {
+                int mask = s[i] switch
+                {
+                    '0' => 0b0111111,
+                    '1' => 0b0000110,
+                    '2' => 0b1011011,
+                    '3' => 0b1001111,
+                    '4' => 0b1100110,
+                    '5' => 0b1101101,
+                    '6' => 0b1111101,
+                    '7' => 0b0000111,
+                    '8' => 0b1111111,
+                    '9' => 0b1101111,
+                    '-' => 0b1000000,
+                    _ => 0
+                };
+                if ((mask & 1) != 0) FillRect(buf, w, h, x + 2, y + dh - th, dw - 4, th, c);             // a (top)
+                if ((mask & 2) != 0) FillRect(buf, w, h, x + dw - th, y + halfH + 1, th, halfH - 2, c);  // b (top-right)
+                if ((mask & 4) != 0) FillRect(buf, w, h, x + dw - th, y + 1, th, halfH - 2, c);          // c (bot-right)
+                if ((mask & 8) != 0) FillRect(buf, w, h, x + 2, y, dw - 4, th, c);                       // d (bottom)
+                if ((mask & 16) != 0) FillRect(buf, w, h, x, y + 1, th, halfH - 2, c);                   // e (bot-left)
+                if ((mask & 32) != 0) FillRect(buf, w, h, x, y + halfH + 1, th, halfH - 2, c);           // f (top-left)
+                if ((mask & 64) != 0) FillRect(buf, w, h, x + 2, y + halfH - th / 2, dw - 4, th, c);     // g (middle)
+                x += dw + gap;
+            }
         }
 
         private static Material MakeScreenMat(Shader sh, Texture2D tex)

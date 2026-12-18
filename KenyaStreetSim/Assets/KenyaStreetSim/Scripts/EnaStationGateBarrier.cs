@@ -31,12 +31,17 @@ namespace KenyaStreetSim
         private bool lampInit;
         private float nextCheckTime;
         private bool wantOpen;
+        private BusStageZone parentStage;
+        private bool isExitGate;
+        private float nextBlockToastTime;
 
         public bool IsOpen => isOpen;
         public float CurrentAngle => currentAngle;
 
         private void Start()
         {
+            parentStage = GetComponentInParent<BusStageZone>();
+            isExitGate = transform.parent != null && transform.parent.name == "GateOUT";
             currentAngle = 0f;
             isOpen = false;
             ApplyPose(forceLamp: true);
@@ -61,7 +66,23 @@ namespace KenyaStreetSim
                     float dx = playerTr.position.x - pos.x;
                     float dz = playerTr.position.z - pos.z;
                     playerD2 = dx * dx + dz * dz;
-                    if (playerD2 <= r2) detected = true;
+                    if (playerD2 <= r2)
+                    {
+                        bool hasDetour = EnaDashScreensRenderer.ActiveNavigator != null && EnaDashScreensRenderer.ActiveNavigator.HasTemporaryGpsTarget;
+                        bool holdAtExit = isExitGate && !hasDetour && parentStage != null && parentStage.HasPendingMandatoryWork && parentStage.PlayerInside;
+                        if (holdAtExit)
+                        {
+                            if (now >= nextBlockToastTime)
+                            {
+                                nextBlockToastTime = now + 4.0f;
+                                bridge.rig?.ShowHudToast(parentStage.GetPendingExitBlockReason(), 3.8f);
+                            }
+                        }
+                        else
+                        {
+                            detected = true;
+                        }
+                    }
                 }
 
                 // Far from player: keep shut & poll only every 0.8s (zero CPU cost across 94 station gates!)

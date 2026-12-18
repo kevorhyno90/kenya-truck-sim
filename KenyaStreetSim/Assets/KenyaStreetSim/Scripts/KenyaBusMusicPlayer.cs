@@ -400,6 +400,15 @@ namespace KenyaStreetSim
                         || EnaCoachKenyaMapBridge.IsActiveMapBridge
                         || NairobiHub.EnaCoachNairobiHubBridge.Instance != null;
 
+            var g7Bus = EnaCoachKenyaMapBridge.Instance != null ? EnaCoachKenyaMapBridge.Instance.bus
+                      : (NairobiHub.EnaCoachNairobiHubBridge.Instance != null ? NairobiHub.EnaCoachNairobiHubBridge.Instance.bus : null);
+            bool busPowered = g7Bus == null || g7Bus.EngineRunning;
+            if (!busPowered)
+            {
+                musicSrc.volume = Mathf.Lerp(musicSrc.volume, 0f, Time.unscaledDeltaTime * 10f);
+                return;
+            }
+
             if (running && !IsPaused && !musicSrc.isPlaying && musicSrc.clip != null && library.Count > 0)
             {
                 int nextIdx = FindStepTrackIndex(currentTrackIdx, +1, CurrentGenre);

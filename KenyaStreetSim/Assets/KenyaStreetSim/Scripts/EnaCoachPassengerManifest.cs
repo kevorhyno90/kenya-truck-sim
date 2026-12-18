@@ -120,6 +120,24 @@ namespace KenyaStreetSim
             }
         }
 
+        public int TotalAlightedCount
+        {
+            get
+            {
+                int c = 0;
+                for (int i = 0; i < Tickets.Count; i++) if (Tickets[i].status == PaxStatus.Alighted) c++;
+                return c;
+            }
+        }
+
+        public void ClearForCancellation()
+        {
+            Tickets.Clear();
+            ActiveStops = Array.Empty<int>();
+            ActiveTripLabel = "NO ACTIVE ROUTE";
+            CloseAll();
+        }
+
         public void GetStopCounts(int hubIdx, out int toAlight, out int toBoard)
         {
             toAlight = 0;
@@ -341,9 +359,19 @@ namespace KenyaStreetSim
             int al = 0, bd = 0;
             if (curHub >= 0) GetStopCounts(curHub, out al, out bd);
             string nextStr = curHub >= 0 ? $"  •  Next ({ShortHubName(curHub)}): <b>-{al} off / +{bd} on</b>" : "";
+            var pMan = EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest;
+            string cargoLine = "";
+            if (pMan != null && pMan.totalItems > 0)
+            {
+                string destNm = !string.IsNullOrEmpty(pMan.destinationName) ? pMan.destinationName : KenyaEts2JobBoard.CurrentDestinationName;
+                string cState = pMan.delivered ? "<color=#42FF7A>DELIVERED & PAID</color>"
+                    : (pMan.loadedOnBus ? $"<color=#42D8FF>LOADED -> {destNm} (KES {pMan.totalFeeKes:N0} ON DELIVERY)</color>"
+                    : $"<color=#FFD24A>AWAITING BAY [Y] LOAD AT {pMan.originName.ToUpperInvariant()}</color>");
+                cargoLine = $"  •  EPH: <b>{pMan.totalItems}</b> [{cState}]";
+            }
             GUI.Label(new Rect(r.x + 16f, r.y + 10f, mw - 140f, 40f),
-                $"<size=16><color=#FFD24A><b>PASSENGER MANIFEST — {ActiveTripLabel}</b></color></size>\n" +
-                $"<size=11><color=#B8D4EE>Onboard: <b>{OnboardCount} / {MaxSeats}</b>  •  Total Tickets: <b>{Tickets.Count}</b>{nextStr}</color></size>", panel);
+                $"<size=16><color=#FFD24A><b>PASSENGER & EPH MANIFEST — {ActiveTripLabel}</b></color></size>\n" +
+                $"<size=10><color=#B8D4EE>Onboard: <b>{OnboardCount} / {MaxSeats}</b>  •  Tickets: <b>{Tickets.Count}</b>{nextStr}{cargoLine}</color></size>", panel);
             if (GUI.Button(new Rect(r.x + mw - 110f, r.y + 14f, 94f, 28f), "CLOSE [ESC]", btnWarn)) IsManifestOpen = false;
 
             // Route stop strip

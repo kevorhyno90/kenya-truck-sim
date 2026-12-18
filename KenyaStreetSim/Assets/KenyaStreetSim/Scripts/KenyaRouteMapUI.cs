@@ -923,9 +923,18 @@ namespace KenyaStreetSim
                 float yCenter = 356f - r * stepY;
                 var rBtn = CreateButton($"RouteBtn_{r}", side, btnLabel, new Vector2(0f, yCenter), new Vector2(380f, stepY - 4f), Palette.Hex("#212C3C"), Palette.UiTextPrimary, () =>
                 {
+                    if (EnaCoachKenyaMapBridge.IsActiveMapBridge && !KenyaEts2JobBoard.TryGuardJobChange(out _)) return;
                     StreetGameLoop.Instance?.SelectRoute(capturedRoute, moveToStartIfRunning: false);
+                    var chosen = KenyaRouteCatalog.GetRoute(capturedRoute);
+                    if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
+                    {
+                        KenyaEts2JobBoard.ForceMarkArrived(-1);
+                        EnaCoachPassengerManifest.Instance?.GenerateForRoute(chosen.stopHubIndices, chosen.shortName);
+                        EnaCoachPassengerManifest.Instance?.SyncVisualCabinOccupancy();
+                        EnaCoachUpgradeAndEconomy.Instance?.RefreshCurrentManifestForActiveHub();
+                    }
                     RefreshRouteOverlay(capturedRoute);
-                    var firstStop = KenyaRouteCatalog.GetRoute(capturedRoute).stopHubIndices[0];
+                    var firstStop = chosen.stopHubIndices[0];
                     SelectHub(firstStop);
                 });
                 var rLbl = rBtn.GetComponentInChildren<TextMeshProUGUI>();
@@ -967,7 +976,7 @@ namespace KenyaStreetSim
             var destBtn = CreateButton("SetDestBtn", side, "SET END & TAKE JOB", new Vector2(96f, -236f), new Vector2(184f, 44f), Palette.Hex("#E86A0C"), Palette.UiTextPrimary, () =>
             {
                 if (selectedHubIndex == customPickupHub) customPickupHub = (selectedHubIndex == 0 ? 9 : 0);
-                KenyaEts2JobBoard.AcceptCustomTrip(customPickupHub, selectedHubIndex);
+                if (!KenyaEts2JobBoard.AcceptCustomTrip(customPickupHub, selectedHubIndex)) return;
                 RefreshRouteOverlay(KenyaRouteCatalog.CustomRouteId);
                 SetFullMapOpen(false);
             });
@@ -976,6 +985,7 @@ namespace KenyaStreetSim
 
             var gpsBtn = CreateButton("SetGpsBtn", side, "GUIDE ME TO THIS STOP", new Vector2(0f, -294f), new Vector2(376f, 44f), Palette.Hex("#1C96FF"), Palette.UiTextPrimary, () =>
             {
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge && !KenyaEts2JobBoard.TryGuardJobChange(out _)) return;
                 SetFullMapOpen(false);
                 StreetGameLoop.Instance?.SetActiveStageByIndex(selectedHubIndex);
                 EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
@@ -984,6 +994,7 @@ namespace KenyaStreetSim
 
             var tpBtn = CreateButton("TeleportBtn", side, "DRIVE FROM THIS TOWN", new Vector2(0f, -352f), new Vector2(376f, 44f), Palette.UiAccentAmber, Palette.UiFadeCurtain, () =>
             {
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge && !KenyaEts2JobBoard.TryGuardJobChange(out _)) return;
                 SetFullMapOpen(false);
                 StreetGameLoop.Instance?.TeleportToTownHub(selectedHubIndex);
             });

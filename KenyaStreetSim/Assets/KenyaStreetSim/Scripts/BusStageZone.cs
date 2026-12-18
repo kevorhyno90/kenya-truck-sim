@@ -47,10 +47,36 @@ namespace KenyaStreetSim
         public void MarkManifestCollectedFromManager(KenyaRegionalParcelCatalog.ParcelManifest man)
         {
             ActiveManifest = man;
-            if (man != null) man.paidToParcelAccount = true;
+            if (man != null)
+            {
+                man.loadedOnBus = true;
+                man.delivered = false;
+                KenyaEts2JobBoard.AssignManifestDestination(man, KenyaEts2JobBoard.CurrentDestinationHub);
+            }
             parcelLoaded = true;
             if (parcelProp != null) parcelProp.gameObject.SetActive(false);
             if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(false);
+        }
+
+        public bool IsParcelLoaded => parcelLoaded;
+        public bool IsParcelUnloaded => parcelUnloaded;
+
+        /// <summary>True when the player is at their current uncompleted route stop in Job mode and must finish boarding/loading/unloading before departing.</summary>
+        public bool HasPendingMandatoryWork =>
+            EnaCoachKenyaMapBridge.IsActiveMapBridge && IsCurrentActive && !IsCompleted && !EnaCoachJourneyDirector.IsFreeRoamMode;
+
+        public string GetPendingExitBlockReason()
+        {
+            if (ReadyForDoorClose)
+                return "GATE LOCKED — CLOSE DOOR [O] & LUGGAGE BAY [Y] TO DEPART!";
+            var lr = StreetGameLoop.Instance;
+            bool isOrig = lr == null || lr.CurrentRouteStopStep == 0;
+            bool isFinal = lr != null && lr.CurrentRouteStopStep >= lr.RouteTotalStops - 1;
+            if (isFinal)
+                return "GATE LOCKED — UNLOAD PASSENGERS [O] & EPH PARCELS [Y] AT BAY 1 FIRST!";
+            if (isOrig)
+                return "GATE LOCKED — BOARD PASSENGERS [O] & LOAD EPH PARCELS [Y] AT BAY 1! (OR [F9] JOBS / [ROAM])";
+            return "GATE LOCKED — COMPLETE PASSENGER EXCHANGE [O] AT BAY 1 FIRST!";
         }
 
         public bool IsCompleted { get; private set; }
@@ -500,11 +526,11 @@ namespace KenyaStreetSim
 
             var cabin = vehicle != null ? vehicle.GetComponent<KenyaBusPassengerCabin>() : null;
 
-            // PHASE 3: Boarding & Luggage/Parcel loading finished -> Loader holds hand raised high until player CLOSES DOOR [O]!
+            // PHASE 3: Boarding & Luggage/Parcel loading finished -> Loader holds hand raised high until player CLOSES BOTH DOOR [O] & BAY [Y]!
             if (ReadyForDoorClose)
             {
                 if (luggageOpen) AnimateStationLuggageHelper(playerTr, doorSys, vehicle);
-                if (!doorOpen)
+                if (!doorOpen && !luggageOpen)
                 {
                     ReadyForDoorClose = false;
                     helperPedAi?.SetLoaderState(false, false, false, false);
@@ -512,12 +538,14 @@ namespace KenyaStreetSim
                 }
                 else if (doorPromptCooldown <= 0f)
                 {
-                    doorPromptCooldown = 4.2f;
+                    doorPromptCooldown = 3.6f;
+                    var pManReady = EnaCoachPassengerManifest.Instance;
                     var crew = EnaCoachPassengerCrew.Instance;
+                    int paxCnt = pManReady != null && pManReady.Tickets.Count > 0 ? pManReady.OnboardCount : (crew != null ? crew.VisiblePassengerCount : (cabin != null ? cabin.CurrentOnboardCount : 44));
                     bool engOff = EnaCoachKenyaMapBridge.Instance?.bus != null && !EnaCoachKenyaMapBridge.Instance.bus.EngineRunning;
-                    string paxTag = crew != null ? $"{crew.VisiblePassengerCount} PAX" : $"{(cabin != null ? cabin.CurrentOnboardCount : 44)} PAX";
-                    ShowStagePrompt("BOARDING & LUGGAGE COMPLETE!",
-                        $"{paxTag} • CLOSE DOOR [O]{(luggageOpen ? " & BAY [Y]" : "")}{(engOff ? " • START ENGINE [U]" : "")}");
+                    string closeHint = (doorOpen && luggageOpen) ? "CLOSE DOOR [O] & BAY [Y]" : (doorOpen ? "CLOSE DOOR [O]" : "CLOSE LUGGAGE BAY [Y]");
+                    ShowStagePrompt("PASSENGERS & EPH PARCELS READY!",
+                        $"{paxCnt} PAX ONBOARD • {closeHint} TO DEPART{(engOff ? " • START ENGINE [U]" : "")}");
                 }
                 return;
             }
@@ -561,7 +589,7 @@ namespace KenyaStreetSim
                 if (pMan != null && pMan.Tickets.Count > 0)
                 {
                     pMan.GetStopCounts(stageIndex, out int mAl, out int mBd);
-                    plannedAlightCount = isFinalTerminal ? Mathf.Max(mAl, Mathf.Min(curOnboard, 12)) : mAl;
+                    plannedAlightCount = isFinalTerminal ? Mathf.Min(12, Mathf.Max(mAl, pMan.OnboardCount, curOnboard, 1)) : mAl;
                     plannedBoardCount = isFinalTerminal ? 0 : mBd;
                 }
                 else if (isFinalTerminal)
@@ -590,7 +618,7 @@ namespace KenyaStreetSim
                 var eco = EnaCoachUpgradeAndEconomy.Instance;
                 if (isOriginStop && !isFinalTerminal)
                 {
-                    if (eco != null && eco.CurrentManifest != null && eco.CurrentManifest.originHub == stageIndex)
+                    if (eco != null && eco.CurrentManifest != null && eco.CurrentManifest.originHub == stageIndex && !eco.CurrentManifest.delivered)
                         ActiveManifest = eco.CurrentManifest;
                     else
                     {
@@ -598,7 +626,8 @@ namespace KenyaStreetSim
                         ActiveManifest = KenyaRegionalParcelCatalog.GenerateManifest(stageIndex, seedOff);
                         eco?.SetCurrentManifest(ActiveManifest);
                     }
-                    parcelLoaded = ActiveManifest != null && ActiveManifest.paidToParcelAccount;
+                    KenyaEts2JobBoard.AssignManifestDestination(ActiveManifest, KenyaEts2JobBoard.CurrentDestinationHub);
+                    parcelLoaded = ActiveManifest != null && (ActiveManifest.loadedOnBus || ActiveManifest.paidToParcelAccount);
                 }
                 else if (!isFinalTerminal)
                 {
@@ -609,7 +638,10 @@ namespace KenyaStreetSim
                 else
                 {
                     parcelLoaded = false;
-                    parcelUnloaded = (luggageHelper == null);
+                    var curMan = eco != null ? eco.CurrentManifest : null;
+                    ActiveManifest = curMan;
+                    bool hasParcelsToUnload = curMan != null && curMan.loadedOnBus && !curMan.delivered;
+                    parcelUnloaded = !hasParcelsToUnload;
                     unloadParcelTaken = false;
                     unloadLuggageTaken = false;
                     if (parcelProp != null) parcelProp.gameObject.SetActive(false);
@@ -634,10 +666,11 @@ namespace KenyaStreetSim
             bool isOriginNow = curStepNow == 0;
             bool isFinalNow = loopCheck != null && curStepNow >= loopCheck.RouteTotalStops - 1;
             float totalDur = Mathf.Max(isOriginNow || isFinalNow ? 6.4f : 4.8f, requiredHoldSeconds + 1.2f);
-            bool needLuggageBayOpen = (isOriginNow && !isFinalNow && plannedBoardCount > 0 && !parcelLoaded && !luggageOpen)
+            bool needLuggageBayOpen = (isOriginNow && !isFinalNow && !parcelLoaded && !luggageOpen)
                                    || (isFinalNow && !parcelUnloaded && !luggageOpen);
+            bool waitingLoadWork = isOriginNow && !isFinalNow && !parcelLoaded && luggageOpen;
             bool waitingUnloadWork = isFinalNow && !parcelUnloaded && luggageOpen;
-            if ((!needLuggageBayOpen && !waitingUnloadWork) || BoardingProgress < (waitingUnloadWork ? 0.88f : 0.72f))
+            if ((!needLuggageBayOpen && !waitingLoadWork && !waitingUnloadWork) || BoardingProgress < ((waitingLoadWork || waitingUnloadWork) ? 0.88f : 0.72f))
                 BoardingProgress = Mathf.Clamp01(BoardingProgress + Time.deltaTime / totalDur);
             else if (needLuggageBayOpen && doorPromptCooldown <= 0f)
             {
@@ -700,10 +733,12 @@ namespace KenyaStreetSim
             }
 
             // Animate Station Manager loading (strictly at origin) OR unloading (at destination) once player opens Luggage Bay [Y]!
-            if (luggageOpen && isOriginNow && !isFinalNow && plannedBoardCount > 0) AnimateStationLuggageHelper(playerTr, doorSys, vehicle);
+            if (luggageOpen && isOriginNow && !isFinalNow) AnimateStationLuggageHelper(playerTr, doorSys, vehicle);
             if (luggageOpen && isFinalNow && !parcelUnloaded) AnimateStationLuggageUnloader(playerTr, doorSys, vehicle);
 
-            if (BoardingProgress >= 1f && !needLuggageBayOpen && (!isFinalNow || parcelUnloaded))
+            bool originParcelsDone = !isOriginNow || isFinalNow || parcelLoaded;
+            bool finalParcelsDone = !isFinalNow || parcelUnloaded;
+            if (BoardingProgress >= 1f && !needLuggageBayOpen && originParcelsDone && finalParcelsDone)
             {
                 var loopRef = StreetGameLoop.Instance;
                 int curStep = loopRef != null ? loopRef.CurrentRouteStopStep : 0;
@@ -776,7 +811,21 @@ namespace KenyaStreetSim
 
         private void AnimateStationLuggageHelper(Transform playerTr, KenyaVehicleDoorAndWipers doorSys, KenyaStreetVehicle vehicle)
         {
-            if (luggageHelper == null || playerTr == null) return;
+            if (playerTr == null) return;
+            if (luggageHelper == null)
+            {
+                // Fallback for compact stops without an animated helper rig: still requires Bay [Y] open briefly so parcels load cleanly!
+                helperAnimT = Mathf.Clamp01(helperAnimT + Time.deltaTime * 0.65f);
+                if (helperAnimT >= 0.72f && !parcelLoaded)
+                {
+                    parcelLoaded = true;
+                    if (parcelProp != null) parcelProp.gameObject.SetActive(false);
+                    if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(false);
+                    MarkActiveManifestLoadedAndVisualized();
+                    KenyaStreetAudio.Instance?.PlayUiClick();
+                }
+                return;
+            }
             if (helperPedAi == null) helperPedAi = luggageHelper.GetComponent<KenyaPedestrianAI>();
 
             helperAnimT = Mathf.Clamp01(helperAnimT + Time.deltaTime * 0.22f);
@@ -837,18 +886,7 @@ namespace KenyaStreetSim
                     var crew = EnaCoachPassengerCrew.Instance;
                     if (ActiveManifest != null && ActiveManifest.lines.Count > 0)
                     {
-                        if (crew != null)
-                        {
-                            for (int i = 0; i < ActiveManifest.lines.Count; i++)
-                                crew.AddRegionalCargoVisual(ActiveManifest.lines[i].item.kind);
-                        }
-                        if (!ActiveManifest.paidToParcelAccount)
-                        {
-                            ActiveManifest.paidToParcelAccount = true;
-                            EnaCoachUpgradeAndEconomy.Instance?.CreditParcelAccount(
-                                ActiveManifest.totalFeeKes, ActiveManifest.totalItems,
-                                ActiveManifest.originName, ActiveManifest.shortSummary);
-                        }
+                        MarkActiveManifestLoadedAndVisualized();
                     }
                     else
                     {
@@ -884,9 +922,48 @@ namespace KenyaStreetSim
             }
         }
 
+        private void MarkActiveManifestLoadedAndVisualized()
+        {
+            if (ActiveManifest == null) return;
+            var crew = EnaCoachPassengerCrew.Instance;
+            if (crew != null)
+            {
+                for (int i = 0; i < ActiveManifest.lines.Count; i++)
+                    crew.AddRegionalCargoVisual(ActiveManifest.lines[i].item.kind);
+            }
+            if (!ActiveManifest.loadedOnBus)
+            {
+                ActiveManifest.loadedOnBus = true;
+                ActiveManifest.delivered = false;
+                KenyaEts2JobBoard.AssignManifestDestination(ActiveManifest, KenyaEts2JobBoard.CurrentDestinationHub);
+                EnaCoachUpgradeAndEconomy.Instance?.SetCurrentManifest(ActiveManifest);
+                string destNm = !string.IsNullOrEmpty(ActiveManifest.destinationName) ? ActiveManifest.destinationName : KenyaEts2JobBoard.CurrentDestinationName;
+                ShowStagePrompt($"EPH PARCELS LOADED ({ActiveManifest.totalItems} ITEMS)!",
+                    $"Deliver to {destNm} for +KES {ActiveManifest.totalFeeKes:N0} -> EPH PARCEL A/C!");
+                EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner(
+                    $"EPH PARCELS LOADED — {ActiveManifest.totalItems} ITEMS",
+                    $"{ActiveManifest.shortSummary} • KES {ActiveManifest.totalFeeKes:N0} payable on delivery at {destNm}!",
+                    4.8f);
+            }
+        }
+
         private void AnimateStationLuggageUnloader(Transform playerTr, KenyaVehicleDoorAndWipers doorSys, KenyaStreetVehicle vehicle)
         {
-            if (luggageHelper == null || playerTr == null) { parcelUnloaded = true; return; }
+            if (playerTr == null) return;
+            if (luggageHelper == null)
+            {
+                helperAnimT = Mathf.Clamp01(helperAnimT + Time.deltaTime * 0.65f);
+                if (helperAnimT >= 0.90f && !parcelUnloaded)
+                {
+                    parcelUnloaded = true;
+                    EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
+                    if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(true);
+                    EnaCoachUpgradeAndEconomy.Instance?.SettleLoadedManifestOnDelivery(stageName);
+                    KenyaStreetAudio.Instance?.PlayPickupBlip();
+                    ShowStagePrompt("ALL PARCELS & LUGGAGE UNLOADED!", "Bay clear — settling trip payout to BUS & EPH A/C!");
+                }
+                return;
+            }
             if (helperPedAi == null) helperPedAi = luggageHelper.GetComponent<KenyaPedestrianAI>();
 
             helperAnimT = Mathf.Clamp01(helperAnimT + Time.deltaTime * 0.24f);
@@ -953,8 +1030,9 @@ namespace KenyaStreetSim
                 if (!parcelUnloaded)
                 {
                     parcelUnloaded = true;
+                    EnaCoachUpgradeAndEconomy.Instance?.SettleLoadedManifestOnDelivery(stageName);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
-                    ShowStagePrompt("ALL PARCELS & LUGGAGE UNLOADED!", "Bay clear — settling trip payout to BUS A/C!");
+                    ShowStagePrompt("ALL PARCELS & LUGGAGE UNLOADED!", "Bay clear — settling trip payout to BUS & EPH A/C!");
                 }
             }
         }

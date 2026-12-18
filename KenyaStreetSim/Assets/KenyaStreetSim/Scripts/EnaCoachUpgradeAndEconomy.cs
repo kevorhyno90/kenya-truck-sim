@@ -142,8 +142,23 @@ namespace KenyaStreetSim
         {
             int hub = 0;
             if (KenyaEts2JobBoard.HasActiveJob) hub = KenyaEts2JobBoard.ActiveJob.startHub;
+            else if (StreetGameLoop.Instance != null && StreetGameLoop.Instance.ActiveRoute.stopHubIndices != null && StreetGameLoop.Instance.ActiveRoute.stopHubIndices.Length > 0)
+                hub = StreetGameLoop.Instance.ActiveRoute.stopHubIndices[0];
             else if (BusStageZone.ActiveInsideStage != null) hub = BusStageZone.ActiveInsideStage.stageIndex;
             CurrentManifest = KenyaRegionalParcelCatalog.GenerateManifest(hub, TotalJobsCompleted);
+            KenyaEts2JobBoard.AssignManifestDestination(CurrentManifest, KenyaEts2JobBoard.CurrentDestinationHub);
+        }
+
+        public int SettleLoadedManifestOnDelivery(string arrivalTown)
+        {
+            if (CurrentManifest == null) return 0;
+            CurrentManifest.delivered = true;
+            if (!CurrentManifest.loadedOnBus || CurrentManifest.paidToParcelAccount) return 0;
+            CurrentManifest.paidToParcelAccount = true;
+            int paid = CurrentManifest.totalFeeKes;
+            string dest = string.IsNullOrEmpty(arrivalTown) ? KenyaEts2JobBoard.CurrentDestinationName : arrivalTown;
+            CreditParcelAccount(paid, CurrentManifest.totalItems, CurrentManifest.originName, $"{CurrentManifest.shortSummary} -> {dest}");
+            return paid;
         }
 
         public void CreditParcelAccount(int amountKes, int itemCount, string originTown, string summary)
@@ -205,8 +220,12 @@ namespace KenyaStreetSim
         public void OpenStationManager(BusStageZone stage)
         {
             managerStage = stage;
-            if (stage != null && (CurrentManifest == null || CurrentManifest.originHub != stage.stageIndex))
+            bool carryingActive = CurrentManifest != null && CurrentManifest.loadedOnBus && !CurrentManifest.delivered;
+            if (!carryingActive && stage != null && (CurrentManifest == null || CurrentManifest.originHub != stage.stageIndex))
+            {
                 CurrentManifest = KenyaRegionalParcelCatalog.GenerateManifest(stage.stageIndex, TotalJobsCompleted);
+                KenyaEts2JobBoard.AssignManifestDestination(CurrentManifest, KenyaEts2JobBoard.CurrentDestinationHub);
+            }
             IsManagerOpen = true;
             IsGarageOpen = false;
             IsReceiptOpen = false;
@@ -576,32 +595,40 @@ namespace KenyaStreetSim
             for (int i = 0; i < man.lines.Count; i++)
                 lineTxt += $"  • {man.lines[i].count}x {man.lines[i].item.displayName} ({man.lines[i].item.weightKg * man.lines[i].count} kg) — <b>KES {man.lines[i].count * man.lines[i].item.feeKes:N0}</b>\n";
 
+            string destLbl = !string.IsNullOrEmpty(man.destinationName) ? man.destinationName : KenyaEts2JobBoard.CurrentDestinationName;
+            string statusTag = man.paidToParcelAccount
+                ? "<color=#42FF7A><b>[DELIVERED & PAID TO EPH PARCEL A/C]</b></color>"
+                : (man.loadedOnBus
+                    ? $"<color=#42D8FF><b>[LOADED — PAYS ON DELIVERY AT {destLbl}]</b></color>"
+                    : "<color=#FFD24A><b>[READY TO LOAD — PAYS ON DELIVERY]</b></color>");
             string body =
                 $"<size=16><color=#FFD24A><b>STATION MANAGER — EPH PARCEL OFFICE</b></color></size>\n" +
                 $"<size=11><color=#B8D4EE>{stName}</color></size>\n\n" +
                 $"<size=12>\"Karibu Captain! Here is today's regional EPH parcel manifest\n({KenyaRegionalParcelCatalog.GetHubSpecialtyTag(hIdx)}):\"</size>\n\n" +
                 $"<size=11>{lineTxt}</size>\n" +
-                $"<size=12>Total Manifest: <b>{man.totalItems} parcels — KES {man.totalFeeKes:N0}</b> " +
-                (man.paidToParcelAccount ? "<color=#42FF7A><b>[PAID TO EPH PARCEL A/C]</b></color>" : "<color=#FFD24A><b>[READY TO COLLECT]</b></color>") +
+                $"<size=12>Total Manifest: <b>{man.totalItems} parcels — KES {man.totalFeeKes:N0}</b> {statusTag}" +
                 $"\nBUS A/C: <b>KES {busKes:N0}</b>   |   EPH PARCEL A/C: <b>KES {ParcelAccountKes:N0}</b></size>";
             GUI.Box(r, body, panel);
             float by = r.y + mh - 46f;
-            if (!man.paidToParcelAccount)
+            if (!man.loadedOnBus && !man.paidToParcelAccount)
             {
-                if (GUI.Button(new Rect(r.x + 16f, by, 175f, 34f), $"COLLECT +KES {man.totalFeeKes:N0}", btnOn))
+                if (GUI.Button(new Rect(r.x + 16f, by, 175f, 34f), $"LOAD PARCELS (KES {man.totalFeeKes:N0})", btnOn))
                 {
-                    man.paidToParcelAccount = true;
+                    man.loadedOnBus = true;
+                    man.delivered = false;
+                    KenyaEts2JobBoard.AssignManifestDestination(man, KenyaEts2JobBoard.CurrentDestinationHub);
                     CurrentManifest = man;
                     if (managerStage != null) managerStage.MarkManifestCollectedFromManager(man);
-                    CreditParcelAccount(man.totalFeeKes, man.totalItems, man.originName, man.shortSummary);
                     if (EnaCoachPassengerCrew.Instance != null)
                         foreach (var l in man.lines) EnaCoachPassengerCrew.Instance.AddRegionalCargoVisual(l.item.kind);
                     bus.SetLuggageOpen(true);
+                    rig?.ShowHudToast($"EPH PARCELS LOADED — DELIVER TO {KenyaEts2JobBoard.CurrentDestinationName} FOR +KES {man.totalFeeKes:N0}!", 4.0f);
                 }
             }
-            else if (GUI.Button(new Rect(r.x + 16f, by, 175f, 34f), "TRANSFER -> BUS A/C", ParcelAccountKes > 0 ? btnOn : btnOff))
+            else if (GUI.Button(new Rect(r.x + 16f, by, 175f, 34f), ParcelAccountKes > 0 ? "TRANSFER -> BUS A/C" : "UNLOAD AT DEST [Y]", ParcelAccountKes > 0 ? btnOn : btnOff))
             {
-                TransferAllParcelsToBusAccount();
+                if (ParcelAccountKes > 0) TransferAllParcelsToBusAccount();
+                else rig?.ShowHudToast($"Drive to {destLbl} & open Bay [Y] to unload & get paid!", 3.2f);
             }
             if (GUI.Button(new Rect(r.x + 199f, by, 165f, 34f), "DISPATCH JOBS [F9]", btnAmber))
             {

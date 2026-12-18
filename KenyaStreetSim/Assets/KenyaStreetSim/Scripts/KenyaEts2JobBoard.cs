@@ -31,6 +31,131 @@ namespace KenyaStreetSim
 
         public static bool HasActiveJob { get; private set; }
         public static DispatchJob ActiveJob { get; private set; }
+        public static int LastCompletedHub { get; private set; } = -1;
+
+        public static int OnboardPassengerCount =>
+            EnaCoachPassengerManifest.Instance != null ? EnaCoachPassengerManifest.Instance.OnboardCount : 0;
+
+        public static bool HasUndeliveredParcels
+        {
+            get
+            {
+                var man = EnaCoachUpgradeAndEconomy.Instance != null ? EnaCoachUpgradeAndEconomy.Instance.CurrentManifest : null;
+                return man != null && man.loadedOnBus && !man.delivered && man.totalItems > 0;
+            }
+        }
+
+        public static int CurrentDestinationHub
+        {
+            get
+            {
+                if (HasActiveJob) return ActiveJob.endHub;
+                var loop = StreetGameLoop.Instance;
+                var stops = loop != null ? loop.ActiveRoute.stopHubIndices : null;
+                if (stops != null && stops.Length >= 2) return stops[stops.Length - 1];
+                return -1;
+            }
+        }
+
+        public static string CurrentDestinationName
+        {
+            get
+            {
+                int dh = CurrentDestinationHub;
+                if (dh >= 0 && dh < KenyaNetworkData.Hubs.Length) return KenyaNetworkData.Hubs[dh].name.ToUpperInvariant();
+                return "DESTINATION";
+            }
+        }
+
+        /// <summary>
+        /// True once the driver has boarded passengers OR loaded EPH parcels for the active trip.
+        /// While true, the driver must deliver them to the destination before switching jobs, routes, or teleporting
+        /// (unless explicitly cancelling the active job with a fine in [F9]).
+        /// </summary>
+        public static bool IsTripLockedInProgress => OnboardPassengerCount > 0 || HasUndeliveredParcels;
+
+        public static void AssignManifestDestination(KenyaRegionalParcelCatalog.ParcelManifest man, int endHub)
+        {
+            if (man == null) return;
+            man.destinationHub = endHub;
+            man.destinationName = (endHub >= 0 && endHub < KenyaNetworkData.Hubs.Length)
+                ? KenyaNetworkData.Hubs[endHub].name.ToUpperInvariant()
+                : "DESTINATION";
+        }
+
+        public static bool TryGuardJobChange(out string reason, bool showFeedback = true)
+        {
+            reason = string.Empty;
+            if (!IsTripLockedInProgress) return true;
+            int pax = OnboardPassengerCount;
+            var man = EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest;
+            int parcels = (man != null && man.loadedOnBus && !man.delivered) ? man.totalItems : 0;
+            string loadStr = (pax > 0 && parcels > 0) ? $"{pax} PAX & {parcels} EPH PARCELS"
+                : (pax > 0 ? $"{pax} PAX" : $"{parcels} EPH PARCELS");
+            reason = $"Deliver {loadStr} to {CurrentDestinationName} first (or Cancel Job in [F9]).";
+            if (showFeedback)
+            {
+                var bridge = EnaCoachKenyaMapBridge.Instance;
+                bridge?.rig?.ShowHudToast($"FINISH ACTIVE TRIP: {reason}", 4.2f);
+                bridge?.ShowDiscoveryBanner("TRIP IN PROGRESS — DELIVER FIRST!", reason, 4.5f);
+            }
+            return false;
+        }
+
+        public static void SetLastCompletedHub(int hubIdx) => LastCompletedHub = hubIdx;
+
+        public static void EnsureActiveJobForCurrentRoute()
+        {
+            if (HasActiveJob) return;
+            var loop = StreetGameLoop.Instance;
+            var stops = loop != null ? loop.ActiveRoute.stopHubIndices : null;
+            if (stops == null || stops.Length < 2) return;
+            int s = stops[0];
+            int e = stops[stops.Length - 1];
+            float dKm = Mathf.Max(2f, Vector2.Distance(KenyaNetworkData.Hubs[s].xz, KenyaNetworkData.Hubs[e].xz) / 100f * 1.18f);
+            ActiveJob = new DispatchJob
+            {
+                code = "EXPRESS",
+                title = $"{KenyaNetworkData.Hubs[s].name.ToUpperInvariant()}  ->  {KenyaNetworkData.Hubs[e].name.ToUpperInvariant()}",
+                startHub = s,
+                endHub = e,
+                corridor = loop.ActiveRoute.shortName,
+                departureTime = KenyaTimeOfDay.Instance != null ? KenyaTimeOfDay.Instance.FormattedClock24 : "NOW",
+                passengers = Mathf.Max(1, OnboardPassengerCount),
+                parcels = EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest != null ? EnaCoachUpgradeAndEconomy.Instance.CurrentManifest.totalItems : 0,
+                payoutKes = Mathf.Max(loop.ActiveRoute.bonusKes, Mathf.RoundToInt(4200 + dKm * 150f)),
+                approxKm = dKm,
+                isFlagship = false
+            };
+            HasActiveJob = true;
+            AssignManifestDestination(EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest, e);
+        }
+
+        public static void CancelActiveJobWithPenalty(int penaltyKes = 2500)
+        {
+            if (!HasActiveJob && !IsTripLockedInProgress) return;
+            string code = HasActiveJob ? ActiveJob.code : "EXPRESS";
+            HasActiveJob = false;
+            ActiveJob = default;
+            if (penaltyKes > 0)
+            {
+                StreetGameLoop.Instance?.DeductFineKes(penaltyKes, $"CANCELLED JOB {code}");
+                EnaCoachPassengerManifest.RecordBankTransaction("JOB CANCEL", $"Abandoned {code} mid-trip", -penaltyKes);
+            }
+            EnaCoachPassengerManifest.Instance?.ClearForCancellation();
+            EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
+            EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
+            var eco = EnaCoachUpgradeAndEconomy.Instance;
+            if (eco != null && eco.CurrentManifest != null)
+            {
+                eco.CurrentManifest.loadedOnBus = false;
+                eco.CurrentManifest.delivered = false;
+            }
+            StreetGameLoop.Instance?.ClearActiveStageAfterCancel();
+            EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            bridge?.ShowDiscoveryBanner($"JOB {code} CANCELLED (-KES {penaltyKes:N0})", "Passengers & parcels returned. You may now pick any new job [F9] or Free Roam.", 4.8f);
+        }
 
         private static readonly List<DispatchJob> catalog = new(24);
         private static bool built;
@@ -40,6 +165,7 @@ namespace KenyaStreetSim
         {
             HasActiveJob = false;
             ActiveJob = default;
+            LastCompletedHub = -1;
             built = false;
         }
 
@@ -96,10 +222,13 @@ namespace KenyaStreetSim
             return catalog;
         }
 
-        public static void AcceptJob(DispatchJob job)
+        public static bool AcceptJob(DispatchJob job, bool allowOverride = false)
         {
+            if (!allowOverride && !TryGuardJobChange(out _)) return false;
+
             ActiveJob = job;
             HasActiveJob = true;
+            EnaCoachJourneyDirector.SetFreeRoamMode(false, silent: true);
             KenyaWorldPortalManager.SaveCurrentRoute(KenyaRouteCatalog.CustomRouteId, job.startHub, job.endHub);
             EnaDriverWalkController.Instance?.BoardBus();
             EnaCoachUpgradeAndEconomy.Instance?.CloseAllModals();
@@ -117,6 +246,7 @@ namespace KenyaStreetSim
                 EnaCoachPassengerManifest.Instance?.GenerateForRoute(loop.ActiveRoute.stopHubIndices, $"[{job.code}] {job.title}");
                 EnaCoachPassengerManifest.Instance?.SyncVisualCabinOccupancy();
                 EnaCoachUpgradeAndEconomy.Instance?.RefreshCurrentManifestForActiveHub();
+                AssignManifestDestination(EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest, job.endHub);
                 var bridge = EnaCoachKenyaMapBridge.Instance;
                 if (bridge != null && bridge.bus != null)
                 {
@@ -126,21 +256,22 @@ namespace KenyaStreetSim
                     string nightNote = EnaCoachJourneyDirector.SelectedDepartureTimeMode == 2 ? " • NIGHT-RUNNER +30%" : "";
                     bridge.ShowDiscoveryBanner(
                         $"JOB {job.code}: {job.title}{nightNote}",
-                        $"Pay KES {job.payoutKes:N0} on arrival • Cargo: {cargoTag} • [O] Door [Y] Bay [U] Engine",
+                        $"Pay KES {job.payoutKes:N0} on delivery • Cargo: {cargoTag} • Open Door [O] & Bay [Y], then [U] Engine",
                         6.2f);
                 }
             }
             EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
+            return true;
         }
 
-        public static void AcceptCustomTrip(int startHub, int endHub)
+        public static bool AcceptCustomTrip(int startHub, int endHub)
         {
             if (startHub < 0 || startHub >= KenyaNetworkData.Hubs.Length) startHub = 0;
             if (endHub < 0 || endHub >= KenyaNetworkData.Hubs.Length) endHub = (startHub == 0 ? 9 : 0);
             if (startHub == endHub) endHub = (startHub == 0 ? 9 : 0);
             float dKm = Mathf.Max(2f, Vector2.Distance(KenyaNetworkData.Hubs[startHub].xz, KenyaNetworkData.Hubs[endHub].xz) / 100f * 1.18f);
             int pay = Mathf.Clamp(Mathf.RoundToInt(4200 + dKm * 180f), 4500, 22000);
-            AcceptJob(new DispatchJob
+            return AcceptJob(new DispatchJob
             {
                 code = "CUSTOM",
                 title = $"{KenyaNetworkData.Hubs[startHub].name.ToUpperInvariant()}  ->  {KenyaNetworkData.Hubs[endHub].name.ToUpperInvariant()}",
@@ -162,7 +293,15 @@ namespace KenyaStreetSim
             if (ActiveJob.endHub != arrivedHub) return 0;
             int bonus = ActiveJob.payoutKes;
             HasActiveJob = false;
+            LastCompletedHub = arrivedHub;
             return bonus;
+        }
+
+        public static void ForceMarkArrived(int arrivedHub)
+        {
+            HasActiveJob = false;
+            ActiveJob = default;
+            if (arrivedHub >= 0) LastCompletedHub = arrivedHub;
         }
     }
 }

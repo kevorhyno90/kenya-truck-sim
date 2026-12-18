@@ -33,6 +33,7 @@ namespace KenyaStreetSim
         private Color32[] tvBuf;
         private float nextTvDraw;
         private float tvTime;
+        private bool lastTvPowered = true;
         private EnaCoachG7RigController rig;
         private MarcopoloBusController bus;
         private AudioSource fineSrc;
@@ -66,6 +67,11 @@ namespace KenyaStreetSim
 
         public void CycleTvChannel()
         {
+            if (bus != null && !bus.IsElectricalPowerOn)
+            {
+                rig?.ShowHudToast("IGNITION OFF — PRESS [U] TO START BUS", 2.2f);
+                return;
+            }
             TvChannel = (TvChannel + 1) % 3;
             nextTvDraw = 0f;
             RedrawTv();
@@ -205,7 +211,14 @@ namespace KenyaStreetSim
 
         private void Update()
         {
-            if (tvTex == null || TvChannel == 0) return;
+            if (tvTex == null) return;
+            bool powered = bus == null || bus.IsElectricalPowerOn;
+            if (powered != lastTvPowered)
+            {
+                lastTvPowered = powered;
+                RedrawTv();
+            }
+            if (!powered || TvChannel == 0) return;
             bool visible = rig != null && (rig.cameraMode == 8 || rig.cameraMode == 0);
             if (!visible) return;
             if (Time.unscaledTime < nextTvDraw) return;
@@ -230,9 +243,10 @@ namespace KenyaStreetSim
         private void RedrawTv()
         {
             if (tvBuf == null || tvTex == null) return;
-            if (TvChannel == 0)
+            bool powered = bus == null || bus.IsElectricalPowerOn;
+            if (!powered || TvChannel == 0)
             {
-                FillRect(0, 0, TvW, TvH, new Color32(10, 12, 15, 255));
+                FillRect(0, 0, TvW, TvH, new Color32(5, 7, 10, 255));
                 tvTex.SetPixels32(tvBuf);
                 tvTex.Apply(false);
                 return;

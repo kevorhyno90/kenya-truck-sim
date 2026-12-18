@@ -134,18 +134,25 @@ namespace KenyaStreetSim
         public bool IsBoardingCameraActive => boardingCamActive;
         public float BoardingCamBlend => boardingCamBlend;
         public float WiperPhase => wiperPhase;
-        public bool IsRadioOn => dashScreens != null && dashScreens.IsRadioOn;
+        public bool IsRadioOn => dashScreens != null && dashScreens.IsRadioOn && (bus == null || bus.EngineRunning);
         public void SetLightingPreset(int preset) { lightingPreset = Mathf.Clamp(preset, 0, 3); ApplyTimeOfDayPreset(); }
-        public void SetDecoAndTopLights(bool on) { sideLightsOn = on; topLightsOn = on; ApplyAllCoachLights(); }
+        public void SetDecoAndTopLights(bool on)
+        {
+            if (on && bus != null && !bus.IsElectricalPowerOn) return;
+            sideLightsOn = on;
+            topLightsOn = on;
+            ApplyAllCoachLights();
+        }
         public void CycleRadioStation() => dashScreens?.CycleNextStation();
         public static bool IsJobBoardOpenStatic { get; private set; }
         public bool IsJobBoardOpen => jobBoardOpen;
-        public void OpenJobBoard() { jobBoardOpen = true; IsJobBoardOpenStatic = true; SetMouseLookEnabled(false, showToast: false); }
-        public void ToggleJobBoard() { jobBoardOpen = !jobBoardOpen; IsJobBoardOpenStatic = jobBoardOpen; }
-        public void SetJobBoardOpen(bool open) { jobBoardOpen = open; IsJobBoardOpenStatic = open; }
+        public void OpenJobBoard() { jobBoardOpen = true; IsJobBoardOpenStatic = true; cancelJobConfirm = false; SetMouseLookEnabled(false, showToast: false); }
+        public void ToggleJobBoard() { jobBoardOpen = !jobBoardOpen; IsJobBoardOpenStatic = jobBoardOpen; cancelJobConfirm = false; }
+        public void SetJobBoardOpen(bool open) { jobBoardOpen = open; IsJobBoardOpenStatic = open; cancelJobConfirm = false; }
 
         private int gpsSizeMode = 0; // 0 = BIG (420x298), 1 = XL (580x412), 2 = COMPACT (290x206), 3 = HIDDEN
         private bool jobBoardOpen;
+        private bool cancelJobConfirm;
         private bool dashGpsScaled;
         private int jobFilterHub = -1; // -1 = ALL starting cities
         private Vector2 jobScroll;
@@ -164,6 +171,10 @@ namespace KenyaStreetSim
         private readonly List<Material> thirdBrakeMats = new();
         private readonly List<Material> reverseLightMats = new();
         private readonly List<Material> dashHazardMats = new();
+        private readonly List<(Material mat, Color baseCol, Color emitCol, bool hasEmit)> dashBacklightMats = new();
+        private bool dashBacklightInit;
+        private bool lastDashPowerOn;
+        private bool lastDashParkOn;
         private readonly List<Material> cabinLedMats = new();
 
         private readonly List<Light> leftTurnLights = new();
@@ -237,6 +248,7 @@ namespace KenyaStreetSim
         // Unified Deco Lights [G]: toggles Side Amber Deco + Top Front Windscreen Deco + Top Rear Roof Lights together!
         public void ToggleSideLights()
         {
+            if (bus != null && !bus.IsElectricalPowerOn) { ShowHudToast("BUS IS OFF — PRESS [U] TO START ENGINE", 2.2f); return; }
             sideLightsOn = !sideLightsOn;
             topLightsOn = sideLightsOn;
             ApplyAllCoachLights();
@@ -244,6 +256,7 @@ namespace KenyaStreetSim
         }
         public void ToggleTopLights()
         {
+            if (bus != null && !bus.IsElectricalPowerOn) { ShowHudToast("BUS IS OFF — PRESS [U] TO START ENGINE", 2.2f); return; }
             topLightsOn = !topLightsOn;
             ApplyAllCoachLights();
             GetComponent<VolvoBusAudioDriver>()?.PlayLightSwitch();
@@ -575,6 +588,22 @@ namespace KenyaStreetSim
                     else if (mn.Contains("aisle_warmgold") || mn.Contains("ceiling_warmwhite"))
                     {
                         bucket = cabinLedMats;
+                    }
+
+                    else if (mn.Contains("amberswitches") || mn.Contains("rightwing") || mn.Contains("backlit") || objName == "Dash_Amber_SwitchBank" || objName == "Dash_Right_ControlWing")
+                    {
+                        var dInst = new Material(m) { name = m.name + "_BacklightLive" };
+                        Color bc = dInst.HasProperty("baseColorFactor") ? dInst.GetColor("baseColorFactor")
+                            : (dInst.HasProperty("_BaseColor") ? dInst.GetColor("_BaseColor")
+                            : (dInst.HasProperty("_Color") ? dInst.GetColor("_Color") : Color.white));
+                        bool hasE = dInst.HasProperty("emissiveFactor") || dInst.HasProperty("_EmissionColor") || dInst.HasProperty("_EmissiveFactor");
+                        Color ec = dInst.HasProperty("emissiveFactor") ? dInst.GetColor("emissiveFactor")
+                            : (dInst.HasProperty("_EmissionColor") ? dInst.GetColor("_EmissionColor")
+                            : (dInst.HasProperty("_EmissiveFactor") ? dInst.GetColor("_EmissiveFactor") : Color.black));
+                        dashBacklightMats.Add((dInst, bc, ec, hasE));
+                        arr[i] = dInst;
+                        modified = true;
+                        continue;
                     }
 
                     if (bucket != null)
@@ -1263,8 +1292,74 @@ namespace KenyaStreetSim
                 var origMr = topGpsScreen.GetComponent<Renderer>();
                 if (origMr != null) origMr.enabled = false;
             }
+
+            // 1B. 2026 MODERN FULL-TFT DIGITAL INSTRUMENT CLUSTER (replaces old analog dials & needles over Dash_InstrumentCluster!)
+            Transform clusterTarget = null;
+            var oldCluster = transform.Find("Ets2_DigitalCluster_TFT");
+            if (oldCluster != null) DestroyImmediate(oldCluster.gameObject);
+            Transform origCluster = FindChildDeep("Dash_InstrumentCluster");
+            if (origCluster != null)
+            {
+                Vector3 cCenter = new(0.409f, 1.595f, 5.764f);
+                var cmf = origCluster.GetComponent<MeshFilter>();
+                if (cmf != null && cmf.sharedMesh != null)
+                {
+                    var mb = cmf.sharedMesh.bounds;
+                    Vector3 mn = Vector3.positiveInfinity, mx = Vector3.negativeInfinity;
+                    for (int ix = 0; ix < 2; ix++)
+                        for (int iy = 0; iy < 2; iy++)
+                            for (int iz = 0; iz < 2; iz++)
+                            {
+                                Vector3 pt = transform.InverseTransformPoint(origCluster.TransformPoint(new Vector3(
+                                    ix == 0 ? mb.min.x : mb.max.x,
+                                    iy == 0 ? mb.min.y : mb.max.y,
+                                    iz == 0 ? mb.min.z : mb.max.z)));
+                                mn = Vector3.Min(mn, pt);
+                                mx = Vector3.Max(mx, pt);
+                            }
+                    cCenter = new((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f, (mn.z + mx.z) * 0.5f - 0.010f);
+                }
+
+                var tftRoot = new GameObject("Ets2_DigitalCluster_TFT").transform;
+                tftRoot.SetParent(transform, false);
+                tftRoot.localPosition = cCenter;
+                // Tilt front (-Z) gently upward toward driver's eyes matching Dash_InstrumentCluster's ~11.8 deg slope!
+                tftRoot.localRotation = Quaternion.Euler(-11.8f, 0f, 0f);
+
+                var cBezel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cBezel.name = "ClusterBezel";
+                DestroyImmediate(cBezel.GetComponent<Collider>());
+                cBezel.transform.SetParent(tftRoot, false);
+                cBezel.transform.localPosition = new Vector3(0f, 0f, 0.008f);
+                cBezel.transform.localScale = new Vector3(0.580f, 0.194f, 0.010f);
+                var cbMat = new Material(unlitShader);
+                if (cbMat.HasProperty("_BaseColor")) cbMat.SetColor("_BaseColor", new Color(0.03f, 0.04f, 0.06f, 1f));
+                cbMat.color = new Color(0.03f, 0.04f, 0.06f, 1f);
+                var cbMr = cBezel.GetComponent<Renderer>();
+                cbMr.sharedMaterial = cbMat;
+                cbMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                var cScreen = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                cScreen.name = "ClusterTftScreen";
+                DestroyImmediate(cScreen.GetComponent<Collider>());
+                cScreen.transform.SetParent(tftRoot, false);
+                cScreen.transform.localPosition = new Vector3(0f, 0f, -0.002f);
+                cScreen.transform.localScale = new Vector3(0.566f, 0.180f, 1f);
+                var csMr = cScreen.GetComponent<Renderer>();
+                csMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                clusterTarget = cScreen.transform;
+
+                var origCr = origCluster.GetComponent<Renderer>();
+                if (origCr != null) origCr.enabled = false;
+                foreach (var nm in new[] { "Needle_RPM", "Needle_Speedo", "Needle_RPM_Pivot", "Needle_Speedo_Pivot" })
+                {
+                    var nt = FindChildDeep(nm);
+                    if (nt == null) continue;
+                    foreach (var nr in nt.GetComponentsInChildren<Renderer>(true)) nr.enabled = false;
+                }
+            }
             dashScreens = GetComponent<EnaDashScreensRenderer>() ?? gameObject.AddComponent<EnaDashScreensRenderer>();
-            dashScreens.Initialize(bus, this, gpsTarget, radioScreen);
+            dashScreens.Initialize(bus, this, gpsTarget, radioScreen, clusterTarget);
 
             // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS BOUND DIRECTLY TO BUILT-IN 3D COBRA MIRROR GLASS MESHES!
             //    Crisp 320x640, horizon-level pitch (2.0/2.4 deg instead of staring at ground!), 220m far view & wide 52/56 deg FOV!
@@ -1524,15 +1619,21 @@ namespace KenyaStreetSim
 
         private void ApplyAllCoachLights()
         {
-            bool parkOn  = bus != null && bus.ParkingLightsOn;
-            bool headOn  = bus != null && bus.HeadlightsOn;
-            bool braking = bus != null && bus.BrakeLightsActive;
-            bool revOn   = bus != null && bus.ReverseLightsActive;
-            bool cabinOn = bus != null && bus.CabinLightsOn;
-            bool blink   = bus != null && bus.BlinkPhaseOn;
-            bool leftIndActive  = bus != null && bus.LeftIndicatorActive;
-            bool rightIndActive = bus != null && bus.RightIndicatorActive;
-            bool hazActive      = bus != null && bus.HazardsActive;
+            bool powerOn = bus != null && bus.IsElectricalPowerOn;
+            if (!powerOn)
+            {
+                sideLightsOn = false;
+                topLightsOn = false;
+            }
+            bool parkOn  = powerOn && bus.ParkingLightsOn;
+            bool headOn  = powerOn && bus.HeadlightsOn;
+            bool braking = powerOn && bus.BrakeLightsActive;
+            bool revOn   = powerOn && bus.ReverseLightsActive;
+            bool cabinOn = powerOn && bus.CabinLightsOn;
+            bool blink   = powerOn && bus.BlinkPhaseOn;
+            bool leftIndActive  = powerOn && bus.LeftIndicatorActive;
+            bool rightIndActive = powerOn && bus.RightIndicatorActive;
+            bool hazActive      = powerOn && bus.HazardsActive;
             bool leftSig  = leftIndActive && blink;
             bool rightSig = rightIndActive && blink;
             bool hazBlink = hazActive && blink;
@@ -1546,8 +1647,8 @@ namespace KenyaStreetSim
             SetLampMatList(turnRightMats, amberEmit, rightSig ? 6.5f : 0.0f, rightSig ? amberBaseOn : amberBaseOff);
             SetLightEnabledList(leftTurnLights, leftSig);
             SetLightEnabledList(rightTurnLights, rightSig);
-            SetLampMatList(dashHazardMats, new Color(1.0f, 0.08f, 0.04f), hazBlink ? 6.5f : (parkOn ? 1.2f : 0.1f),
-                hazBlink ? new Color(1.0f, 0.14f, 0.06f) : new Color(0.45f, 0.04f, 0.02f));
+            SetLampMatList(dashHazardMats, new Color(1.0f, 0.08f, 0.04f), !powerOn ? 0.0f : (hazBlink ? 6.5f : (parkOn ? 1.2f : 0.1f)),
+                hazBlink ? new Color(1.0f, 0.14f, 0.06f) : (!powerOn ? new Color(0.10f, 0.03f, 0.03f) : new Color(0.45f, 0.04f, 0.02f)));
 
             // 2. SIDE DECO LIGHTS (controlled ONLY by DECO [G], AND ALL of them flash together during Hazard [Z] or Side Signal [Q/E]!)
             bool leftSideLit  = hazActive ? blink : (leftIndActive  ? blink : sideLightsOn);
@@ -1558,7 +1659,7 @@ namespace KenyaStreetSim
             SetLampMatList(sideMarkerRightMats, amberEmit, rightSideEmit, rightSideLit ? amberBaseOn : amberBaseOff);
 
             // 3. TOP FRONT WINDSCREEN DECO LIGHTS & TOP REAR ROOF LIGHTS (controlled ONLY by DECO [G] / TOP [T]!)
-            bool topActive = topLightsOn;
+            bool topActive = powerOn && topLightsOn;
             SetLampMatList(topDecoWhiteMats, new Color(0.96f, 0.98f, 1.0f), topActive ? 7.2f : 0.0f,
                 topActive ? new Color(1.0f, 0.99f, 0.95f) : new Color(0.28f, 0.30f, 0.32f));
             SetLampMatList(topDecoAmberMats, amberEmit, topActive ? 6.5f : 0.0f, topActive ? amberBaseOn : amberBaseOff);
@@ -1567,9 +1668,9 @@ namespace KenyaStreetSim
 
             // 4. REAL 3D HEADLIGHTS, LOWER FOGS, EYEBROW DRLs, SCULPTED TAIL/BRAKE LIGHTS & 3RD BRAKE STRIP!
             SetLampMatList(headlightLensMats, new Color(0.96f, 0.98f, 1.0f), headOn ? 7.0f : 0.0f,
-                headOn ? Color.white : new Color(0.32f, 0.35f, 0.38f));
-            SetLampMatList(drlMats, new Color(0.96f, 0.98f, 1.0f), headOn ? 5.8f : (parkOn ? 4.6f : 0.5f),
-                parkOn ? Color.white : new Color(0.58f, 0.65f, 0.74f));
+                headOn ? Color.white : new Color(0.26f, 0.29f, 0.32f));
+            SetLampMatList(drlMats, new Color(0.96f, 0.98f, 1.0f), !powerOn ? 0.0f : (headOn ? 5.8f : (parkOn ? 4.6f : 0.5f)),
+                !powerOn ? new Color(0.22f, 0.25f, 0.28f) : (parkOn ? Color.white : new Color(0.58f, 0.65f, 0.74f)));
 
             Color redEmit = new(1.0f, 0.04f, 0.02f);
             SetLampMatList(tailParkMats, redEmit, braking ? 6.5f : (parkOn ? 2.2f : 0.0f),
@@ -1594,8 +1695,32 @@ namespace KenyaStreetSim
 
             // 6. INTERIOR CABIN VIP LIGHTS [I]
             SetLampMatList(cabinLedMats, new Color(1.0f, 0.88f, 0.58f), cabinOn ? 4.2f : 0.0f,
-                cabinOn ? new Color(1.0f, 0.92f, 0.70f) : new Color(0.28f, 0.25f, 0.22f));
+                cabinOn ? new Color(1.0f, 0.92f, 0.70f) : new Color(0.18f, 0.16f, 0.15f));
             foreach (var cl in cabinInteriorLights) if (cl != null) cl.enabled = cabinOn;
+
+            // 7. DASHBOARD SWITCH-BANK & RIGHT-WING BACKLIGHTS (100% dark matte when ignition is OFF!)
+            if (!dashBacklightInit || lastDashPowerOn != powerOn || lastDashParkOn != parkOn)
+            {
+                dashBacklightInit = true;
+                lastDashPowerOn = powerOn;
+                lastDashParkOn = parkOn;
+                for (int i = 0; i < dashBacklightMats.Count; i++)
+                {
+                    var (m, bc, ec, hasE) = dashBacklightMats[i];
+                    if (m == null) continue;
+                    Color targetBase = powerOn ? bc : new Color(bc.r * 0.08f, bc.g * 0.08f, bc.b * 0.09f, bc.a);
+                    Color targetEmit = powerOn ? ec * (parkOn ? 1.15f : 0.72f) : Color.black;
+                    if (m.HasProperty("baseColorFactor")) m.SetColor("baseColorFactor", targetBase);
+                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", targetBase);
+                    if (m.HasProperty("_Color")) m.SetColor("_Color", targetBase);
+                    if (hasE)
+                    {
+                        if (m.HasProperty("emissiveFactor")) m.SetColor("emissiveFactor", targetEmit);
+                        if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", targetEmit);
+                        if (m.HasProperty("_EmissiveFactor")) m.SetColor("_EmissiveFactor", targetEmit);
+                    }
+                }
+            }
         }
 
         private static void SetLampMatList(List<Material> list, Color emitCol, float intensity, Color baseCol)
@@ -2541,7 +2666,7 @@ namespace KenyaStreetSim
             if (showRouteAdvisor)
             {
                 var dir = EnaCoachJourneyDirector.Instance;
-                float rw = 326f, rh = 158f;
+                float rw = 326f, rh = 168f;
                 float rx = Screen.width - rw - 12f;
                 float ry = Screen.height - rh - (showControlBar ? 38f : 12f);
                 string sigL = (bus.LeftIndicatorActive && bus.BlinkPhaseOn) ? "<color=#36FF6E><b>◄</b></color>" : "<color=#465060>◄</color>";
@@ -2573,24 +2698,50 @@ namespace KenyaStreetSim
                     if (curHub >= 0) { pMan.GetStopCounts(curHub, out int nAl, out int nBd); deltaTag = $" (-{nAl}/+{nBd})"; }
                     paxLine = $" | Pax: <b>{pMan.OnboardCount}/{EnaCoachPassengerManifest.MaxSeats}</b>{deltaTag}";
                 }
+                bool powerOn = bus.IsElectricalPowerOn;
+                string speedRow = powerOn
+                    ? $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
+                      $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}{engTag}\n" +
+                      $"<size=10>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag} | Air: <b>{bus.AirPressureBar:0.0}</b> | Cond: <b>{bus.ConditionPercent:0}%</b>{paxLine}\n\n" +
+                      $"Fuel: <b>{bus.FuelPercent:0}%</b> | Mood: <color={moodCol}><b>{mood:0}%</b></color> | Odo: <b>{bus.OdometerKm:0.0} km</b>\n"
+                    : $"<size=15><color=#FF6050><b>BUS OFF — PRESS [U] TO START</b></color></size>{prkTag}\n" +
+                      $"<size=10><color=#8BA4BC>All lights, screens & gauges OFF • [O] Door  [Y] Bay</color>{paxLine}\n" +
+                      $"<color=#8BA4BC>Fuel: {bus.FuelPercent:0}% | Cond: {bus.ConditionPercent:0}% | Odo: {bus.OdometerKm:0.0} km</color>\n";
                 string advisorTxt =
                     $"<size=11><color=#88B4E0><b>{routeHeader}</b></color></size>\n" +
                     $"<size=10>{rankLine}</size>" +
-                    $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
-                    $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}{engTag}\n" +
-                    $"<size=10>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag} | Air: <b>{bus.AirPressureBar:0.0}</b> | Cond: <b>{bus.ConditionPercent:0}%</b>{paxLine}\n" +
-                    $"Fuel: <b>{bus.FuelPercent:0}%</b> | Mood: <color={moodCol}><b>{mood:0}%</b></color> | Odo: <b>{bus.OdometerKm:0.0} km</b>\n" +
+                    speedRow +
                     $"<color=#42FF7A>BUS A/C: <b>KES {busAc:N0}</b></color> | <color=#42D8FF>EPH A/C: <b>KES {parcelAc:N0}</b></color></size>";
                 GUI.Box(new Rect(rx, ry, rw, rh), advisorTxt, panelStyle);
+
+                // Modern segmented digital RPM bar when bus is powered ON (cyan -> green ECO -> amber -> redline)
+                if (powerOn)
+                {
+                    const int rpmSegs = 24;
+                    float rpm01 = Mathf.Clamp01(bus.EngineRpm / 2500f);
+                    float segW = (rw - 24f - (rpmSegs - 1) * 2f) / rpmSegs;
+                    float rpmY = ry + 96f;
+                    Color prevGui = GUI.color;
+                    for (int s = 0; s < rpmSegs; s++)
+                    {
+                        float f = s / (float)rpmSegs;
+                        bool lit = f <= rpm01 && rpm01 > 0.01f;
+                        GUI.color = lit
+                            ? (f >= 0.80f ? new Color(1f, 0.22f, 0.18f) : (f >= 0.62f ? new Color(1f, 0.72f, 0.14f) : (f >= 0.40f ? new Color(0.14f, 0.92f, 0.46f) : new Color(0.14f, 0.86f, 1f))))
+                            : new Color(0.13f, 0.19f, 0.26f, 0.88f);
+                        GUI.DrawTexture(new Rect(rx + 12f + s * (segW + 2f), rpmY, segW, 6f), Texture2D.whiteTexture);
+                    }
+                    GUI.color = prevGui;
+                }
 
                 // Clean fuel, air & passenger mood bars inside bottom of Route Advisor
                 float barY = ry + rh - 12f;
                 GUI.DrawTexture(new Rect(rx + 10f, barY, 96f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 10f, barY, 96f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
+                if (powerOn) GUI.DrawTexture(new Rect(rx + 10f, barY, 96f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
                 GUI.DrawTexture(new Rect(rx + 114f, barY, 96f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 114f, barY, 96f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
+                if (powerOn) GUI.DrawTexture(new Rect(rx + 114f, barY, 96f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
                 GUI.DrawTexture(new Rect(rx + 218f, barY, 98f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 218f, barY, 98f * Mathf.Clamp01(mood / 100f), 6f), mood >= 45f ? texOn : texWarn);
+                if (powerOn) GUI.DrawTexture(new Rect(rx + 218f, barY, 98f * Mathf.Clamp01(mood / 100f), 6f), mood >= 45f ? texOn : texWarn);
             }
 
             if (jobBoardOpen && EnaCoachKenyaMapBridge.IsActiveMapBridge)
@@ -2709,6 +2860,19 @@ namespace KenyaStreetSim
                 KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance.IsMapMenuOpen) return;
 
             float botMargin = showControlBar ? 38f : 12f;
+            // While bus is OFF, keep the glowing HUD GPS screen turned OFF too — only expose compact JOBS & MAP [M] buttons!
+            if (bus != null && !bus.IsElectricalPowerOn)
+            {
+                float py = Screen.height - botMargin - 26f;
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge && GUI.Button(new Rect(12f, py, 74f, 24f), "JOBS [F9]", btnAmberStyle))
+                    ToggleJobBoard();
+                if (GUI.Button(new Rect(EnaCoachKenyaMapBridge.IsActiveMapBridge ? 90f : 12f, py, 74f, 24f), "MAP [M]", btnOnStyle))
+                {
+                    if (EnaCoachKenyaMapBridge.IsActiveMapBridge) EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap();
+                    else KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance?.ToggleMapMenu();
+                }
+                return;
+            }
             if (gpsSizeMode == 3)
             {
                 if (GUI.Button(new Rect(12f, Screen.height - botMargin - 26f, 92f, 24f), "GPS [F7]", btnAmberStyle))
@@ -2785,36 +2949,74 @@ namespace KenyaStreetSim
                 fx += w + 4f;
             }
 
-            // Scrollable list of dispatch jobs
+            bool locked = KenyaEts2JobBoard.IsTripLockedInProgress;
+            float listTopY = r.y + 88f;
+            if (locked)
+            {
+                int pax = KenyaEts2JobBoard.OnboardPassengerCount;
+                var curMan = EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest;
+                int pCnt = (curMan != null && curMan.loadedOnBus && !curMan.delivered) ? curMan.totalItems : 0;
+                string actCode = KenyaEts2JobBoard.HasActiveJob ? KenyaEts2JobBoard.ActiveJob.code : "EXPRESS";
+                Rect ban = new(r.x + 18f, listTopY, mw - 36f, 36f);
+                GUI.Box(ban,
+                    $"<size=11><color=#FFD24A><b>TRIP IN PROGRESS [{actCode}]:</b></color> Deliver <b>{pax} PAX</b> & <b>{pCnt} EPH PARCELS</b> to <color=#42FF7A><b>{KenyaEts2JobBoard.CurrentDestinationName}</b></color> before taking another job!</size>",
+                    panelStyle);
+                string cLbl = cancelJobConfirm ? "CONFIRM (-KES 2,500)?" : "CANCEL JOB";
+                if (GUI.Button(new Rect(ban.xMax - 178f, ban.y + 4f, 172f, 28f), cLbl, btnWarnStyle))
+                {
+                    if (!cancelJobConfirm) cancelJobConfirm = true;
+                    else
+                    {
+                        cancelJobConfirm = false;
+                        KenyaEts2JobBoard.CancelActiveJobWithPenalty(2500);
+                    }
+                }
+                listTopY += 42f;
+            }
+            else cancelJobConfirm = false;
+
+            // Scrollable list of dispatch jobs (departures from your current terminal are pinned right at the top!)
             var jobs = KenyaEts2JobBoard.GetAllJobs();
+            int hereHub = BusStageZone.ActiveInsideStage != null ? BusStageZone.ActiveInsideStage.stageIndex : KenyaEts2JobBoard.LastCompletedHub;
             int shown = 0;
             for (int i = 0; i < jobs.Count; i++)
                 if (jobFilterHub < 0 || jobs[i].startHub == jobFilterHub) shown++;
 
-            Rect viewRect = new(r.x + 18f, r.y + 88f, mw - 36f, mh - 106f);
+            Rect viewRect = new(r.x + 18f, listTopY, mw - 36f, r.yMax - listTopY - 18f);
             float rowH = 54f;
             Rect contentRect = new(0f, 0f, viewRect.width - 20f, Mathf.Max(viewRect.height, shown * (rowH + 6f)));
             jobScroll = GUI.BeginScrollView(viewRect, jobScroll, contentRect);
             float cy = 0f;
-            for (int i = 0; i < jobs.Count; i++)
+            for (int pass = 0; pass < 2; pass++)
             {
-                var job = jobs[i];
-                if (jobFilterHub >= 0 && job.startHub != jobFilterHub) continue;
-                bool active = KenyaEts2JobBoard.HasActiveJob && KenyaEts2JobBoard.ActiveJob.code == job.code;
-                string cargoTag = KenyaRegionalParcelCatalog.GetHubSpecialtyTag(job.startHub);
-                GUI.Box(new Rect(0f, cy, contentRect.width, rowH),
-                    $"<size=13><color=#42D8FF><b>[{job.code}]</b></color>  <b>{job.title}</b>   <color=#FFD24A>DEP {job.departureTime}</color></size>\n" +
-                    $"<size=10><color=#C8DCF0>{job.corridor}  •  ~{job.approxKm:0} km  •  {job.passengers} PAX + {job.parcels} PARCELS (<color=#FFE066>{cargoTag}</color>)</color></size>",
-                    panelStyle);
-                GUI.Label(new Rect(contentRect.width - 310f, cy + 14f, 118f, 26f),
-                    $"<size=14><color=#42FF7A><b>KES {job.payoutKes:N0}</b></color></size>", panelStyle);
-                if (GUI.Button(new Rect(contentRect.width - 186f, cy + 11f, 174f, 32f), active ? "ACTIVE JOB" : "TAKE JOB & BOARD", active ? btnOnStyle : btnAmberStyle))
+                for (int i = 0; i < jobs.Count; i++)
                 {
-                    jobBoardOpen = false;
-                    IsJobBoardOpenStatic = false;
-                    KenyaEts2JobBoard.AcceptJob(job);
+                    var job = jobs[i];
+                    if (jobFilterHub >= 0 && job.startHub != jobFilterHub) continue;
+                    bool isHere = hereHub >= 0 && job.startHub == hereHub;
+                    if ((pass == 0) != isHere) continue;
+                    bool active = KenyaEts2JobBoard.HasActiveJob && KenyaEts2JobBoard.ActiveJob.code == job.code;
+                    string cargoTag = KenyaRegionalParcelCatalog.GetHubSpecialtyTag(job.startHub);
+                    string hereTag = isHere ? "  <color=#42FF7A><b>[HERE]</b></color>" : "";
+                    GUI.Box(new Rect(0f, cy, contentRect.width, rowH),
+                        $"<size=13><color=#42D8FF><b>[{job.code}]</b></color>{hereTag}  <b>{job.title}</b>   <color=#FFD24A>DEP {job.departureTime}</color></size>\n" +
+                        $"<size=10><color=#C8DCF0>{job.corridor}  •  ~{job.approxKm:0} km  •  {job.passengers} PAX + {job.parcels} PARCELS (<color=#FFE066>{cargoTag}</color>)</color></size>",
+                        panelStyle);
+                    GUI.Label(new Rect(contentRect.width - 310f, cy + 14f, 118f, 26f),
+                        $"<size=14><color=#42FF7A><b>KES {job.payoutKes:N0}</b></color></size>", panelStyle);
+                    string btnTxt = active ? "ACTIVE JOB" : (locked ? "DELIVER FIRST" : "TAKE JOB & BOARD");
+                    GUIStyle btnSt = active ? btnOnStyle : (locked ? btnOffStyle : btnAmberStyle);
+                    if (GUI.Button(new Rect(contentRect.width - 186f, cy + 11f, 174f, 32f), btnTxt, btnSt))
+                    {
+                        if (KenyaEts2JobBoard.AcceptJob(job))
+                        {
+                            jobBoardOpen = false;
+                            IsJobBoardOpenStatic = false;
+                            cancelJobConfirm = false;
+                        }
+                    }
+                    cy += rowH + 6f;
                 }
-                cy += rowH + 6f;
             }
             GUI.EndScrollView();
         }

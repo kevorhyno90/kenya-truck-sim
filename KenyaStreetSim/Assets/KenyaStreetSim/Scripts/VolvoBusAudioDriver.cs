@@ -444,6 +444,19 @@ namespace KenyaStreetSim
             if (hornLayerSrc != null && hornLayerSrc.isPlaying) hornLayerSrc.Stop();
         }
 
+        public void SyncEngineStateSilently()
+        {
+            if (bus == null) return;
+            prevEngineRunning = bus.EngineRunning;
+            prevParkingBrake = bus.ParkingBrakeOn;
+            prevDoorOpen = bus.DoorOpen;
+            prevHazards = bus.HazardsActive;
+            prevLightStage = bus.LightStage;
+            prevRetarderStage = bus.RetarderStage;
+            lastGear = bus.GearLabel;
+            shutdownSpoolTimer = 0f;
+        }
+
         public void PlayStarterCrank()
         {
             shutdownSpoolTimer = 0f;
@@ -599,11 +612,11 @@ namespace KenyaStreetSim
                 airDryerTimer -= dt;
                 if (airDryerTimer <= 0f)
                 {
-                    airDryerTimer = Random.Range(24f, 42f);
-                    if (speed < 28f && sfxSrc != null)
+                    airDryerTimer = Random.Range(36f, 60f);
+                    if (speed < 28f && sfxSrc != null && !BusStageZone.AnyPlayerInsideStage)
                     {
                         sfxSrc.pitch = Random.Range(0.97f, 1.03f);
-                        sfxSrc.PlayOneShot(clipAirDryer, (inCabin ? 0.42f : 0.68f) * masterVolume);
+                        sfxSrc.PlayOneShot(clipAirDryer, (inCabin ? 0.24f : 0.48f) * masterVolume);
                     }
                 }
             }
@@ -620,21 +633,21 @@ namespace KenyaStreetSim
             float engineRpm, float rpm01, float throttle, float speed,
             float startMask, bool inCabin, float windowOpen01, float dt)
         {
-            // Insulated luxury Marcopolo G7 cabin acoustics: while parked & idling inside, the rear DC13 is clearly audible
-            // as a soft, refined warm purr (~38% of exterior loudness, opening up cleanly with driver window [F4] or outside cam!).
+            // Insulated luxury Marcopolo G7 cabin acoustics: while parked & idling inside at a station, the real Scania DC13
+            // is clearly & warmly audible (~48% of exterior loudness, never drowned out by radio, opening up cleanly outside or with window [F4]!).
             float parked01 = (1f - Mathf.InverseLerp(0.8f, 6.0f, speed)) * (1f - Mathf.Clamp01(throttle * 3.0f));
             float extBlend = inCabin ? (windowOpen01 * 0.55f) : 1.0f;
             float intBlend = 1f - extBlend;
             float driveCutoffHz = 3600f + smoothedLoad01 * 1800f;
-            float closedCutoffHz = Mathf.Lerp(driveCutoffHz, 920f, parked01);
+            float closedCutoffHz = Mathf.Lerp(driveCutoffHz, 1280f, parked01);
             float cutoffHz = inCabin
                 ? Mathf.Lerp(closedCutoffHz, 11500f, windowOpen01)
                 : 18500f;
 
             // Smoothly balance cabin engine volume when Capital FM / Kenyan FM radio is playing so both sound crisp!
             bool radioPlaying = inCabin && KenyaBusMusicPlayer.Instance != null && KenyaBusMusicPlayer.Instance.IsPlaying;
-            float radioDuck = radioPlaying ? 0.60f : 1.0f;
-            float parkedCabMult = inCabin ? Mathf.Lerp(1.0f, Mathf.Lerp(0.50f, 0.85f, windowOpen01), parked01) : 1.0f;
+            float radioDuck = radioPlaying ? Mathf.Lerp(0.60f, 0.80f, parked01) : 1.0f;
+            float parkedCabMult = inCabin ? Mathf.Lerp(1.0f, Mathf.Lerp(0.62f, 0.88f, windowOpen01), parked01) : 1.0f;
             float masterEng = (inCabin ? Mathf.Lerp(0.76f, 0.92f, windowOpen01) : 0.98f) * parkedCabMult * startMask * masterVolume * radioDuck;
 
             // 1. Genuine Scania Idle crossfade (650..880 RPM -> hands off seamlessly to 800..2000 RPM banks!)
@@ -655,7 +668,7 @@ namespace KenyaStreetSim
 
             // 3. Genuine 3-Band ModShop Scania Rear Exhaust (deep muscular bark under throttle load; quiet rear rumble when parked inside!)
             float exhDrive = Mathf.Clamp01(0.18f + smoothedLoad01 * 0.82f) * (bus.IsBraking ? 0.20f : 1f);
-            float exhIntVol = exhDrive * intBlend * 0.48f * masterEng * Mathf.Lerp(1.0f, 0.32f, parked01);
+            float exhIntVol = exhDrive * intBlend * 0.48f * masterEng * Mathf.Lerp(1.0f, 0.42f, parked01);
             float exhExtVol = exhDrive * extBlend * 0.68f * masterEng;
             DriveBandArray(exhaustIntBands, engineRpm, exhIntVol, cutoffHz, dt);
             DriveBandArray(exhaustExtBands, engineRpm, exhExtVol, 18500f, dt);
@@ -791,7 +804,7 @@ namespace KenyaStreetSim
             }
             if (acSrc != null && acSrc.clip != null)
             {
-                float acVol = engineOn ? (inCabin ? 0.08f : 0.03f) : 0f;
+                float acVol = engineOn ? (inCabin ? (speed < 3f ? 0.025f : 0.07f) : 0.02f) : 0f;
                 UpdateSource(acSrc, 1.0f, acVol * masterVolume, dt);
             }
         }

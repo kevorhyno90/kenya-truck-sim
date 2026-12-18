@@ -20,12 +20,20 @@ namespace KenyaStreetSim
         /// <summary>When false (Job mode), off-route roads are closed by barriers. When true (Free Roam), ALL Kenya roads open!</summary>
         public static bool IsFreeRoamMode { get; private set; } = false;
 
-        public static void SetFreeRoamMode(bool on)
+        public static void SetFreeRoamMode(bool on, bool silent = false)
         {
+            if (on && KenyaEts2JobBoard.IsTripLockedInProgress)
+            {
+                KenyaEts2JobBoard.TryGuardJobChange(out _, showFeedback: !silent);
+                return;
+            }
             IsFreeRoamMode = on;
             KenyaRouteRoadClosures.Instance?.ApplyForCurrentRoute(force: true);
-            string msg = on ? "FREE ROAM: ALL KENYA ROADS OPEN" : "JOB MODE: OFF-ROUTE ROADS CLOSED";
-            EnaCoachKenyaMapBridge.Instance?.rig?.ShowHudToast(msg, 2.8f);
+            if (!silent)
+            {
+                string msg = on ? "FREE ROAM: ALL KENYA ROADS OPEN" : "JOB MODE: OFF-ROUTE ROADS CLOSED";
+                EnaCoachKenyaMapBridge.Instance?.rig?.ShowHudToast(msg, 2.8f);
+            }
         }
 
         private const string PrefXp = "ENA_DriverXp";

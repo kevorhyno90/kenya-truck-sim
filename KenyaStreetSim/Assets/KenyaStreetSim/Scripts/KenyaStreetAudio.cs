@@ -176,9 +176,39 @@ namespace KenyaStreetSim
             ApplyVolumes();
         }
 
+        private void OnDisable()
+        {
+            SilenceAllLoops();
+        }
+
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+        }
+
+        private bool loopsSilenced;
+
+        /// <summary>Stops &amp; permanently mutes all legacy procedural engine/ambient/drone loops (used when VolvoBusAudioDriver owns coach audio).</summary>
+        public void SilenceAllLoops()
+        {
+            loopsSilenced = true;
+            currentEngineVolumeFactor = 0f;
+            currentLoadVolumeFactor = 0f;
+            currentHighVolumeFactor = 0f;
+            currentTurboVolumeFactor = 0f;
+            currentRetarderVolumeFactor = 0f;
+            currentRoadHumVol = 0f;
+            currentWetSprayVol = 0f;
+            currentGravelVol = 0f;
+            currentWindVol = 0f;
+            currentLowAirVol = 0f;
+            AudioSource[] all = { ambientSource, engineSource, engineLoadSource, engineHighSource, turboSource, retarderSource, sirenSource, roadHumSource, wetSpraySource, gravelSource, windSource, lowAirBuzzerSource, hornSource, doorSource, rainSource };
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] == null) continue;
+                all[i].volume = 0f;
+                if (all[i].isPlaying) all[i].Stop();
+            }
         }
 
         private void BuildSources()
@@ -300,43 +330,44 @@ namespace KenyaStreetSim
         public void ApplyVolumes()
         {
             float duck = isPausedDuck ? PauseDuckMultiplier : 1f;
+            float loopGate = loopsSilenced ? 0f : 1f;
             if (ambientSource != null)
             {
-                ambientSource.volume = 0.06f * musicVolume * duck; // Subtle natural breeze, zero annoying drone
+                ambientSource.volume = 0.06f * musicVolume * duck * loopGate; // Subtle natural breeze, zero annoying drone
             }
             if (engineSource != null)
             {
-                engineSource.volume = currentEngineVolumeFactor * sfxVolume * duck;
+                engineSource.volume = currentEngineVolumeFactor * sfxVolume * duck * loopGate;
                 engineSource.pitch = currentEnginePitch;
             }
             if (engineLoadSource != null)
             {
-                engineLoadSource.volume = currentLoadVolumeFactor * sfxVolume * duck;
+                engineLoadSource.volume = currentLoadVolumeFactor * sfxVolume * duck * loopGate;
                 engineLoadSource.pitch = currentLoadPitch;
             }
             if (engineHighSource != null)
             {
-                engineHighSource.volume = currentHighVolumeFactor * sfxVolume * duck;
+                engineHighSource.volume = currentHighVolumeFactor * sfxVolume * duck * loopGate;
                 engineHighSource.pitch = currentHighPitch;
             }
             if (turboSource != null)
             {
-                turboSource.volume = currentTurboVolumeFactor * sfxVolume * duck;
+                turboSource.volume = currentTurboVolumeFactor * sfxVolume * duck * loopGate;
                 turboSource.pitch = currentTurboPitch;
             }
             if (retarderSource != null)
             {
-                retarderSource.volume = currentRetarderVolumeFactor * sfxVolume * duck;
+                retarderSource.volume = currentRetarderVolumeFactor * sfxVolume * duck * loopGate;
                 retarderSource.pitch = currentRetarderPitch;
             }
             if (sirenSource != null)
             {
-                sirenSource.volume = sirenSource.isPlaying ? 0.24f * sfxVolume * duck : 0f;
+                sirenSource.volume = sirenSource.isPlaying ? 0.24f * sfxVolume * duck * loopGate : 0f;
             }
             if (rainSource != null)
             {
                 // Gentle cozy cabin rain on glass — never loud or harsh!
-                rainSource.volume = currentRainIntensity * 0.16f * sfxVolume * duck;
+                rainSource.volume = currentRainIntensity * 0.16f * sfxVolume * duck * loopGate;
             }
             if (hornSource != null) hornSource.volume = 0.65f * sfxVolume * duck;
             if (doorSource != null) doorSource.volume = 0.55f * sfxVolume * duck;
@@ -445,6 +476,7 @@ namespace KenyaStreetSim
 
         public void PlayEngineStartup()
         {
+            if (loopsSilenced || EnaCoachKenyaMapBridge.IsActiveMapBridge) return;
             shutdownSpoolTimer = 0f;
             if (sfxSource == null || volvoStartRealClip == null) return;
             startupDuckTimer = 2.6f;
@@ -656,6 +688,7 @@ namespace KenyaStreetSim
 
         public void PlayTrafficPassWhoosh(float panLR, float relSpeedKmh, bool isHeavy)
         {
+            if (loopsSilenced || BusStageZone.AnyPlayerInsideStage) return;
             if (trafficPassSource == null || trafficPassClip == null) return;
             if (Time.time - lastTrafficWhooshTime < 0.38f) return;
             lastTrafficWhooshTime = Time.time;
