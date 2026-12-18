@@ -25,9 +25,12 @@ namespace KenyaStreetSim
         private bool isDead;
         private float fallT;
         private Quaternion deathStartRot;
+        private Renderer[] cachedRends;
+        private bool rendsOn = true;
 
         private void Start()
         {
+            cachedRends = GetComponentsInChildren<Renderer>(true);
             progress = Mathf.Clamp01(phaseOffset % 1f);
             direction = (phaseOffset >= 1f) ? -1f : 1f;
             if (!isGrazerOnly)
@@ -38,8 +41,31 @@ namespace KenyaStreetSim
             }
         }
 
+        private void SetRenderersVisible(bool vis)
+        {
+            if (rendsOn == vis || cachedRends == null) return;
+            rendsOn = vis;
+            for (int i = 0; i < cachedRends.Length; i++)
+                if (cachedRends[i] != null) cachedRends[i].enabled = vis;
+        }
+
         private void Update()
         {
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            var g7Bus = (bridge != null && bridge.bus != null) ? bridge.bus : null;
+            var loop = StreetGameLoop.Instance;
+            Transform playerTr = g7Bus != null ? g7Bus.transform : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.transform : null);
+
+            if (playerTr != null)
+            {
+                Vector3 dCam = playerTr.position - transform.position;
+                dCam.y = 0f;
+                float d2 = dCam.sqrMagnitude;
+                bool wantVis = d2 <= (rendsOn ? 195f * 195f : 165f * 165f);
+                if (wantVis != rendsOn) SetRenderersVisible(wantVis);
+                if (!wantVis) return; // Zero GPU/CPU cost for distant livestock & wildlife across Kenya!
+            }
+
             if (isDead)
             {
                 if (fallT < 1f)
@@ -52,10 +78,6 @@ namespace KenyaStreetSim
             }
 
             // Detect real collision with player's ENA Coach (or legacy vehicle): animal falls over & dies + instant ETS2 fine!
-            var bridge = EnaCoachKenyaMapBridge.Instance;
-            var g7Bus = (bridge != null && bridge.bus != null) ? bridge.bus : null;
-            var loop = StreetGameLoop.Instance;
-            Transform playerTr = g7Bus != null ? g7Bus.transform : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.transform : null);
             if (playerTr != null)
             {
                 Vector3 dBus = playerTr.position - transform.position;

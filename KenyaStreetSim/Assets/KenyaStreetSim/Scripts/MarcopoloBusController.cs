@@ -975,14 +975,22 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Velvet final-stop cushion so the coach stops smoothly at 0.0 km/h with zero jitter or creep
+            // Velvet final-stop cushion + rock-steady parked hold so boarding passengers NEVER rock or nudge the standing bus!
             if (busRigidbody != null && torque == 0f && ((isBraking && speedKmh < 5.5f) || speedKmh < 0.7f))
             {
-                Vector3 vel = busRigidbody.linearVelocity;
-                Vector3 horiz = new(vel.x, 0f, vel.z);
-                float dampRate = isBraking ? Mathf.Lerp(2.8f, 6.2f, smoothBrakeCurve) : 2.2f;
-                Vector3 damped = Vector3.MoveTowards(horiz, Vector3.zero, dampRate * fdt);
-                busRigidbody.linearVelocity = new Vector3(damped.x, vel.y, damped.z);
+                if ((parkingBrakeOn || BusStageZone.AnyPlayerInsideStage) && speedKmh < 0.45f && fuelPedal01 < 0.02f && !wantsReverseFromStop)
+                {
+                    busRigidbody.linearVelocity = Vector3.zero;
+                    busRigidbody.angularVelocity = Vector3.zero;
+                }
+                else
+                {
+                    Vector3 vel = busRigidbody.linearVelocity;
+                    Vector3 horiz = new(vel.x, 0f, vel.z);
+                    float dampRate = isBraking ? Mathf.Lerp(2.8f, 6.2f, smoothBrakeCurve) : 2.2f;
+                    Vector3 damped = Vector3.MoveTowards(horiz, Vector3.zero, dampRate * fdt);
+                    busRigidbody.linearVelocity = new Vector3(damped.x, vel.y, damped.z);
+                }
             }
 
             // Active anti-roll bars on all 4 axles + speed downforce so the double-decker stays planted

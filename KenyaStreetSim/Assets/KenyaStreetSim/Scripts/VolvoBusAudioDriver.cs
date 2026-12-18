@@ -620,17 +620,22 @@ namespace KenyaStreetSim
             float engineRpm, float rpm01, float throttle, float speed,
             float startMask, bool inCabin, float windowOpen01, float dt)
         {
-            // Wide, natural ETS2 cabin acoustics (NO muffled 667 Hz choke! Crisp DC13 tone closed, roaring wide-open with window [F4] or exterior cam!)
+            // Insulated luxury Marcopolo G7 cabin acoustics: while parked & idling inside, the rear DC13 is clearly audible
+            // as a soft, refined warm purr (~38% of exterior loudness, opening up cleanly with driver window [F4] or outside cam!).
+            float parked01 = (1f - Mathf.InverseLerp(0.8f, 6.0f, speed)) * (1f - Mathf.Clamp01(throttle * 3.0f));
             float extBlend = inCabin ? (windowOpen01 * 0.55f) : 1.0f;
             float intBlend = 1f - extBlend;
+            float driveCutoffHz = 3600f + smoothedLoad01 * 1800f;
+            float closedCutoffHz = Mathf.Lerp(driveCutoffHz, 920f, parked01);
             float cutoffHz = inCabin
-                ? Mathf.Lerp(3600f + smoothedLoad01 * 1800f, 11500f, windowOpen01)
+                ? Mathf.Lerp(closedCutoffHz, 11500f, windowOpen01)
                 : 18500f;
 
             // Smoothly balance cabin engine volume when Capital FM / Kenyan FM radio is playing so both sound crisp!
             bool radioPlaying = inCabin && KenyaBusMusicPlayer.Instance != null && KenyaBusMusicPlayer.Instance.IsPlaying;
             float radioDuck = radioPlaying ? 0.60f : 1.0f;
-            float masterEng = (inCabin ? Mathf.Lerp(0.76f, 0.92f, windowOpen01) : 0.98f) * startMask * masterVolume * radioDuck;
+            float parkedCabMult = inCabin ? Mathf.Lerp(1.0f, Mathf.Lerp(0.50f, 0.85f, windowOpen01), parked01) : 1.0f;
+            float masterEng = (inCabin ? Mathf.Lerp(0.76f, 0.92f, windowOpen01) : 0.98f) * parkedCabMult * startMask * masterVolume * radioDuck;
 
             // 1. Genuine Scania Idle crossfade (650..880 RPM -> hands off seamlessly to 800..2000 RPM banks!)
             float idleMask = 1f - Mathf.InverseLerp(720f, 920f, engineRpm);
@@ -648,9 +653,9 @@ namespace KenyaStreetSim
             DriveBandArray(loadedBands,   engineRpm, loadedGain,   cutoffHz, dt);
             DriveBandArray(unloadedBands, engineRpm, unloadedGain, cutoffHz * 0.92f, dt);
 
-            // 3. Genuine 3-Band ModShop Scania Rear Exhaust (deep muscular bark under throttle load!)
+            // 3. Genuine 3-Band ModShop Scania Rear Exhaust (deep muscular bark under throttle load; quiet rear rumble when parked inside!)
             float exhDrive = Mathf.Clamp01(0.18f + smoothedLoad01 * 0.82f) * (bus.IsBraking ? 0.20f : 1f);
-            float exhIntVol = exhDrive * intBlend * 0.48f * masterEng;
+            float exhIntVol = exhDrive * intBlend * 0.48f * masterEng * Mathf.Lerp(1.0f, 0.32f, parked01);
             float exhExtVol = exhDrive * extBlend * 0.68f * masterEng;
             DriveBandArray(exhaustIntBands, engineRpm, exhIntVol, cutoffHz, dt);
             DriveBandArray(exhaustExtBands, engineRpm, exhExtVol, 18500f, dt);

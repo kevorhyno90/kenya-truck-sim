@@ -1286,8 +1286,8 @@ namespace KenyaStreetSim
             Vector3 camPosR = new(Mathf.Max(mirRBase.x + 0.14f,  1.64f), mirRBase.y + 0.04f, mirRBase.z - 0.24f);
             Vector3 camPosL = new(Mathf.Min(mirLBase.x - 0.18f, -1.64f), mirLBase.y + 0.04f, Mathf.Min(mirLBase.z - 0.30f, 6.65f));
 
-            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(1.8f, 175.8f, 0f), rtMirrorR, 52f, 220f);
-            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(2.4f, 187.0f, 0f), rtMirrorL, 56f, 220f);
+            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(1.8f, 175.8f, 0f), rtMirrorR, 52f, 135f);
+            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(2.4f, 187.0f, 0f), rtMirrorL, 56f, 135f);
 
             Shader mirrorUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? unlitShader;
             BindLiveMirrorMesh(mirGlassR, rtMirrorR, mirrorUnlit);
@@ -1334,7 +1334,7 @@ namespace KenyaStreetSim
             // NOTE: RenderOneUtilityCameraStaggered() populates all 3 mirrors smoothly across frames (zero GPU ring-buffer spike!).
         }
 
-        private Camera CreateMirrorCamera(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt, float fov = 52f, float farClip = 220f)
+        private Camera CreateMirrorCamera(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt, float fov = 52f, float farClip = 135f)
         {
             var go = new GameObject(nm);
             go.transform.SetParent(transform, false);
@@ -1438,7 +1438,7 @@ namespace KenyaStreetSim
         {
             if (mainCam == null) mainCam = Camera.main;
             if (mainCam == null) return;
-            mainCam.nearClipPlane = 0.05f;
+            mainCam.nearClipPlane = (cameraMode == 0 || cameraMode == 8) ? 0.05f : 0.24f;
             float spd = bus != null ? bus.CurrentSpeedKmh : 0f;
             float maxBoost = cameraMode == 0 ? 7.5f : (cameraMode == 1 || cameraMode == 6 ? 10.5f : 4.0f);
             float targetSpeedFov = Mathf.InverseLerp(32f, 115f, spd) * maxBoost;
@@ -2300,10 +2300,11 @@ namespace KenyaStreetSim
                 {
                     PlaceDriveByTripodAhead();
                 }
-                mainCam.transform.position = driveByWorldPos;
                 Vector3 focusTarget = transform.position + Vector3.up * 1.85f;
+                Vector3 safeDriveBy = ResolveCameraOcclusion(focusTarget, driveByWorldPos);
+                mainCam.transform.position = safeDriveBy;
                 mainCam.transform.LookAt(focusTarget);
-                float dist = Vector3.Distance(driveByWorldPos, focusTarget);
+                float dist = Vector3.Distance(safeDriveBy, focusTarget);
                 float autoFov = Mathf.Clamp(Mathf.Lerp(54f, 36f, Mathf.InverseLerp(10f, 52f, dist)), 36f, 54f);
                 mainCam.fieldOfView = Mathf.Clamp(autoFov + fovZoomOffset, 22f, 82f);
             }
@@ -2348,21 +2349,47 @@ namespace KenyaStreetSim
             RenderOneUtilityCameraStaggered();
         }
 
+        private static readonly RaycastHit[] CamOccHits = new RaycastHit[16];
+        private static readonly Collider[] CamOverlapBuf = new Collider[8];
+
         private Vector3 ResolveCameraOcclusion(Vector3 pivot, Vector3 desired)
         {
             Vector3 diff = desired - pivot;
             float dist = diff.magnitude;
             if (dist < 0.35f) return desired;
             Vector3 dir = diff / dist;
-            var hits = Physics.SphereCastAll(pivot, 0.26f, dir, dist, ~0, QueryTriggerInteraction.Ignore);
+            int count = Physics.SphereCastNonAlloc(pivot, 0.40f, dir, CamOccHits, dist, ~0, QueryTriggerInteraction.Ignore);
             float best = dist;
-            for (int i = 0; i < hits.Length; i++)
+            for (int i = 0; i < count; i++)
             {
-                var c = hits[i].collider;
-                if (c == null || c.transform.IsChildOf(transform) || hits[i].distance <= 0.1f) continue;
-                if (hits[i].distance < best) best = hits[i].distance;
+                var c = CamOccHits[i].collider;
+                if (c == null || c.transform.IsChildOf(transform) || CamOccHits[i].distance <= 0.1f) continue;
+                string cn = c.gameObject.name;
+                if (cn.StartsWith("RoadClosed_") || cn.Contains("RoadClosed")) continue;
+                if (CamOccHits[i].distance < best) best = CamOccHits[i].distance;
             }
-            return pivot + dir * Mathf.Max(0.45f, best - 0.14f);
+            float placedDist = Mathf.Max(0.45f, best - 0.32f);
+            Vector3 pos = pivot + dir * placedDist;
+
+            // Never leave an exterior camera trapped inside a solid station building or roof (steps smoothly inward until clear!)
+            for (int step = 0; step < 6 && placedDist > 0.65f; step++)
+            {
+                int ov = Physics.OverlapSphereNonAlloc(pos, 0.34f, CamOverlapBuf, ~0, QueryTriggerInteraction.Ignore);
+                bool inside = false;
+                for (int i = 0; i < ov; i++)
+                {
+                    var c = CamOverlapBuf[i];
+                    if (c == null || c.transform.IsChildOf(transform)) continue;
+                    string cn = c.gameObject.name;
+                    if (cn.Contains("Terrain") || cn.Contains("Subfloor") || cn.Contains("RoadClosed") || cn.Contains("YardDriveFloor") || cn.Contains("Apron") || cn.Contains("Highway_")) continue;
+                    inside = true;
+                    break;
+                }
+                if (!inside) break;
+                placedDist = Mathf.Max(0.45f, placedDist - 0.45f);
+                pos = pivot + dir * placedDist;
+            }
+            return pos;
         }
 
         private void EnsureStyles()

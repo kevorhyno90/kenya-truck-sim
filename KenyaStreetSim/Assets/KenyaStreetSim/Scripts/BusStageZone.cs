@@ -182,6 +182,21 @@ namespace KenyaStreetSim
                 beaconVisual.gameObject.SetActive(false);
             }
             SaveHelperPose();
+            // Strip/disable ALL solid colliders on station commuters, luggage loader & props so boarding NEVER bumps or disturbs the standing bus!
+            StripCollidersOn(luggageHelper);
+            StripCollidersOn(luggageProp);
+            StripCollidersOn(parcelProp);
+            if (waitingCommuters != null)
+                for (int i = 0; i < waitingCommuters.Length; i++)
+                    if (waitingCommuters[i] != null) StripCollidersOn(waitingCommuters[i].transform);
+        }
+
+        private static void StripCollidersOn(Transform root)
+        {
+            if (root == null) return;
+            var cols = root.GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+                if (cols[i] != null) cols[i].enabled = false;
         }
 
         private void SaveHelperPose()
@@ -656,7 +671,7 @@ namespace KenyaStreetSim
                     if (cabin != null)
                     {
                         cabin.DecrementOnboardOne();
-                        vehicle?.PulseBoardingSpring(0.55f);
+                        if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.55f);
                         cabin.SpawnTemporaryWalkingCommuter(doorPt, platformDest, destroyAtDest: true);
                     }
                     else if (waitingCommuters != null && waitingCommuters.Length > 0)
@@ -793,7 +808,7 @@ namespace KenyaStreetSim
                     doorSys?.AddLoadedCargoItem(isParcel: false);
                     EnaCoachPassengerCrew.Instance?.AddStowedCargoVisual(isParcel: false);
                     EnaCoachPassengerCrew.Instance?.AddStowedCargoVisual(isParcel: false);
-                    vehicle?.PulseBoardingSpring(0.45f);
+                    if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.45f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
                     ShowStagePrompt("SUITCASES STOWED IN LUGGAGE BAY", "STATION MANAGER fetching regional parcels...");
                 }
@@ -841,7 +856,7 @@ namespace KenyaStreetSim
                         crew?.AddStowedCargoVisual(isParcel: true);
                         ShowStagePrompt("COURIER PARCELS STOWED!", "STATION MANAGER secured parcels inside under-floor bay!");
                     }
-                    vehicle?.PulseBoardingSpring(0.50f);
+                    if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.50f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
                 }
                 float f = (helperAnimT - 0.72f) / 0.14f;
@@ -896,7 +911,7 @@ namespace KenyaStreetSim
                 {
                     unloadParcelTaken = true;
                     EnaCoachPassengerCrew.Instance?.PopOneStowedCargoVisual();
-                    vehicle?.PulseBoardingSpring(0.42f);
+                    if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.42f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
                 }
                 MoveHelper(bayStopLocal, parcelDropLocal, (helperAnimT - 0.24f) / 0.26f, carrying: true);
@@ -918,7 +933,7 @@ namespace KenyaStreetSim
                 {
                     unloadLuggageTaken = true;
                     EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
-                    vehicle?.PulseBoardingSpring(0.48f);
+                    if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.48f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
                     ShowStagePrompt("PARCELS UNLOADED!", "STATION MANAGER removing passenger suitcases from bay...");
                 }

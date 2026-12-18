@@ -26,13 +26,23 @@ namespace KenyaStreetSim
         public Transform[] wheelVisuals;
         public float wheelRadius = 0.52f;
 
+        private Transform homeParent;
         private int wpIdx;
         private float pauseTimer;
         private float currentSpeed;
         private bool initialized;
         private bool waitingToRespawn;
+        private bool exitingOnHighway;
+        private Vector3 exitWorldFwd;
+        private Vector3 exitSteerDir;
+        private float exitDistTraveled;
+        private float nextRoadQueryTime;
+        private const float ExitCruiseMs = 10.5f;
         private Renderer[] cachedRenderers;
         private bool renderersVisible = true;
+
+        public bool IsWaitingToRespawn => waitingToRespawn;
+        public bool IsExitingOnHighway => exitingOnHighway;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => All.Clear();
@@ -47,6 +57,7 @@ namespace KenyaStreetSim
                 enabled = false;
                 return;
             }
+            homeParent = transform.parent;
             cachedRenderers = GetComponentsInChildren<Renderer>(true);
             int sIdx = Mathf.Clamp(startWaypointIndex, 0, localWaypoints.Length - 1);
             int nIdx = (sIdx + 1) % localWaypoints.Length;
@@ -70,13 +81,21 @@ namespace KenyaStreetSim
 
         private void ConformToRoadHeight()
         {
+            if (exitingOnHighway || homeParent == null)
+            {
+                Vector3 wp = transform.position;
+                float roadY = KenyaNetworkData.GetElevationAt(wp.x, wp.z) + 0.04f;
+                wp.y = Mathf.Lerp(wp.y, roadY, 0.35f);
+                transform.position = wp;
+                return;
+            }
             Vector3 lp = transform.localPosition;
             if (lp.x > 21.5f)
             {
-                Vector3 wp = transform.parent.TransformPoint(lp);
+                Vector3 wp = homeParent.TransformPoint(lp);
                 float roadY = KenyaNetworkData.GetElevationAt(wp.x, wp.z) + 0.04f;
                 wp.y = Mathf.Lerp(wp.y, roadY, 0.35f);
-                transform.localPosition = transform.parent.InverseTransformPoint(wp);
+                transform.localPosition = homeParent.InverseTransformPoint(wp);
             }
             else if (Mathf.Abs(lp.y - 0.10f) > 0.005f)
             {
@@ -96,9 +115,20 @@ namespace KenyaStreetSim
             return along > -3.0f && along < forwardDist && lat < laneHalfWidth;
         }
 
+        private void RecycleToHomeHidden()
+        {
+            exitingOnHighway = false;
+            waitingToRespawn = true;
+            pauseTimer = 4.0f;
+            currentSpeed = 0f;
+            SetVisible(false);
+            if (homeParent != null && transform.parent != homeParent)
+                transform.SetParent(homeParent, true);
+        }
+
         private void Update()
         {
-            if (!initialized || transform.parent == null) return;
+            if (!initialized || homeParent == null) return;
 
             var bridge = EnaCoachKenyaMapBridge.Instance;
             Transform playerTr = (bridge != null && bridge.bus != null) ? bridge.bus.transform : null;
@@ -107,9 +137,10 @@ namespace KenyaStreetSim
 
             if (playerTr != null)
             {
-                Vector3 d = playerTr.position - transform.position;
+                Vector3 refPos = waitingToRespawn ? homeParent.TransformPoint(localWaypoints[0]) : transform.position;
+                Vector3 d = playerTr.position - refPos;
                 d.y = 0f;
-                if (d.sqrMagnitude > 185f * 185f) return; // Zero CPU sleep far from terminal
+                if (!exitingOnHighway && d.sqrMagnitude > 220f * 220f) return; // Zero CPU sleep far from terminal
                 if (!waitingToRespawn && ShouldYieldTo(playerTr.position, fwdW, 19.0f, 3.8f))
                 {
                     currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 8f * Time.deltaTime);
@@ -164,15 +195,72 @@ namespace KenyaStreetSim
                 return;
             }
 
+            if (exitingOnHighway)
+            {
+                float dPlayer = 999f;
+                bool behindPlayer = false;
+                if (playerTr != null)
+                {
+                    Vector3 toMe = transform.position - playerTr.position;
+                    toMe.y = 0f;
+                    dPlayer = toMe.magnitude;
+                    Vector3 pFwd = playerTr.forward;
+                    pFwd.y = 0f;
+                    if (pFwd.sqrMagnitude > 0.001f) pFwd.Normalize();
+                    behindPlayer = dPlayer > 120f && Vector3.Dot(toMe, pFwd) < -0.35f * dPlayer;
+                }
+                if (dPlayer > 330f || behindPlayer || (exitDistTraveled > 1400f && dPlayer > 175f))
+                {
+                    RecycleToHomeHidden();
+                    return;
+                }
+
+                Vector3 wp = transform.position;
+                if (Time.unscaledTime >= nextRoadQueryTime)
+                {
+                    nextRoadQueryTime = Time.unscaledTime + 0.22f;
+                    if (KenyaNetworkData.FindNearestRoadPoint(wp, out Vector3 nearPt, out Vector3 roadFwd, out float roadDist) && roadDist < 28f)
+                    {
+                        if (Vector3.Dot(roadFwd, exitWorldFwd) < 0f) roadFwd = -roadFwd;
+                        Vector3 roadRight = Vector3.Cross(Vector3.up, roadFwd);
+                        Vector3 aim = nearPt + roadFwd * 24f - roadRight * 3.4f; // Kenya LHT left lane!
+                        Vector3 steer = aim - wp;
+                        steer.y = 0f;
+                        if (steer.sqrMagnitude > 0.1f) exitSteerDir = steer.normalized;
+                    }
+                }
+                exitWorldFwd = Vector3.Slerp(exitWorldFwd, exitSteerDir, dt * 2.8f).normalized;
+                currentSpeed = Mathf.MoveTowards(currentSpeed, ExitCruiseMs, 2.4f * dt);
+                float exitStep = currentSpeed * dt;
+                transform.position = wp + exitWorldFwd * exitStep;
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(exitWorldFwd, Vector3.up), dt * 3.0f);
+                exitDistTraveled += exitStep;
+                ConformToRoadHeight();
+                SpinWheels(exitStep);
+                return;
+            }
+
             if (waitingToRespawn)
             {
-                Vector3 spawnWorld = transform.parent.TransformPoint(localWaypoints[0]);
-                bool clear = playerTr == null || (playerTr.position - spawnWorld).sqrMagnitude > 24f * 24f;
+                Vector3 spawnWorld = homeParent.TransformPoint(localWaypoints[0]);
+                bool clear = true;
+                if (playerTr != null)
+                {
+                    Vector3 toSpawn = spawnWorld - playerTr.position;
+                    toSpawn.y = 0f;
+                    float spawnDist = toSpawn.magnitude;
+                    Vector3 pFwd = playerTr.forward;
+                    pFwd.y = 0f;
+                    if (pFwd.sqrMagnitude > 0.001f) pFwd.Normalize();
+                    bool behind = spawnDist > 75f && Vector3.Dot(toSpawn, pFwd) < -0.25f * spawnDist;
+                    clear = spawnDist > 155f || behind;
+                }
                 for (int i = 0; clear && i < All.Count; i++)
                     if (All[i] != null && All[i] != this && (All[i].transform.position - spawnWorld).sqrMagnitude <= 22f * 22f)
                         clear = false;
                 if (clear)
                 {
+                    if (transform.parent != homeParent) transform.SetParent(homeParent, true);
                     transform.localPosition = localWaypoints[0];
                     Vector3 d0 = localWaypoints[1] - localWaypoints[0];
                     d0.y = 0f;
@@ -194,9 +282,14 @@ namespace KenyaStreetSim
             {
                 if (oneWayLoop && wpIdx == localWaypoints.Length - 1)
                 {
-                    pauseTimer = 4.0f;
-                    waitingToRespawn = true;
-                    SetVisible(false);
+                    // Never vanish right outside GateOUT! Keep driving smoothly onto the real highway until genuinely out of sight.
+                    exitingOnHighway = true;
+                    exitWorldFwd = fwdW;
+                    exitSteerDir = fwdW;
+                    exitDistTraveled = 0f;
+                    nextRoadQueryTime = 0f;
+                    SetVisible(true);
+                    transform.SetParent(null, true);
                     return;
                 }
                 if (wpIdx == bayPauseWaypointIndex) pauseTimer = bayPauseSeconds; // Board/alight staging pause

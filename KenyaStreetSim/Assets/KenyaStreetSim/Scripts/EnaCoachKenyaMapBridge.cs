@@ -169,11 +169,11 @@ namespace KenyaStreetSim
                 perf.townDisableDist = 400f;
                 perf.propEnableDist = 200f;
                 perf.propDisableDist = 260f;
-                perf.cameraFarClip = 540f;
+                perf.cameraFarClip = 460f;
             }
             if (Camera.main != null)
             {
-                Camera.main.farClipPlane = 540f;
+                Camera.main.farClipPlane = 460f;
                 Camera.main.allowHDR = true;
                 Camera.main.allowMSAA = false;
                 var mainUac = Camera.main.GetUniversalAdditionalCameraData();
@@ -186,14 +186,14 @@ namespace KenyaStreetSim
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogStartDistance = 235f;
-            RenderSettings.fogEndDistance = 490f;
+            RenderSettings.fogStartDistance = 185f;
+            RenderSettings.fogEndDistance = 365f;
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
                 urp.supportsHDR = true;
                 urp.renderScale = 0.88f;
                 urp.msaaSampleCount = 1;
-                urp.shadowDistance = 85f;
+                urp.shadowDistance = 65f;
                 urp.shadowCascadeCount = 1;
             }
             QualitySettings.vSyncCount = 0;
@@ -337,12 +337,12 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Time-slice prop distance checks (~700 props/frame = <0.12 ms, ZERO periodic burst hitches!)
-            UpdateWorldPropsTimeSliced(700);
+            // Time-slice prop distance checks (~500 props/frame = <0.09 ms, ZERO periodic burst hitches!)
+            UpdateWorldPropsTimeSliced(500);
 
             if (Time.unscaledTime >= nextCullTime)
             {
-                nextCullTime = Time.unscaledTime + 0.35f;
+                nextCullTime = Time.unscaledTime + 0.45f;
                 UpdateTrafficAndSkinnedCulling(forceAll: false);
             }
 
@@ -538,11 +538,20 @@ namespace KenyaStreetSim
                 "Kenya_Rift_Volcanic_Cliffs",
                 "Kenya_Climbing_Lane_Signs",
                 "Kenya_CurveChevrons_And_GradeWarnings",
+                "Kenya_Real_Rivers_Landmarks_And_Signage",
+                "Kenya_ETS2_Service_Garages",
+                "Kenya_Landmarks_And_KeNHA_Gantries",
+                "Kenya_Authentic_World_Features",
+                "Kenya_Modern_Cities_Flyovers_Hotels_Schools",
                 "V10_WorldAddons"
             })
             {
                 var g = GameObject.Find(rootName);
                 if (g == null) continue;
+                bool isAddon = rootName == "V10_WorldAddons";
+                bool isCityOrRiver = rootName == "Kenya_Modern_Cities_Flyovers_Hotels_Schools" || rootName == "Kenya_Real_Rivers_Landmarks_And_Signage";
+                float baseOn = isAddon ? 230f : (isCityOrRiver ? 305f : 285f);
+                float baseOff = isAddon ? 270f : (isCityOrRiver ? 360f : 335f);
                 var mrs = g.GetComponentsInChildren<MeshRenderer>(true);
                 for (int i = 0; i < mrs.Length; i++)
                 {
@@ -551,8 +560,9 @@ namespace KenyaStreetSim
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     Bounds b = mr.bounds;
                     float radXZ = Mathf.Sqrt(b.extents.x * b.extents.x + b.extents.z * b.extents.z);
-                    float onR = 340f + radXZ;
-                    float offR = 395f + radXZ;
+                    if (radXZ > 450f) continue; // Keep giant world-spanning river/city batches safely enabled!
+                    float onR = baseOn + radXZ;
+                    float offR = baseOff + radXZ;
                     worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(b.center.x, b.center.z), onSqr = onR * onR, offSqr = offR * offR, lastOn = mr.enabled });
                 }
             }
@@ -569,8 +579,8 @@ namespace KenyaStreetSim
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     Bounds b = mr.bounds;
                     float radXZ = Mathf.Sqrt(b.extents.x * b.extents.x + b.extents.z * b.extents.z);
-                    float onR = 360f + radXZ;
-                    float offR = 420f + radXZ;
+                    float onR = 300f + radXZ;
+                    float offR = 355f + radXZ;
                     worldPropMrs.Add(new CullableMr { mr = mr, posXZ = new Vector2(b.center.x, b.center.z), onSqr = onR * onR, offSqr = offR * offR, lastOn = mr.enabled });
                 }
             }
@@ -682,7 +692,12 @@ namespace KenyaStreetSim
                     if (mr == null) continue;
                     mr.shadowCastingMode = ShadowCastingMode.Off;
                     var mf = mr.GetComponent<MeshFilter>();
-                    if (mf != null && mf.sharedMesh != null) tris += mf.sharedMesh.GetIndexCount(0) / 3;
+                    if (mf != null && mf.sharedMesh != null)
+                    {
+                        var mesh = mf.sharedMesh;
+                        for (int sub = 0; sub < mesh.subMeshCount; sub++)
+                            tris += mesh.GetIndexCount(sub) / 3;
+                    }
                     // Clamp glossy traffic bodywork so player's headlights never cause blinding specular glare!
                     var sm = mr.sharedMaterial;
                     if (sm != null && sm.HasProperty(smoothnessId) && sm.GetFloat(smoothnessId) > 0.42f &&
@@ -694,13 +709,12 @@ namespace KenyaStreetSim
                         mr.SetPropertyBlock(antiGlareMpb);
                     }
                 }
-                bool isSisterEna = ch.name.StartsWith("SisterENA_", System.StringComparison.Ordinal);
                 trafficEntries.Add(new TrafficRenderEntry
                 {
                     root = ch,
                     renderers = mrs,
                     colliders = ch.GetComponentsInChildren<Collider>(true),
-                    isUltraHeavy = !isSisterEna && tris > 80000,
+                    isUltraHeavy = tris > 85000,
                     lastOn = true
                 });
             }
@@ -745,8 +759,8 @@ namespace KenyaStreetSim
             if (bus == null) return;
             Vector3 p = bus.transform.position;
 
-            // 1. Forest tiles (bounds distance <= 420m for lush Rift Valley roadside foliage!)
-            const float forestDistSqr = 420f * 420f;
+            // 1. Forest tiles (bounds distance <= 340m, aligned cleanly with linear horizon fog end 365m!)
+            const float forestDistSqr = 340f * 340f;
             for (int i = 0; i < forestMrs.Count; i++)
             {
                 var f = forestMrs[i];
@@ -760,13 +774,13 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 2. AI Traffic visual + collider pool: push culling cleanly into horizon fog (440/480m) & protect forward-cone vehicles from popping!
-            const float trafficOnSqr = 440f * 440f;
-            const float trafficOffSqr = 480f * 480f;
-            const float heavyOnSqr = 210f * 210f;
-            const float heavyOffSqr = 245f * 245f;
-            const float fwdProtectSqr = 420f * 420f;
-            const int maxVisibleTraffic = 18;
+            // 2. AI Traffic visual + collider pool: matched to 185..365m horizon fog & Vega 8 triangle budget (max 12 rendered!)
+            const float trafficOnSqr = 330f * 330f;
+            const float trafficOffSqr = 375f * 375f;
+            const float heavyOnSqr = 175f * 175f;
+            const float heavyOffSqr = 210f * 210f;
+            const float fwdProtectSqr = 300f * 300f;
+            const int maxVisibleTraffic = 12;
             Vector3 pFwd = bus.transform.forward;
             pFwd.y = 0f;
             if (pFwd.sqrMagnitude > 0.0001f) pFwd.Normalize();
@@ -785,8 +799,9 @@ namespace KenyaStreetSim
                 float limSqr = te.isUltraHeavy ? (te.lastOn ? heavyOffSqr : heavyOnSqr) : (te.lastOn ? trafficOffSqr : trafficOnSqr);
                 if (d2 <= limSqr)
                     trafficSortBuf.Add((i, d2));
-                // Keep any currently visible vehicle inside the forward cone (< 420m) from ever popping off mid-sight!
-                if (te.lastOn && d2 > 1f && d2 < fwdProtectSqr)
+                // Keep any currently visible vehicle inside the forward cone (within its class budget) from popping off mid-sight!
+                float protSqr = te.isUltraHeavy ? heavyOffSqr : fwdProtectSqr;
+                if (te.lastOn && d2 > 1f && d2 < protSqr)
                 {
                     float invD = 1f / Mathf.Sqrt(d2);
                     if ((dx * pFwd.x + dz * pFwd.z) * invD > 0.35f)
@@ -841,9 +856,16 @@ namespace KenyaStreetSim
             Vector3 probe = new(targetPos.x, Mathf.Max(targetPos.y, groundY) + 18f, targetPos.z);
             var hits = Physics.RaycastAll(probe, Vector3.down, 45f, ~0, QueryTriggerInteraction.Ignore);
             float bestY = float.NegativeInfinity;
+            float maxAllowedY = Mathf.Max(targetPos.y, groundY) + 3.2f;
             for (int i = 0; i < hits.Length; i++)
             {
-                if (IsOwnCollider(hits[i].collider)) continue;
+                var col = hits[i].collider;
+                if (IsOwnCollider(col)) continue;
+                string cn = col.gameObject.name;
+                if (cn.Contains("Canopy") || cn.Contains("Roof") || cn.Contains("Overhead") ||
+                    cn.Contains("Gantry") || cn.Contains("RoadClosed") || cn.Contains("Barrier") ||
+                    cn.Contains("StationGate")) continue;
+                if (hits[i].point.y > maxAllowedY) continue; // Never drop the coach onto an overhead terminal canopy!
                 if (hits[i].point.y > bestY) bestY = hits[i].point.y;
             }
             if (bestY > -500f) groundY = bestY;

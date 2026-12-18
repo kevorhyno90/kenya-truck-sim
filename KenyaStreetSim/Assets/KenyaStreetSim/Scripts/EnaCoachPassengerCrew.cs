@@ -88,6 +88,7 @@ namespace KenyaStreetSim
             int idx = loadedCargoRoot.transform.childCount;
             if (idx >= 12) return;
             var prop = KenyaRegionalParcelCatalog.BuildCargoProp(kind, loadedCargoRoot.transform, $"Stowed_{kind}_{idx}", scale: 0.85f);
+            foreach (var c in prop.GetComponentsInChildren<Collider>(true)) DestroyImmediate(c);
             float col = (idx % 4) * 0.72f - 0.55f;
             float row = (idx / 4) * 0.48f;
             prop.transform.localPosition = new Vector3(-0.92f + row, 0.56f, 1.35f + col);
@@ -168,27 +169,38 @@ namespace KenyaStreetSim
             crewRoot = new GameObject("ENA_RealKenya_CrewAndPassengers");
             crewRoot.transform.SetParent(transform, false);
 
-            // 1) Uniformed Kenyan Coach Captain seated on Coach_Luxury_DriverSeat (auto-hidden in [1] Cockpit!)
+            // 1) Uniformed Kenyan Coach Captain seated comfortably back in Coach_Luxury_DriverSeat (auto-hidden in [1] Cockpit!)
             var driverPrefab = Resources.Load<GameObject>("RealHumans/Kenya_Driver_Seated");
             if (driverPrefab != null)
             {
-                Vector3 drvSeatLoc = new(0.56f, 1.48f, 4.95f); // Fallback RHD position
+                // Exact bus-local air-ride driver seat pose: backrest at Z=4.49, Captain back offset -0.18 -> Z=4.71, thighs flush on beige cushion (Y=1.29)!
+                Vector3 drvSeatLoc = new(0.41f, 1.29f, 4.71f);
                 var seatTr = FindChildDeep("Coach_Luxury_DriverSeat");
                 if (seatTr != null)
                 {
-                    var r = seatTr.GetComponentInChildren<Renderer>(true);
-                    if (r != null)
+                    var mf = seatTr.GetComponentInChildren<MeshFilter>(true);
+                    if (mf != null && mf.sharedMesh != null)
                     {
-                        Bounds b = r.bounds;
-                        // Position Captain squarely forward on the driver seat cushion gripping the steering wheel!
-                        Vector3 worldSeat = new(b.center.x, b.min.y + b.size.y * 0.48f, b.center.z + 0.22f);
-                        drvSeatLoc = transform.InverseTransformPoint(worldSeat);
+                        var mb = mf.sharedMesh.bounds;
+                        Vector3 mn = Vector3.positiveInfinity, mx = Vector3.negativeInfinity;
+                        for (int ix = 0; ix < 2; ix++)
+                            for (int iy = 0; iy < 2; iy++)
+                                for (int iz = 0; iz < 2; iz++)
+                                {
+                                    Vector3 p = transform.InverseTransformPoint(mf.transform.TransformPoint(new Vector3(
+                                        ix == 0 ? mb.min.x : mb.max.x,
+                                        iy == 0 ? mb.min.y : mb.max.y,
+                                        iz == 0 ? mb.min.z : mb.max.z)));
+                                    mn = Vector3.Min(mn, p);
+                                    mx = Vector3.Max(mx, p);
+                                }
+                        drvSeatLoc = new((mn.x + mx.x) * 0.5f, mn.y + (mx.y - mn.y) * 0.395f, mn.z + 0.22f);
                     }
                 }
                 else if (rig != null && rig.steeringWheelPivot != null)
                 {
                     Vector3 sw = transform.InverseTransformPoint(rig.steeringWheelPivot.position);
-                    drvSeatLoc = new(sw.x, sw.y - 0.14f, sw.z - 0.62f);
+                    drvSeatLoc = new(sw.x, sw.y - 0.16f, sw.z - 0.65f);
                 }
 
                 driverObj = Instantiate(driverPrefab, crewRoot.transform, false);
@@ -208,46 +220,26 @@ namespace KenyaStreetSim
             }
             if (paxPrefabs.Count == 0) return;
 
-            // Measure VIP passenger cabin bounds cleanly in coach-local space so every passenger sits on the real VIP seats!
-            float minZ = -5.1f, maxZ = 3.2f, seatY = 1.62f;
-            var cabinTr = FindChildDeep("Coach_PassengerCabin_44Seats");
-            if (cabinTr != null)
-            {
-                var rends = cabinTr.GetComponentsInChildren<Renderer>(true);
-                if (rends.Length > 0)
-                {
-                    Bounds cb = rends[0].bounds;
-                    for (int i = 1; i < rends.Length; i++) cb.Encapsulate(rends[i].bounds);
-                    Vector3 lMin = transform.InverseTransformPoint(cb.min);
-                    Vector3 lMax = transform.InverseTransformPoint(cb.max);
-                    float loZ = Mathf.Min(lMin.z, lMax.z);
-                    float hiZ = Mathf.Max(lMin.z, lMax.z);
-                    float loY = Mathf.Min(lMin.y, lMax.y);
-                    // Coach_PassengerCabin_44Seats spans floor (loY=1.37) to roof rack (hiY=3.61) & partition (hiZ=4.83).
-                    // Place passengers squarely ON the leather VIP seat cushions (loY + 0.25 -> feet on floor, hips on cushion!)
-                    // and strictly behind the front yellow handrail (hiZ - 1.55)!
-                    minZ = loZ + 1.25f;
-                    maxZ = hiZ - 1.55f;
-                    seatY = loY + 0.25f;
-                }
-            }
-
-            // Seat varied mixed Kenyan travelers cleanly across 11 rows of 2+1 executive leather VIP seats (33 visual slots, aisle 100% clear!)
+            // Exact 2+1 executive VIP stitched leather cushion coordinates measured directly from Coach_PassengerCabin_44Seats:
+            // Carpet floor Y=1.63, leather cushion top Y=1.92; 2 seats LEFT (-1.075, -0.600), red aisle, 1 VIP seat RIGHT (+0.700)!
             var rng = new System.Random(254166);
-            int rows = 11;
-            float[] seatXs = { -0.78f, 0.58f, 0.96f };
+            float[] rowZs = { 3.28f, 2.28f, 1.38f, 0.48f, -0.52f, -1.52f, -2.52f, -3.32f, -4.32f, -5.32f, -6.32f };
+            float[] seatXs = { -1.075f, -0.600f, 0.700f };
             int paxIdx = 0;
-            for (int row = 0; row < rows; row++)
+            for (int row = 0; row < rowZs.Length; row++)
             {
-                float z = Mathf.Lerp(maxZ, minZ, row / (float)Mathf.Max(1, rows - 1));
+                float z = rowZs[row];
                 for (int col = 0; col < seatXs.Length; col++)
                 {
-                    var prefab = paxPrefabs[paxIdx % paxPrefabs.Count];
+                    int prefIdx = paxIdx % paxPrefabs.Count;
+                    var prefab = paxPrefabs[prefIdx];
                     var inst = Instantiate(prefab, crewRoot.transform, false);
                     inst.name = $"Kenya_VIP_Passenger_{paxIdx:00}";
-                    Vector3 lp = new(seatXs[col] + (float)(rng.NextDouble() - 0.5) * 0.03f, seatY, z);
-                    Quaternion lr = Quaternion.Euler(0f, (float)(rng.NextDouble() - 0.5) * 8f, 0f);
-                    float scl = 0.86f + (float)rng.NextDouble() * 0.06f;
+                    // Even (male) prefabs have Feet minY=-0.30, odd (female) have Feet minY=-0.36; offset matches feet=1.63 & hips on 1.92 cushion!
+                    float seatY = (prefIdx % 2 == 0) ? 1.91f : 1.95f;
+                    Vector3 lp = new(seatXs[col], seatY, z);
+                    Quaternion lr = Quaternion.Euler(0f, (float)(rng.NextDouble() - 0.5) * 4f, 0f);
+                    float scl = 0.86f + (float)rng.NextDouble() * 0.03f;
                     inst.transform.localPosition = lp;
                     inst.transform.localRotation = lr;
                     inst.transform.localScale = Vector3.one * scl;

@@ -878,12 +878,17 @@ namespace KenyaStreetSim
             }
         }
 
-        public static List<Vector3> SampleHighway(HighwayDef def, float stepMeters = 6f)
-        {
-            var pts = new List<Vector3>();
-            var cp = def.controlPoints;
-            if (cp == null || cp.Length < 2) return pts;
+        private static readonly Dictionary<string, List<Vector3>> SampledHighwayCache = new();
 
+        public static IReadOnlyList<Vector3> GetSampledHighwayReadOnly(HighwayDef def, float stepMeters = 6f)
+        {
+            var cp = def.controlPoints;
+            if (cp == null || cp.Length < 2) return System.Array.Empty<Vector3>();
+
+            string key = string.IsNullOrEmpty(def.id) ? null : $"{def.id}_{Mathf.RoundToInt(stepMeters * 10f)}";
+            if (key != null && SampledHighwayCache.TryGetValue(key, out var cached)) return cached;
+
+            var pts = new List<Vector3>();
             for (int i = 0; i < cp.Length - 1; i++)
             {
                 Vector2 p0 = cp[Mathf.Max(0, i - 1)];
@@ -903,7 +908,13 @@ namespace KenyaStreetSim
                 }
             }
 
+            if (key != null) SampledHighwayCache[key] = pts;
             return pts;
+        }
+
+        public static List<Vector3> SampleHighway(HighwayDef def, float stepMeters = 6f)
+        {
+            return new List<Vector3>(GetSampledHighwayReadOnly(def, stepMeters));
         }
 
         private static Vector2 CatmullRom(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, float t)
@@ -945,8 +956,20 @@ namespace KenyaStreetSim
                 }
             }
 
+            float bestDistSq = distance < 1e9f ? distance * distance : float.MaxValue;
+            Vector2 bestProj = Vector2.zero;
+            Vector2 bestAb = Vector2.up;
+            bool foundHighway = false;
+
             for (int h = 0; h < cachedDenseSamples.Length; h++)
             {
+                // Fast AABB rejection skips highways nowhere near the query point!
+                Vector2 mn = cachedHighwayMinXZ[h];
+                Vector2 mx = cachedHighwayMaxXZ[h];
+                float dxBox = p.x < mn.x ? mn.x - p.x : (p.x > mx.x ? p.x - mx.x : 0f);
+                float dzBox = p.y < mn.y ? mn.y - p.y : (p.y > mx.y ? p.y - mx.y : 0f);
+                if (dxBox * dxBox + dzBox * dzBox >= bestDistSq) continue;
+
                 var samples = cachedDenseSamples[h];
                 for (int i = 0; i < samples.Count - 1; i++)
                 {
@@ -958,15 +981,23 @@ namespace KenyaStreetSim
 
                     float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / lenSq);
                     Vector2 proj = a + ab * t;
-                    float d = Vector2.Distance(p, proj);
-                    if (d < distance)
+                    float dSq = (p - proj).sqrMagnitude;
+                    if (dSq < bestDistSq)
                     {
-                        distance = d;
-                        nearestPoint = new Vector3(proj.x, GetElevationAt(proj), proj.y);
-                        Vector2 dir = ab.normalized;
-                        forwardDir = new Vector3(dir.x, 0f, dir.y);
+                        bestDistSq = dSq;
+                        bestProj = proj;
+                        bestAb = ab;
+                        foundHighway = true;
                     }
                 }
+            }
+
+            if (foundHighway)
+            {
+                distance = Mathf.Sqrt(bestDistSq);
+                nearestPoint = new Vector3(bestProj.x, GetElevationAt(bestProj), bestProj.y);
+                Vector2 dir = bestAb.normalized;
+                forwardDir = new Vector3(dir.x, 0f, dir.y);
             }
 
             return distance < float.MaxValue;

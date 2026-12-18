@@ -957,7 +957,7 @@ namespace KenyaStreetSim
         {
             // Keep Tuk-Tuks in Kisumu/Mombasa and Milk Tankers in Highland Milk Zones; recycle general highway traffic & patrol cars!
             if (gameObject.name.Contains("TukTuk") || gameObject.name.Contains("Milk")) return false;
-            if (Time.time - lastGlobalRecycleTime < 0.85f) return false;
+            if (Time.time - lastGlobalRecycleTime < 1.45f) return false;
 
             var loop = StreetGameLoop.Instance;
             var bridgeBus = EnaCoachKenyaMapBridge.IsActiveMapBridge ? EnaCoachKenyaMapBridge.Instance?.bus : null;
@@ -966,22 +966,22 @@ namespace KenyaStreetSim
             Vector3 pPos = playerTr.position;
             Vector3 pFwd = playerTr.forward;
 
-            // Only recycle if THIS AI car is genuinely far (>540m) away from the player
+            // Only recycle if THIS AI car is genuinely far (>460m) away from the player
             float myD2 = FlatDistSqr(transform.position, pPos);
-            if (myD2 < 540f * 540f) return false;
+            if (myD2 < 460f * 460f) return false;
 
-            // Count how many AI vehicles are currently visible near the player (target 24 lively vehicles!)
+            // Count how many AI vehicles are currently near the player (target 12 lively vehicles matched to fog & Vega 8 budget!)
             int nearCount = 0;
             for (int i = 0; i < ActiveTraffic.Count; i++)
             {
                 var a = ActiveTraffic[i];
-                if (a != null && a.visualsVisible && FlatDistSqr(a.transform.position, pPos) < 480f * 480f)
+                if (a != null && a.visualsVisible && FlatDistSqr(a.transform.position, pPos) < 370f * 370f)
                     nearCount++;
             }
-            if (nearCount >= 24) return false;
+            if (nearCount >= 12) return false;
 
-            // Pick a target road anchor strictly inside horizon fog (410m..560m ahead) so ZERO cars pop into view!
-            float aheadM = 410f + ((trafficUid * 37 + globalRouteCounter * 23) % 150);
+            // Pick a target road anchor strictly inside horizon fog (300m..420m ahead) so ZERO cars pop into view!
+            float aheadM = 300f + ((trafficUid * 37 + globalRouteCounter * 23) % 120);
             Vector3 probe = pPos + pFwd * aheadM;
             int bestH = -1;
             float bestD = 95f;
@@ -990,7 +990,7 @@ namespace KenyaStreetSim
 
             for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
             {
-                var pts = KenyaNetworkData.SampleHighway(KenyaNetworkData.Highways[h], 16f);
+                var pts = KenyaNetworkData.GetSampledHighwayReadOnly(KenyaNetworkData.Highways[h], 16f);
                 float acc = 0f;
                 for (int i = 0; i < pts.Count; i++)
                 {
@@ -1018,7 +1018,7 @@ namespace KenyaStreetSim
             float targetDist = chosenFwd ? bestArc : Mathf.Max(10f, totalLength - bestArc);
             targetDist = Mathf.Clamp(targetDist, 15f, totalLength - 15f);
             EvaluateWheelbasePose(targetDist, out Vector3 candPos, out Quaternion candRot);
-            if (FlatDistSqr(candPos, pPos) < 380f * 380f) return false;
+            if (FlatDistSqr(candPos, pPos) < 275f * 275f) return false;
             if (WouldOverlapOtherAi(candPos, candRot)) return false;
 
             currentDist = targetDist;
@@ -1518,12 +1518,13 @@ namespace KenyaStreetSim
                 if (c == null || c == cachedCollider) continue;
                 if (c.transform.IsChildOf(transform)) continue;
 
-                // Ignore road tarmac, terrain hills, bypass pads & curbs beneath our wheels
+                // Ignore road tarmac, terrain hills, bypass pads, curbs & Job-mode route-closure barriers (AI traffic passes freely!)
                 string nm = c.gameObject.name;
                 if (nm.Contains("Terrain") || nm.Contains("Subfloor") || nm.Contains("Highway_") ||
                     nm.Contains("Tarmac") || nm.Contains("Shoulder") || nm.Contains("Roundabout") ||
                     nm.Contains("Sidewalk") || nm.Contains("Curb") || nm.Contains("TempBypassPad") ||
-                    nm.Contains("Slip") || nm.Contains("Apron") || nm.Contains("Bay") || nm.Contains("Pad"))
+                    nm.Contains("Slip") || nm.Contains("Apron") || nm.Contains("Bay") || nm.Contains("Pad") ||
+                    nm.StartsWith("RoadClosed_") || nm.Contains("RoadClosed") || nm.Contains("CityRoadClosed"))
                     continue;
 
                 // Ignore overhead bridge decks & signs high above our roof
