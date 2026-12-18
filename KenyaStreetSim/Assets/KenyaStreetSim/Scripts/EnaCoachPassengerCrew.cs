@@ -15,6 +15,8 @@ namespace KenyaStreetSim
     /// </summary>
     public sealed class EnaCoachPassengerCrew : MonoBehaviour
     {
+        public static EnaCoachPassengerCrew Instance { get; private set; }
+
         public EnaCoachG7RigController rig;
         public MarcopoloBusController bus;
 
@@ -22,6 +24,67 @@ namespace KenyaStreetSim
         private GameObject driverObj;
         private readonly List<(Transform tr, Vector3 basePos, Quaternion baseRot, float phase)> paxList = new();
         private bool driverHiddenForCockpit;
+        private int visiblePaxCount;
+        private GameObject loadedCargoRoot;
+
+        public int MaxVisualPassengers => paxList.Count;
+        public int VisiblePassengerCount => visiblePaxCount;
+
+        private void Awake() { Instance = this; }
+        private void OnDestroy() { if (Instance == this) Instance = null; }
+
+        public void SetVisiblePassengerCount(int count)
+        {
+            visiblePaxCount = Mathf.Clamp(count, 0, paxList.Count);
+            for (int i = 0; i < paxList.Count; i++)
+            {
+                if (paxList[i].tr != null && paxList[i].tr.gameObject.activeSelf != (i < visiblePaxCount))
+                    paxList[i].tr.gameObject.SetActive(i < visiblePaxCount);
+            }
+        }
+
+        public void BoardOnePassenger() => SetVisiblePassengerCount(visiblePaxCount + 1);
+        public void AlightOnePassenger() => SetVisiblePassengerCount(visiblePaxCount - 1);
+
+        /// <summary>Adds a visible stowed suitcase or brown courier parcel inside the coach's open under-floor luggage bay!</summary>
+        public void AddStowedCargoVisual(bool isParcel)
+        {
+            if (loadedCargoRoot == null)
+            {
+                loadedCargoRoot = new GameObject("StowedLuggageBayCargo");
+                loadedCargoRoot.transform.SetParent(transform, false);
+            }
+            int idx = loadedCargoRoot.transform.childCount;
+            if (idx >= 12) return;
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = isParcel ? $"StowedParcel_{idx}" : $"StowedSuitcase_{idx}";
+            var colComp = box.GetComponent<Collider>();
+            if (colComp != null) DestroyImmediate(colComp);
+            box.transform.SetParent(loadedCargoRoot.transform, false);
+            float col = (idx % 4) * 0.72f - 0.55f;
+            float row = (idx / 4) * 0.44f;
+            box.transform.localPosition = new Vector3(-0.88f + row, 0.76f + (idx % 2) * 0.08f, 1.35f + col);
+            box.transform.localScale = isParcel ? new Vector3(0.50f, 0.40f, 0.46f) : new Vector3(0.46f, 0.58f, 0.34f);
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
+            var m = new Material(lit);
+            Color c = isParcel
+                ? new Color(0.72f, 0.52f, 0.30f)
+                : ((idx % 3 == 0) ? new Color(0.14f, 0.22f, 0.38f) : ((idx % 3 == 1) ? new Color(0.58f, 0.14f, 0.16f) : new Color(0.18f, 0.20f, 0.22f)));
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", isParcel ? 0.14f : 0.35f);
+            var r = box.GetComponent<Renderer>();
+            r.sharedMaterial = m;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        public void ClearStowedCargoVisuals()
+        {
+            if (loadedCargoRoot != null)
+            {
+                for (int i = loadedCargoRoot.transform.childCount - 1; i >= 0; i--)
+                    Destroy(loadedCargoRoot.transform.GetChild(i).gameObject);
+            }
+        }
 
         // Grounded authentic everyday Kenyan clothing palette (matte cloth, zero neon cartoon gloss!)
         private static readonly Color[] RealisticKenyaOutfits =
@@ -74,7 +137,8 @@ namespace KenyaStreetSim
                     if (r != null)
                     {
                         Bounds b = r.bounds;
-                        Vector3 worldSeat = new(b.center.x, b.min.y + b.size.y * 0.42f, b.center.z + 0.05f);
+                        // Position Captain squarely forward on the driver seat cushion gripping the steering wheel!
+                        Vector3 worldSeat = new(b.center.x, b.min.y + b.size.y * 0.48f, b.center.z + 0.22f);
                         drvSeatLoc = transform.InverseTransformPoint(worldSeat);
                     }
                 }
@@ -102,7 +166,7 @@ namespace KenyaStreetSim
             if (paxPrefabs.Count == 0) return;
 
             // Measure VIP passenger cabin bounds cleanly in coach-local space so every passenger sits on the real VIP seats!
-            float minZ = -5.1f, maxZ = 3.2f, seatY = 1.62f, halfCabinX = 0.88f;
+            float minZ = -5.1f, maxZ = 3.2f, seatY = 1.62f;
             var cabinTr = FindChildDeep("Coach_PassengerCabin_44Seats");
             if (cabinTr != null)
             {
@@ -116,18 +180,19 @@ namespace KenyaStreetSim
                     float loZ = Mathf.Min(lMin.z, lMax.z);
                     float hiZ = Mathf.Max(lMin.z, lMax.z);
                     float loY = Mathf.Min(lMin.y, lMax.y);
-                    float hiY = Mathf.Max(lMin.y, lMax.y);
-                    minZ = loZ + 0.55f;
-                    maxZ = hiZ - 0.55f;
-                    seatY = Mathf.Lerp(loY, hiY, 0.36f);
-                    halfCabinX = Mathf.Clamp(Mathf.Abs(lMax.x - lMin.x) * 0.36f, 0.72f, 0.96f);
+                    // Coach_PassengerCabin_44Seats spans floor (loY=1.37) to roof rack (hiY=3.61) & partition (hiZ=4.83).
+                    // Place passengers squarely ON the leather VIP seat cushions (loY + 0.25 -> feet on floor, hips on cushion!)
+                    // and strictly behind the front yellow handrail (hiZ - 1.55)!
+                    minZ = loZ + 1.25f;
+                    maxZ = hiZ - 1.55f;
+                    seatY = loY + 0.25f;
                 }
             }
 
-            // Seat 20 varied Kenyan travelers in natural 2+1 / 2+2 spacing (leaving center aisle completely clear!)
+            // Seat varied Kenyan travelers cleanly inside the left & right executive leather VIP seat columns (aisle 100% clear!)
             var rng = new System.Random(254166);
             int rows = 9;
-            float[] seatXs = { -halfCabinX, -halfCabinX * 0.52f, halfCabinX };
+            float[] seatXs = { -0.78f, 0.64f };
             int paxIdx = 0;
             for (int row = 0; row < rows; row++)
             {
@@ -150,12 +215,16 @@ namespace KenyaStreetSim
                 }
             }
 
+            // Start with 4 early passengers seated in the Kenya map so the player visibly boards the rest at BAY 1 (full crew in showcase!)
+            SetVisiblePassengerCount(EnaCoachKenyaMapBridge.IsActiveMapBridge ? 0 : paxList.Count);
             UpdateDriverVisibility(force: true);
         }
 
         private void LateUpdate()
         {
             UpdateDriverVisibility(force: false);
+            if (loadedCargoRoot != null && bus != null && loadedCargoRoot.activeSelf != bus.LuggageOpen)
+                loadedCargoRoot.SetActive(bus.LuggageOpen);
 
             // Subtle organic passenger head/body breathing & highway air-ride sway (passengers stay visible if you look back in Cockpit!)
             if (paxList.Count == 0) return;
@@ -174,7 +243,9 @@ namespace KenyaStreetSim
         private void UpdateDriverVisibility(bool force)
         {
             if (driverObj == null) return;
-            bool wantHidden = rig != null && rig.cameraMode == 0;
+            // Keep the Captain visibly seated on his seat in ALL exterior views, boarding cam, VIP cabin [9] & rear mirror!
+            // Hide strictly inside [1] first-person Cockpit eye cam (when not in boarding cam) so camera never clips inside his head.
+            bool wantHidden = rig != null && rig.cameraMode == 0 && !rig.IsBoardingCameraActive;
             if (force || wantHidden != driverHiddenForCockpit)
             {
                 driverHiddenForCockpit = wantHidden;

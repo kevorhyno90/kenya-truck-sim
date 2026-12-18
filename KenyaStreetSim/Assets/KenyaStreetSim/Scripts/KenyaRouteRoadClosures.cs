@@ -73,7 +73,8 @@ namespace KenyaStreetSim
         {
             var loop = StreetGameLoop.Instance;
             int routeIdx = loop != null ? loop.ActiveRouteIndex : 0;
-            bool freeRoam = loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya;
+            // Keep the full connected Kenya highway network open when driving the owned ENA Coach (no artificial cut-off walls!)
+            bool freeRoam = EnaCoachKenyaMapBridge.IsActiveMapBridge || (loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya);
             if (!force && routeIdx == lastAppliedRoute && KenyaRouteCatalog.CustomRouteRevision == lastCustomRev) return;
             lastAppliedRoute = routeIdx;
             lastCustomRev = KenyaRouteCatalog.CustomRouteRevision;

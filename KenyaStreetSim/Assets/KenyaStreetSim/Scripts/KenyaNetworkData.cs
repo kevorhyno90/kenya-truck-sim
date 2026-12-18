@@ -185,8 +185,11 @@ namespace KenyaStreetSim
 
                     if (nearRbt >= 0)
                     {
-                        // Preserve exact 1:1 physical meter offset onto roundabout apron so ZERO gaps ever appear!
+                        // Preserve exact 1:1 physical meter offset onto roundabout apron and tuck cleanly inside outer skirt so ZERO gaps ever appear!
                         Vector2 radialOffset = basePt - baseRbtCenters[nearRbt];
+                        float maxR = Roundabouts[nearRbt].outerRadius + 1.0f;
+                        if (radialOffset.magnitude > maxR && radialOffset.sqrMagnitude > 0.01f)
+                            radialOffset = radialOffset.normalized * (Roundabouts[nearRbt].outerRadius - 0.5f);
                         cps[c] = Roundabouts[nearRbt].center + radialOffset;
                     }
                     else
@@ -275,6 +278,7 @@ namespace KenyaStreetSim
             new TownHub { index = 43, name = "Makindu Town",      corridorTag = "A109 Sikh Temple & Highway Oasis",     xz = new Vector2(  265f,   32f), roadYawDeg =  124f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.TransitTown, fareKes = 1700, passengers =  9 },
             new TownHub { index = 44, name = "Kibwezi Town",      corridorTag = "A109 Makueni Baobab Corridor",         xz = new Vector2(  505f, -112f), roadYawDeg =  121f, biome = KenyaBiome.TsavoRedEarth,  tier = TownTier.TransitTown, fareKes = 2150, passengers =  9 },
             new TownHub { index = 45, name = "Mariakani Town",    corridorTag = "A109 Mombasa Coast Weighbridge",       xz = new Vector2(  815f, -280f), roadYawDeg =  118f, biome = KenyaBiome.CoastalMombasa, tier = TownTier.RegionalHub, fareKes = 2900, passengers = 12 },
+            new TownHub { index = 46, name = "Busia Town",        corridorTag = "B1 Kenya–Uganda Border Hub",           xz = new Vector2(-1765f, 1155f), roadYawDeg =  -56f, biome = KenyaBiome.TeaHighlands,   tier = TownTier.RegionalHub, fareKes = 3150, passengers = 15 },
         };
 
         // 15 AUTHENTIC INTERCONNECTED NATIONAL KENYA HIGHWAYS!
@@ -354,7 +358,7 @@ namespace KenyaStreetSim
                 roadClass = RoadClass.Trunk2Lane,
                 controlPoints = new[]
                 {
-                    new Vector2(-1782f,   38f), // Branches west/south-west at Rodi Kopany!
+                    new Vector2(-1775f,   45f), // Branches cleanly from Rodi Kopany on C20/C19 (0m seam!)
                     new Vector2(-1895f,  -50f), // Ndhiwa
                     new Vector2(-1975f, -185f)  // Sori (Karungu Bay)
                 }
@@ -442,8 +446,11 @@ namespace KenyaStreetSim
                     new Vector2( -206f,  184f), // Travelers Chapel lower switchback bend!
                     new Vector2( -255f,  170f), // Enters Mai Mahiu Rbt
                     new Vector2( -305f,  166f), // Exits Mai Mahiu Rbt west
-                    new Vector2( -415f,  148f), // Suswa volcanic plains curve
-                    new Vector2( -525f,  120f), // Ntulele escarpment sweep
+                    new Vector2( -365f,  150f), // Mai Mahiu–Suswa volcanic floor sweep
+                    new Vector2( -422f,  168f), // Suswa plains rolling curve
+                    new Vector2( -478f,  132f), // Ntulele lower escarpment climbing bend
+                    new Vector2( -532f,  148f), // Ntulele steep escarpment S-curve
+                    new Vector2( -586f,  118f), // Ewaso Nyiro ridge descent into Narok
                     new Vector2( -640f,  115f), // Narok Town
                     new Vector2( -750f,  136f), // Ewaso Nyiro / Mulot curve
                     new Vector2( -855f,  172f), // Longisa rolling bend
@@ -469,9 +476,9 @@ namespace KenyaStreetSim
                 roadClass = RoadClass.Trunk2Lane,
                 controlPoints = new[]
                 {
-                    new Vector2(-1340f,  234f), // Branches north-west from Chebilat
+                    new Vector2(-1335f,  225f), // Branches cleanly from Chebilat on B3 (0m seam!)
                     new Vector2(-1395f,  355f), // Rolling Chebilat tea estates
-                    new Vector2(-1452f,  462f)  // Merges straight into Sondu!
+                    new Vector2(-1455f,  470f)  // Merges cleanly into Sondu on A1 (0m seam!)
                 }
             },
 
@@ -487,7 +494,7 @@ namespace KenyaStreetSim
                 {
                     new Vector2( -276f,  196f), // Exits Mai Mahiu Rbt north
                     new Vector2( -262f,  325f), // Flat Rift Valley floor (Longonot view!)
-                    new Vector2( -245f,  445f)  // Joins Naivasha on A104!
+                    new Vector2( -245f,  455f)  // Joins Naivasha cleanly on A104 (0m seam!)
                 }
             },
 
@@ -522,7 +529,7 @@ namespace KenyaStreetSim
                 heavyTrailers = true,
                 controlPoints = new[]
                 {
-                    new Vector2(-1065f,  528f), // Branches NW from Kericho
+                    new Vector2(-1055f,  520f), // Branches cleanly NW from Kericho on B1 (0m seam!)
                     new Vector2(-1142f,  576f), // Fort Ternan tea valley bend
                     new Vector2(-1205f,  635f), // Muhoroni / Nyando escarpment
                     new Vector2(-1316f,  706f)  // Enters Ahero Rbt!
@@ -575,7 +582,7 @@ namespace KenyaStreetSim
                     new Vector2(-1242f, 1335f), // Enters Webuye Rbt
                     new Vector2(-1290f, 1340f), // Exits Webuye Rbt west -> Bungoma!
                     new Vector2(-1436f, 1316f), // River Nzoia crossing sweep
-                    new Vector2(-1575f, 1288f)  // Connects into Bungoma -> Malaba!
+                    new Vector2(-1585f, 1285f)  // Connects cleanly into Bungoma on C33/A104 (0m seam!)
                 }
             },
 
@@ -602,6 +609,25 @@ namespace KenyaStreetSim
                     new Vector2( 1245f,   65f), // Malindi Coast
                     new Vector2( 1275f,  175f)
                 }
+            },
+
+            // 15: B1 Kisumu – Luanda – Busia (Kenya–Uganda Border Flagship ENA Coach Corridor!)
+            new HighwayDef
+            {
+                id = "B1_Kisumu_Busia",
+                displayName = "B1 Kisumu – Luanda – Busia (Uganda Border)",
+                routeCode = "B1",
+                mapColor = new Color(0.96f, 0.54f, 0.14f, 1f),
+                roadClass = RoadClass.Trunk2Lane,
+                heavyTrailers = true,
+                controlPoints = new[]
+                {
+                    new Vector2(-1494f,  835f), // Exits Kisumu Lakeside Rbt west
+                    new Vector2(-1585f,  955f), // Maseno / Luanda border corridor
+                    new Vector2(-1680f, 1075f), // Ugunja / Bumala sweep
+                    new Vector2(-1765f, 1155f), // Busia Town (Flagship ENA Coach Terminal!)
+                    new Vector2(-1838f, 1200f)  // Busia Kenya–Uganda Border Post
+                }
             }
         };
 
@@ -627,6 +653,7 @@ namespace KenyaStreetSim
             new ElevationPlateau(    0f,   120f, 275f,  52.0f), // Nairobi & Thika Central Highlands (1,700m)
             new ElevationPlateau(  -88f,   275f, 118f,  26.0f), // Limuru / Uplands / Kinungi Escarpment Crest (2,300m!)
             new ElevationPlateau( -265f,   355f, 175f, -26.0f), // Great Rift Valley Floor Trench (Mai Mahiu -> Naivasha -> Nakuru!)
+            new ElevationPlateau( -548f,   138f, 122f,  30.0f), // Ntulele Escarpment Climbing Ridge (Mai Mahiu <-> Narok real incline/decline!)
             new ElevationPlateau( -640f,   115f, 210f,  34.0f), // Narok Savanna Plateau
             new ElevationPlateau( -785f,   765f, 215f,  64.0f), // Mau Summit / Total / Salgaa Steep 3-Lane Climb!
             new ElevationPlateau( -895f,  1065f, 250f,  56.0f), // Timboroa 2,700m Forest Summit & Eldoret/Kitale Highlands

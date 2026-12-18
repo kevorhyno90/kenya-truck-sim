@@ -10,51 +10,66 @@ namespace KenyaStreetSim
     {
         public string stationName = "Kenya Highway Service Station";
         public float refuelRadius = 11.5f;
-        public float refuelRatePerSec = 0.38f;
+        public float refuelRatePerSec = 0.28f; // ~3.5s for full diesel tank (ETS2 feel)
 
         private bool notifiedFull;
         private bool wasInside;
+        private float toastTimer;
+
+        private static void Notify(string title, string sub)
+        {
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null) bridge.ShowDiscoveryBanner(title, sub, 2.2f);
+            else StreetGameLoop.Instance?.hud?.ShowToast($"{title} — {sub}");
+        }
 
         private void Update()
         {
+            if (toastTimer > 0f) toastTimer -= Time.deltaTime;
             var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.State != StreetGameLoop.RunState.Running || loop.ActiveVehicle == null)
-            {
-                wasInside = false;
-                return;
-            }
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            MarcopoloBusController coach = (bridge != null && bridge.bus != null) ? bridge.bus : null;
+            var veh = loop != null ? loop.ActiveVehicle : null;
+            Transform playerTr = coach != null ? coach.transform : (veh != null ? veh.transform : null);
+            if (playerTr == null) { wasInside = false; return; }
 
-            var veh = loop.ActiveVehicle;
-            Vector3 diff = veh.transform.position - transform.position;
+            Vector3 diff = playerTr.position - transform.position;
             diff.y = 0f;
-            bool inside = diff.sqrMagnitude <= refuelRadius * refuelRadius;
-
-            if (!inside)
+            if (diff.sqrMagnitude > refuelRadius * refuelRadius)
             {
                 wasInside = false;
                 notifiedFull = false;
                 return;
             }
 
+            float speedKmh = coach != null ? coach.CurrentSpeedKmh : (veh != null ? veh.SpeedKmh : 0f);
+            float fuel01 = coach != null ? (coach.FuelPercent / 100f) : (veh != null ? veh.fuelNormalized : 1f);
+
             if (!wasInside)
             {
                 wasInside = true;
-                if (veh.fuelNormalized < 0.99f)
-                {
-                    loop.hud?.ShowToast($"AT {stationName.ToUpperInvariant()} — SLOW DOWN TO REFUEL DIESEL");
-                }
+                if (fuel01 < 0.99f)
+                    Notify(stationName.ToUpperInvariant(), $"DIESEL {fuel01 * 100f:0}% — SLOW DOWN UNDER CANOPY TO REFUEL");
+                else
+                    Notify(stationName.ToUpperInvariant(), "DIESEL TANK FULL (100%) — SAFE JOURNEY CAPTAIN!");
             }
 
-            if (veh.SpeedKmh < 14f && veh.fuelNormalized < 0.999f)
+            if (speedKmh < 14f && fuel01 < 0.999f)
             {
                 float step = refuelRatePerSec * Time.deltaTime;
-                KenyaBusCareerManager.Instance?.TryChargeFuelStep(step);
-                veh.RefuelStep(step);
-                if (veh.fuelNormalized >= 0.999f && !notifiedFull)
+                if (coach != null) coach.RefuelPercent(step * 100f);
+                if (veh != null) veh.RefuelStep(step);
+                fuel01 = coach != null ? (coach.FuelPercent / 100f) : (veh != null ? veh.fuelNormalized : 1f);
+                if (fuel01 >= 0.999f && !notifiedFull)
                 {
                     notifiedFull = true;
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
-                    loop.hud?.ShowToast($"REFUELED AT {stationName.ToUpperInvariant()} — 100% FULL DIESEL TANK!");
+                    Notify($"REFUELED AT {stationName.ToUpperInvariant()}", "100% FULL DIESEL TANK!");
+                }
+                else if (toastTimer <= 0f)
+                {
+                    toastTimer = 0.85f;
+                    Notify($"REFUELING — {stationName.ToUpperInvariant()}", $"DIESEL: {fuel01 * 100f:0}%");
                 }
             }
         }

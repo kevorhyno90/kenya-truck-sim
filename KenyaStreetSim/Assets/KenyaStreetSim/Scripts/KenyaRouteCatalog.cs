@@ -136,6 +136,19 @@ namespace KenyaStreetSim
                 bonusKes = 5800,
                 departureHour24 = 9.5f,
                 isMombasaBound = false
+            },
+            new RouteDef
+            {
+                id = 8,
+                shortName = "NAIROBI – NAKURU – KISUMU – BUSIA (BORDER)",
+                fullTitle = "A104/B1 ENA Coach Flagship Express to Busia Border",
+                highwaySummary = "Nairobi Wakulima HQ → Naivasha → Nakuru → Kericho → Ahero → Kisumu Melona → Busia Main Stage",
+                kind = RouteKind.BusPassenger,
+                stopHubIndices = new[] { 0, 31, 32, 34, 22, 23, 46 },
+                highwayIndices = new[] { 0, 12, 10, 11, 4, 15 },
+                bonusKes = 9800,
+                departureHour24 = 8.0f,
+                isMombasaBound = false
             }
         };
 

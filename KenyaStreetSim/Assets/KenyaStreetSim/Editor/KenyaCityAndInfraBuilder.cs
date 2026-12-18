@@ -406,6 +406,8 @@ namespace KenyaStreetSim.Editor
             Transform parent, Vector3 roadPt, Vector3 roadFwd, string cityName,
             GameObject footbridgePrefab, List<GameObject> peoplePrefabs)
         {
+            if (cityName == "Nairobi CBD" && Mathf.Abs(roadPt.z - 120f) < 60f)
+                roadPt.z = 188f; // Keep Nairobi Wakulima HQ OUT slip-lane mouth wide open!
             float baseY = KenyaNetworkData.GetElevationAt(roadPt.x, roadPt.z);
             float yaw = Mathf.Atan2(roadFwd.x, roadFwd.z) * Mathf.Rad2Deg;
 
@@ -553,15 +555,34 @@ namespace KenyaStreetSim.Editor
                 if (!KenyaNetworkData.SampleRoadAlongTown(hub.xz, hub.roadYawDeg, tries[t], out Vector3 rPt, out Vector3 rFwd)) continue;
                 if (!KenyaNetworkData.IsClearOfAllRoundabouts(new Vector2(rPt.x, rPt.z), 36f)) continue;
                 Vector3 rRight = Vector3.Cross(Vector3.up, rFwd).normalized;
+                float rHw = KenyaNetworkData.IsInsideMajorCityCorridor(new Vector2(rPt.x, rPt.z)) ? 10.8f : 8.5f;
                 float side = (t % 2 == 0) ? prefSide : -prefSide;
                 float yaw = Mathf.Atan2(rFwd.x, rFwd.z) * Mathf.Rad2Deg + (side < 0f ? 180f : 0f);
-                Vector3 cand = rPt + rRight * (side * 27.5f);
-                if (!KenyaNetworkData.IsFootprintClearOfAllRoads(cand, 12.5f, 18.5f, yaw, 3.2f)) continue;
+                Vector3 cand = rPt + rRight * (side * (rHw + 18.5f));
+                if (!KenyaNetworkData.IsFootprintClearOfAllRoads(cand, 12.5f, 18.5f, yaw, 4.2f)) continue;
+                if (KenyaNetworkData.GetRiverChannelCarveDepth(new Vector2(cand.x, cand.z)) > 0.2f) continue;
 
-                cand.y = KenyaNetworkData.GetElevationAt(cand.x, cand.z) + 0.06f;
+                // Never overlap any ENA Coach Terminal or Petrol Station!
+                bool hitsSite = false;
+                Vector2 candXZ = new(cand.x, cand.z);
+                foreach (var bz in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
+                    if (Vector2.Distance(candXZ, new Vector2(bz.transform.position.x, bz.transform.position.z)) < 68f) { hitsSite = true; break; }
+                foreach (var fz in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
+                    if (!hitsSite && Vector2.Distance(candXZ, new Vector2(fz.transform.position.x, fz.transform.position.z)) < 48f) { hitsSite = true; break; }
+                foreach (var gz in Object.FindObjectsByType<KenyaServiceGarageZone>(FindObjectsInactive.Include))
+                    if (!hitsSite && Vector2.Distance(candXZ, new Vector2(gz.transform.position.x, gz.transform.position.z)) < 48f) { hitsSite = true; break; }
+                if (hitsSite) continue;
+
+                cand.y = rPt.y + 0.04f;
+                Vector3 slopeFwd = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+                float dy = KenyaNetworkData.GetElevationAt(cand.x + slopeFwd.x * 12f, cand.z + slopeFwd.z * 12f)
+                         - KenyaNetworkData.GetElevationAt(cand.x - slopeFwd.x * 12f, cand.z - slopeFwd.z * 12f);
+                float pitch = Mathf.Clamp(-Mathf.Atan2(dy, 24f) * Mathf.Rad2Deg, -4.5f, 4.5f);
                 var hGo = new GameObject($"HighwayHotel_{hub.name}");
                 hGo.transform.SetParent(parent, false);
-                hGo.transform.SetPositionAndRotation(cand, Quaternion.Euler(0f, yaw, 0f));
+                hGo.transform.SetPositionAndRotation(cand, Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(pitch, 0f, 0f));
+                // Solid foundation plinth anchoring hotel cleanly into sloped Kenyan hills (zero floating corners!)
+                CreatePrimitiveBox("HotelFoundationPlinth", hGo.transform, new Vector3(1.5f, -2.2f, 0f), new Vector3(24f, 4.4f, 38f), matSignDark, false);
 
                 var inst = (GameObject)PrefabUtility.InstantiatePrefab(hotelPrefab);
                 inst.name = "BlenderHighwayHotel";
@@ -711,7 +732,19 @@ namespace KenyaStreetSim.Editor
                 float candYaw = Mathf.Atan2(candFwd.x, candFwd.z) * Mathf.Rad2Deg;
                 float candHW = KenyaNetworkData.IsInsideMajorCityCorridor(new Vector2(candPt.x, candPt.z)) ? 10.6f : 7.4f;
                 Vector3 schoolCenter = candPt + candRight * (candHW + 15.5f);
-                if (KenyaNetworkData.IsFootprintClearOfAllRoads(schoolCenter, 9.5f, 14.5f, candYaw, 2.0f))
+                Vector2 scXZ = new(schoolCenter.x, schoolCenter.z);
+                bool siteBusy = KenyaNetworkData.GetRiverChannelCarveDepth(scXZ) > 0.2f || KenyaNetworkData.GetRiverChannelCarveDepth(new Vector2(candPt.x, candPt.z)) > 0.2f;
+                if (!siteBusy)
+                {
+                    foreach (var bs in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
+                        if (Vector2.Distance(scXZ, new(bs.transform.position.x, bs.transform.position.z)) < 58f) { siteBusy = true; break; }
+                }
+                if (!siteBusy)
+                {
+                    foreach (var fs in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
+                        if (Vector2.Distance(scXZ, new(fs.transform.position.x, fs.transform.position.z)) < 42f) { siteBusy = true; break; }
+                }
+                if (!siteBusy && KenyaNetworkData.IsFootprintClearOfAllRoads(schoolCenter, 9.5f, 14.5f, candYaw, 2.0f))
                 {
                     rPt = candPt; roadYaw = candYaw; roadHW = candHW;
                     foundSite = true;
@@ -734,10 +767,18 @@ namespace KenyaStreetSim.Editor
             if (gateBeam != null && gateBeam.localPosition.x > 0f) schInst.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             CreateSignTMP("SchoolGateTxt", zoneGo.transform, schoolTitle, new Vector3(roadHW + 7.45f, 4.22f, 0f), new Vector2(9.2f, 0.78f), 2.5f, Color.white, Quaternion.Euler(0f, 90f, 0f));
 
-            // Bright Yellow School Zebra Crossing Bars across the road!
-            for (float x = -(roadHW - 1.2f); x <= (roadHW - 1.2f); x += 1.35f)
+            // Bright elevation-conforming School Zebra Crossing Bars right ON TOP of the tarmac (+0.074m > +0.05m tarmac!)
+            Vector3 fwdW = zoneGo.transform.forward;
+            float yBack = KenyaNetworkData.GetElevationAt(rPt.x - fwdW.x * 1.6f, rPt.z - fwdW.z * 1.6f);
+            float yFwd  = KenyaNetworkData.GetElevationAt(rPt.x + fwdW.x * 1.6f, rPt.z + fwdW.z * 1.6f);
+            float zebraPitch = -Mathf.Atan2(yFwd - yBack, 3.2f) * Mathf.Rad2Deg;
+            for (float x = -(roadHW - 1.1f); x <= (roadHW - 1.1f); x += 1.25f)
             {
-                CreatePrimitiveBox($"SchoolZebra_{x:0.0}", zoneGo.transform, new Vector3(x, 0.028f, 0f), new Vector3(0.62f, 0.018f, 3.0f), matWarnYellow, false);
+                Vector3 barW = zoneGo.transform.TransformPoint(new Vector3(x, 0f, 0f));
+                float barY = KenyaNetworkData.GetElevationAt(barW.x, barW.z) + 0.074f - baseY;
+                var bar = CreatePrimitiveBox($"SchoolZebra_{x:0.0}", zoneGo.transform, new Vector3(x, barY, 0f), new Vector3(0.60f, 0.014f, 3.4f), matWarnYellow, false);
+                bar.transform.localRotation = Quaternion.Euler(zebraPitch, 0f, 0f);
+                bar.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
 
             // Advance "SCHOOL ZONE • 30 KM/H" Warning Signs on BOTH approaches!
@@ -766,13 +807,17 @@ namespace KenyaStreetSim.Editor
             guardGo.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             szComp.crossingGuard = guardGo.transform;
 
-            GameObject guardModelPrefab = policeOfficerPrefab ?? (peoplePrefabs != null && peoplePrefabs.Count > 0 ? peoplePrefabs[0] : null);
+            var realPolice = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Police_Officer_Rigged.glb");
+            var realMakanga = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Conductor_Makanga.glb");
+            GameObject guardModelPrefab = realPolice ?? realMakanga ?? policeOfficerPrefab ?? (peoplePrefabs != null && peoplePrefabs.Count > 0 ? peoplePrefabs[0] : null);
             if (guardModelPrefab != null)
             {
                 var gInst = (GameObject)PrefabUtility.InstantiatePrefab(guardModelPrefab);
                 gInst.transform.SetParent(guardGo.transform, false);
                 gInst.transform.localPosition = Vector3.zero;
                 gInst.transform.localRotation = Quaternion.identity;
+                foreach (var c in gInst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                foreach (var r in gInst.GetComponentsInChildren<Renderer>(true)) { r.shadowCastingMode = ShadowCastingMode.Off; r.receiveShadows = false; }
                 Transform rArm = StripIcosphereAndFindRightArm(gInst);
                 szComp.guardRightArm = rArm;
 
@@ -787,34 +832,58 @@ namespace KenyaStreetSim.Editor
                 CreateSignTMP("StopTxtB", lollipop, "STOP\nKIDS", new Vector3(0f, 1.25f, 0.05f), new Vector2(0.46f, 0.42f), 1.45f, Color.white, Quaternion.Euler(0f, 180f, 0f));
             }
 
-            // 3 HIGH-VISIBILITY UNIFORMED KENYAN SCHOOLCHILDREN (Bright Yellow/Sky-Blue Uniforms + Bright Red/Orange Backpacks!)
-            // Positioned right at the bright yellow zebra edge so drivers clearly spot EVERY child from 80m away!
-            if (peoplePrefabs != null && peoplePrefabs.Count > 0)
+            // 3 REAL 3D RIGGED KENYAN SCHOOLCHILDREN (Resources/RealHumans/Kenya_Pax_Walking_*, scaled to child height 0.70..0.76,
+            // dressed in authentic matte Kenyan school uniforms: crisp white shirt + navy/green shorts/skirt — zero blocky cubes!)
+            var realKidPrefabs = new List<GameObject>(8);
+            for (int i = 0; i < 8; i++)
+            {
+                var rp = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Pax_Walking_{i}.glb");
+                if (rp != null) realKidPrefabs.Add(rp);
+            }
+            var kidPool = realKidPrefabs.Count > 0 ? realKidPrefabs : peoplePrefabs;
+            if (kidPool != null && kidPool.Count > 0)
             {
                 Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Sprites/Default");
-                var matKidPackRed = MakeMat("SchoolBackpackRed", litSh, Palette.Hex("#E82820"), 0.35f, 0.0f);
-                var matKidPackOrange = MakeMat("SchoolBackpackOrange", litSh, Palette.Hex("#FF8812"), 0.35f, 0.0f);
-                var matKidUniformYel = MakeMat("SchoolUniformYellow", litSh, Palette.Hex("#FFD428"), 0.25f, 0.0f);
+                var matUniformShirt = MakeMat("SchoolUniformWhite", litSh, new Color(0.92f, 0.93f, 0.95f), 0.12f, 0.0f);
+                var matUniformNavy  = MakeMat("SchoolUniformNavy",  litSh, new Color(0.11f, 0.18f, 0.34f), 0.14f, 0.0f);
+                var matKidSkin      = MakeMat("SchoolKidSkin",      litSh, new Color(0.27f, 0.16f, 0.10f), 0.16f, 0.0f);
+                var matKidHair      = MakeMat("SchoolKidHair",      litSh, new Color(0.08f, 0.07f, 0.06f), 0.14f, 0.0f);
 
                 var kids = new Transform[3];
                 for (int k = 0; k < 3; k++)
                 {
                     var kGo = new GameObject($"SchoolKid_{k}");
                     kGo.transform.SetParent(zoneGo.transform, false);
-                    // Right beside the guard right at the yellow zebra curb so all 3 kids are 100% visible!
-                    kGo.transform.localPosition = new Vector3(-(roadHW + 0.65f + k * 0.78f), 0.05f, 0.45f + (k % 2) * 0.65f);
+                    // Wait strictly on the painted zebra crossing edge (Z within [-1.2, +1.2] inside the 3.4m zebra stripe band!)
+                    kGo.transform.localPosition = new Vector3(-(roadHW + 0.85f + k * 0.72f), 0.06f, -0.55f + k * 0.55f);
                     kGo.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
-                    kGo.transform.localScale = Vector3.one * (0.80f + k * 0.03f);
+                    kGo.transform.localScale = Vector3.one * (0.70f + k * 0.03f);
 
-                    var kInst = (GameObject)PrefabUtility.InstantiatePrefab(peoplePrefabs[(seed + k * 2) % peoplePrefabs.Count]);
+                    var kInst = (GameObject)PrefabUtility.InstantiatePrefab(kidPool[(seed + k * 2) % kidPool.Count]);
                     kInst.transform.SetParent(kGo.transform, false);
                     kInst.transform.localPosition = Vector3.zero;
                     kInst.transform.localRotation = Quaternion.identity;
                     StripIcosphereAndFindRightArm(kInst);
-
-                    // Bright high-contrast Kenyan Primary School Sweater + Red/Orange School Backpack so kids pop clearly!
-                    CreatePrimitiveBox("SchoolSweaterVest", kGo.transform, new Vector3(0f, 1.06f, 0.02f), new Vector3(0.36f, 0.44f, 0.24f), matKidUniformYel, false);
-                    CreatePrimitiveBox("SchoolBackpack", kGo.transform, new Vector3(0f, 1.08f, -0.18f), new Vector3(0.30f, 0.38f, 0.16f), k % 2 == 0 ? matKidPackRed : matKidPackOrange, false);
+                    foreach (var c in kInst.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+                    foreach (var r in kInst.GetComponentsInChildren<Renderer>(true))
+                    {
+                        r.shadowCastingMode = ShadowCastingMode.Off;
+                        r.receiveShadows = false;
+                        if (r is SkinnedMeshRenderer smr) { smr.quality = SkinQuality.Bone2; smr.updateWhenOffscreen = false; }
+                        var mats = r.sharedMaterials;
+                        bool ch = false;
+                        bool isLeg = r.name.IndexOf("leg", System.StringComparison.OrdinalIgnoreCase) >= 0 || r.name.IndexOf("pant", System.StringComparison.OrdinalIgnoreCase) >= 0 || r.name.IndexOf("skirt", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                        for (int mi = 0; mi < mats.Length; mi++)
+                        {
+                            if (mats[mi] == null) continue;
+                            string mn = mats[mi].name.ToLowerInvariant();
+                            if (mn.Contains("skin")) { mats[mi] = matKidSkin; ch = true; }
+                            else if (mn.Contains("hair") || mn.Contains("eyebrow")) { mats[mi] = matKidHair; ch = true; }
+                            else if (mn.Contains("shoe") || mn.Contains("boot")) continue;
+                            else { mats[mi] = (isLeg || mn.Contains("pant") || mn.Contains("trouser") || mn.Contains("short")) ? matUniformNavy : matUniformShirt; ch = true; }
+                        }
+                        if (ch) r.sharedMaterials = mats;
+                    }
                     kids[k] = kGo.transform;
                 }
                 szComp.schoolKids = kids;

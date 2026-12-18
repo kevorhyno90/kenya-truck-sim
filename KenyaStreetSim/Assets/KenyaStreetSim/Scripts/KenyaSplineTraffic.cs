@@ -39,6 +39,23 @@ namespace KenyaStreetSim
         private MaterialPropertyBlock policeMpb;
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
+        [Header("Sister ENA Coach (Friendly Horn Salute When Passing)")]
+        public bool isEnaSisterCoach;
+        private float wrongWayFlashTimer;
+        private float enaGreetFlashTimer;
+        private float lastEnaSaluteTime = -30f;
+        private float lastWrongWayBeepTime = -20f;
+        private float lastPlayerDist = 999f;
+        private float nextSolidCastTime;
+        private bool cachedSolidHit;
+        private float cachedSolidSpeedCap = 999f;
+        private bool cachedSolidHardStop;
+        private static float lastGlobalSaluteToastTime = -20f;
+        private static readonly RaycastHit[] SolidCastBuf = new RaycastHit[12];
+        private static readonly Dictionary<int, List<Vector3>> CachedTrafficSplines = new();
+        private static AudioSource sharedSaluteAudioSrc;
+        private static AudioClip sharedEnaHornClip;
+
         private struct OutgoingEdge
         {
             public int highwayIdx;
@@ -91,22 +108,26 @@ namespace KenyaStreetSim
                 if (fwd < -6f || fwd > 72f || lat > 8.5f) continue;
 
                 bool sameDirection = Vector3.Dot(car.transform.forward, hornForward) > 0.15f;
-                bool stoppedOrSlow = car.currentSpeed < car.cruiseSpeed * 0.72f;
-                if (sameDirection || stoppedOrSlow || fwd < 38f)
+                bool stoppedOrSlow = car.currentSpeed < car.cruiseSpeed * 0.82f;
+                if (sameDirection || stoppedOrSlow || fwd < 48f)
                 {
-                    car.hornGiveWayTimer = 6.0f;
-                    // If the vehicle is stopped/crawling on the road, gently urge it forward too!
-                    if (stoppedOrSlow) car.hornBoostTimer = 4.2f;
+                    car.hornGiveWayTimer = 7.5f;
+                    // Vehicles wasting time / crawling / stopped on the road immediately start moving & pull aside!
+                    if (stoppedOrSlow || car.currentSpeed < 2.0f) car.hornBoostTimer = 6.2f;
                     reacted++;
                 }
             }
 
-            if (reacted > 0 && Time.time - lastHornGiveWayToastTime > 4.5f)
+            if (reacted > 0 && Time.time - lastHornGiveWayToastTime > 4.2f)
             {
                 lastHornGiveWayToastTime = Time.time;
-                StreetGameLoop.Instance?.hud?.ShowToast(reacted == 1
-                    ? "VEHICLE AHEAD PULLING ASIDE TO GIVE WAY!"
-                    : $"{reacted} VEHICLES AHEAD GIVING WAY FOR COACH!");
+                string msg = reacted == 1
+                    ? "VEHICLE AHEAD MOVING & GIVING WAY!"
+                    : $"{reacted} VEHICLES AHEAD MOVING & GIVING WAY!";
+                if (EnaCoachKenyaMapBridge.Instance != null)
+                    EnaCoachKenyaMapBridge.Instance.ShowDiscoveryBanner("ROAD CLEARING", msg, 2.4f);
+                else
+                    StreetGameLoop.Instance?.hud?.ShowToast(msg);
             }
             return reacted;
         }
@@ -123,6 +144,7 @@ namespace KenyaStreetSim
         private Renderer aiBrakeL, aiBrakeR, aiHeadL, aiHeadR;
         private MaterialPropertyBlock aiLampMpb;
         private bool lastBrakeLit;
+        private bool lastFlashActive;
         private bool lastHeadLit;
         private float prevPlayerFwdDot = 999f;
         private float lastWhooshTriggerTime = -10f;
@@ -184,6 +206,14 @@ namespace KenyaStreetSim
         {
             EnsureRoundaboutGraph();
             AttachDynamicAiLamps();
+
+            if (!isEnaSisterCoach)
+            {
+                string nm = gameObject.name;
+                if (nm.IndexOf("ENA_Coach", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    nm.IndexOf("Savanna_Express", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    isEnaSisterCoach = true;
+            }
 
             cachedRenderers = GetComponentsInChildren<Renderer>(true);
             cachedCollider = GetComponent<Collider>();
@@ -247,7 +277,12 @@ namespace KenyaStreetSim
             highwayIndex = hIdx;
             forwardDirection = fwd;
             var def = KenyaNetworkData.Highways[hIdx];
-            var sampled = KenyaNetworkData.SampleHighway(def, 4.5f);
+            if (!CachedTrafficSplines.TryGetValue(hIdx, out var baseSampled) || baseSampled == null)
+            {
+                baseSampled = KenyaNetworkData.SampleHighway(def, 4.5f);
+                CachedTrafficSplines[hIdx] = baseSampled;
+            }
+            var sampled = new List<Vector3>(baseSampled);
             if (!fwd) sampled.Reverse();
 
             float maxSafeLane = def.roadClass == KenyaNetworkData.RoadClass.CityExpressway6Lane ? 7.4f
@@ -668,6 +703,13 @@ namespace KenyaStreetSim
                 targetSpeed = 0f;
             }
 
+            // 2b. School & Pedestrian Zebra Crossings (ALWAYS stop when children/guard are crossing!)
+            bool crossingActive = KenyaSchoolCrossingZone.IsAnyCrossingActiveNear(transform.position, transform.forward, 26f);
+            if (crossingActive)
+            {
+                targetSpeed = 0f;
+            }
+
             // 3. Kenyan LHT Roundabout Give-Way (Yield to traffic already circulating clockwise on our right!)
             if (!IsInRoundabout && ShouldYieldAtApproachingRoundabout(posXZ, transform.forward))
             {
@@ -676,21 +718,23 @@ namespace KenyaStreetSim
 
             // 4. Player Road Respect, Horn Give-Way & Police Siren Yield (never pushes or rams the player!)
             bool yieldingToPlayer = CheckPlayerRespect(out float playerSpeedCap, out float desiredSirenPullOver, out bool hardHalt);
+            if (crossingActive) hardHalt = true;
             if (yieldingToPlayer)
             {
                 targetSpeed = Mathf.Min(targetSpeed, playerSpeedCap);
             }
             sirenPullOverOffset = Mathf.MoveTowards(sirenPullOverOffset, desiredSirenPullOver, dt * 2.2f);
 
-            // Real Horn Give-Way: when player blasts the bus air horn, pull gently onto the left shoulder (Kenyan LHT)
-            // and nudge forward cleanly if previously stopped/crawling on the road (except red lights)!
+            // Real Horn Give-Way + Wrong-Way Defensive Nudge: pull onto left shoulder & accelerate vehicles wasting time!
             if (hornGiveWayTimer > 0f) hornGiveWayTimer -= dt;
             if (hornBoostTimer > 0f) hornBoostTimer -= dt;
-            float desiredHornPull = hornGiveWayTimer > 0f ? 2.65f : 0f;
-            hornPullOverOffset = Mathf.MoveTowards(hornPullOverOffset, desiredHornPull, dt * 2.9f);
-            if (hornBoostTimer > 0f && !hardHalt && targetSpeed < cruiseSpeed * 0.85f && !(highwayIndex == 0 && ShouldStopForNairobiLight()))
+            if (wrongWayFlashTimer > 0f) wrongWayFlashTimer -= dt;
+            if (enaGreetFlashTimer > 0f) enaGreetFlashTimer -= dt;
+            float desiredHornPull = hornGiveWayTimer > 0f ? 3.15f : (wrongWayFlashTimer > 0f ? 1.45f : 0f);
+            hornPullOverOffset = Mathf.MoveTowards(hornPullOverOffset, desiredHornPull, dt * 3.6f);
+            if (hornBoostTimer > 0f && !hardHalt && !crossingActive && targetSpeed < cruiseSpeed * 1.05f && !(highwayIndex == 0 && ShouldStopForNairobiLight()))
             {
-                targetSpeed = Mathf.Max(targetSpeed, cruiseSpeed * 0.90f);
+                targetSpeed = Mathf.Max(targetSpeed, cruiseSpeed * 1.16f);
             }
 
             // 5. ZERO-OVERLAP Curved-Path AI Following (works on highways, sharp bends AND inside roundabouts!)
@@ -717,8 +761,8 @@ namespace KenyaStreetSim
             }
             accidentBypassOffset = Mathf.MoveTowards(accidentBypassOffset, desiredBypass, dt * 4.2f);
 
-            // Smooth heavy-vehicle acceleration & braking (never jerky!)
-            float accelRate = targetSpeed < currentSpeed ? 16.5f : 5.2f;
+            // Smooth heavy-vehicle acceleration & emergency braking (crisp stop on hazard, eager acceleration when hooted!)
+            float accelRate = targetSpeed < currentSpeed ? 21.0f : (hornBoostTimer > 0f ? 11.0f : 5.2f);
             currentSpeed = hardHalt ? 0f : Mathf.MoveTowards(currentSpeed, targetSpeed, accelRate * dt);
 
             float nextDist = currentDist + currentSpeed * dt;
@@ -820,16 +864,23 @@ namespace KenyaStreetSim
                 bool braking = hardHalt || targetSpeed < currentSpeed - 0.85f || currentSpeed < 0.8f;
                 bool duskNightOrRain = (KenyaTimeOfDay.Instance != null && KenyaTimeOfDay.Instance.CurrentPreset != KenyaTimeOfDay.TimePreset.Day)
                                     || (KenyaWeatherSystem.Instance != null && KenyaWeatherSystem.Instance.RainIntensity > 0.25f);
+                // Rapid bright HDR high-beam flash when player overtakes wrongly in oncoming lane (or quick greeting flash for sister ENA bus!)
+                bool wrongWayPulse = wrongWayFlashTimer > 0f && Mathf.Sin(Time.time * 34f + trafficUid) > -0.15f;
+                bool greetPulse = enaGreetFlashTimer > 0f && Mathf.Sin(Time.time * 22f) > 0.1f;
+                bool flashHighBeam = wrongWayPulse || greetPulse;
 
-                if (braking != lastBrakeLit || duskNightOrRain != lastHeadLit)
+                if (braking != lastBrakeLit || duskNightOrRain != lastHeadLit || flashHighBeam != lastFlashActive)
                 {
                     lastBrakeLit = braking;
                     lastHeadLit = duskNightOrRain;
+                    lastFlashActive = flashHighBeam;
 
                     Color brakeEmis = braking
                         ? new Color(5.6f, 0.12f, 0.06f)
                         : (duskNightOrRain ? new Color(1.1f, 0.06f, 0.04f) : Color.black);
-                    Color headEmis = duskNightOrRain ? new Color(5.2f, 4.9f, 4.2f) : Color.black;
+                    Color headEmis = flashHighBeam
+                        ? new Color(14.5f, 13.8f, 11.8f) // Unmistakable bright daylight high-beam warning flash!
+                        : (duskNightOrRain ? new Color(5.2f, 4.9f, 4.2f) : Color.black);
 
                     SetAiLampEmission(aiBrakeL, brakeEmis);
                     SetAiLampEmission(aiBrakeR, brakeEmis);
@@ -1250,21 +1301,93 @@ namespace KenyaStreetSim
             desiredSirenPullOver = 0f;
             hardHalt = false;
 
-            var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.ActiveVehicle == null) return false;
-            var player = loop.ActiveVehicle;
+            Vector3 pPos;
+            Vector3 pFwd;
+            float pSpeedMs;
+            float playerHalfLen;
+            bool sirenActive = false;
 
-            Vector3 toPlayer = player.transform.position - transform.position;
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null && bridge.bus != null)
+            {
+                pPos = bridge.bus.transform.position;
+                pFwd = bridge.bus.transform.forward;
+                pSpeedMs = bridge.bus.CurrentSpeedKmh / 3.6f;
+                playerHalfLen = 7.4f;
+            }
+            else
+            {
+                var loop = StreetGameLoop.Instance;
+                if (loop == null || loop.ActiveVehicle == null) return false;
+                var player = loop.ActiveVehicle;
+                pPos = player.transform.position;
+                pFwd = player.transform.forward;
+                pSpeedMs = player.SpeedKmh / 3.6f;
+                playerHalfLen = player.isCoach ? 7.4f : 4.6f;
+                sirenActive = player.IsPoliceSirenActive;
+            }
+
+            Vector3 toPlayer = pPos - transform.position;
             toPlayer.y = 0f;
             float dist = toPlayer.magnitude;
-            if (dist > 48f) return false;
+            if (dist > 94f) { lastPlayerDist = dist; return false; }
 
             float forwardDot = Vector3.Dot(toPlayer, transform.forward);
             float lateralDist = Mathf.Abs(Vector3.Dot(toPlayer, transform.right));
-            float playerHalfLen = player.isCoach ? 7.6f : 4.6f;
+            float headingDot = Vector3.Dot(transform.forward, pFwd);
             float combinedLen = vehicleHalfLength + playerHalfLen;
+            bool isOncoming = headingDot < -0.50f;
 
-            if (player.IsPoliceSirenActive && dist < 44f)
+            // 1) Sister ENA Coach friendly passing air-horn salute & headlight greeting flash!
+            if (isEnaSisterCoach && dist < 48f && dist < lastPlayerDist + 0.4f &&
+                forwardDot > -2f && forwardDot < 46f && lateralDist >= 2.0f && lateralDist <= 14.0f &&
+                Time.time - lastEnaSaluteTime > 24f && (pSpeedMs > 2.5f || currentSpeed > 2.5f))
+            {
+                lastEnaSaluteTime = Time.time;
+                enaGreetFlashTimer = 0.85f;
+                lastHeadLit = !lastHeadLit; // Force clean restore after flash ends
+                StartCoroutine(PlayEnaDoubleHornSalute());
+                if (Time.time - lastGlobalSaluteToastTime > 12f)
+                {
+                    lastGlobalSaluteToastTime = Time.time;
+                    bridge?.ShowDiscoveryBanner("ENA COACH SISTER BUS!", "Friendly air-horn salute passing by", 2.8f);
+                }
+            }
+            lastPlayerDist = dist;
+
+            // 2) Wrong-way overtaking warning: if player crosses into our oncoming lane ahead of us, rapidly FLASH bright high beams & BRAKE TO STOP!
+            if (isOncoming && forwardDot > 4f && forwardDot < 95f && lateralDist < 4.05f && (currentSpeed > 0.8f || forwardDot < 34f))
+            {
+                wrongWayFlashTimer = 1.25f;
+                if (forwardDot < 72f && Time.time - lastWrongWayBeepTime > 4.5f)
+                {
+                    lastWrongWayBeepTime = Time.time;
+                    PlayTrafficWarningBeep(transform.position, vehicleHalfLength > 4.5f ? 0.92f : 1.48f, 0.42f);
+                }
+                // Defensive emergency brake so oncoming vehicle respects road safety & STOPS instead of slamming head-on!
+                float bumperGap = forwardDot - combinedLen;
+                if (bumperGap <= 16.0f) { speedCap = 0f; hardHalt = true; }
+                else if (bumperGap < 56f) speedCap = Mathf.Min(speedCap, cruiseSpeed * Mathf.InverseLerp(16f, 56f, bumperGap) * 0.48f);
+                return true;
+            }
+
+            // 2b) Wrong-move / sideways cut-in / U-turn / reversing / hazard sensing -> vehicles STOP smoothly if they sense danger!
+            bool playerReversing = bridge != null && bridge.bus != null && bridge.bus.ForwardSpeedMs < -0.5f;
+            bool playerSidewaysCut = Mathf.Abs(headingDot) < 0.72f && forwardDot > 0f && forwardDot < 50f && lateralDist < 8.5f;
+            if ((playerSidewaysCut || (playerReversing && forwardDot > 0f && forwardDot < 36f && lateralDist < 5.2f)))
+            {
+                float bumperGap = forwardDot - combinedLen;
+                if (bumperGap <= 11.5f) { speedCap = 0f; hardHalt = true; }
+                else speedCap = Mathf.Min(speedCap, cruiseSpeed * Mathf.InverseLerp(11.5f, 44f, bumperGap) * 0.35f);
+                if (forwardDot < 38f && Time.time - lastWrongWayBeepTime > 5.0f)
+                {
+                    lastWrongWayBeepTime = Time.time;
+                    PlayTrafficWarningBeep(transform.position, 1.35f, 0.32f);
+                }
+                return true;
+            }
+
+            if (sirenActive && dist < 44f)
             {
                 desiredSirenPullOver = 2.65f;
                 if (dist < 22f)
@@ -1274,26 +1397,57 @@ namespace KenyaStreetSim
                 }
             }
 
+            // 3) Same-lane & roundabout safety respect (never rear-end or clip the player's coach!)
             if (forwardDot > 0f && lateralDist < 3.45f)
             {
                 float bumperGap = forwardDot - combinedLen;
-                if (bumperGap < 22f)
+                if (bumperGap < 26f)
                 {
-                    if (bumperGap <= 3.5f)
+                    if (bumperGap <= 4.2f)
                     {
                         speedCap = 0f;
                         hardHalt = true;
                     }
                     else
                     {
-                        float frac = Mathf.InverseLerp(3.5f, 22f, bumperGap);
-                        speedCap = Mathf.Min(speedCap, Mathf.Max(0f, player.SpeedKmh / 3.6f * 0.9f + cruiseSpeed * frac * 0.65f));
+                        float frac = Mathf.InverseLerp(4.2f, 26f, bumperGap);
+                        speedCap = Mathf.Min(speedCap, Mathf.Max(0f, pSpeedMs * 0.92f + cruiseSpeed * frac * 0.58f));
                     }
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private System.Collections.IEnumerator PlayEnaDoubleHornSalute()
+        {
+            PlayTrafficWarningBeep(transform.position, 1.04f, 0.52f);
+            yield return new WaitForSeconds(0.32f);
+            if (this != null && gameObject.activeInHierarchy)
+                PlayTrafficWarningBeep(transform.position, 1.08f, 0.58f);
+        }
+
+        private static void PlayTrafficWarningBeep(Vector3 worldPos, float pitch, float volume)
+        {
+            if (sharedEnaHornClip == null)
+                sharedEnaHornClip = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir")
+                                 ?? Resources.Load<AudioClip>("Audio/MarcopoloG7/G7_Horn_CoachAir");
+            if (sharedEnaHornClip == null) return;
+            if (sharedSaluteAudioSrc == null)
+            {
+                var go = new GameObject("KenyaTraffic_PooledHornAudio");
+                DontDestroyOnLoad(go);
+                sharedSaluteAudioSrc = go.AddComponent<AudioSource>();
+                sharedSaluteAudioSrc.spatialBlend = 0.85f;
+                sharedSaluteAudioSrc.rolloffMode = AudioRolloffMode.Linear;
+                sharedSaluteAudioSrc.minDistance = 12f;
+                sharedSaluteAudioSrc.maxDistance = 135f;
+                sharedSaluteAudioSrc.playOnAwake = false;
+            }
+            sharedSaluteAudioSrc.transform.position = worldPos;
+            sharedSaluteAudioSrc.pitch = pitch;
+            sharedSaluteAudioSrc.PlayOneShot(sharedEnaHornClip, volume);
         }
 
         private bool WouldOverlapPlayer(Vector3 candidatePos, Quaternion candidateRot)
@@ -1314,6 +1468,15 @@ namespace KenyaStreetSim
 
         private bool CheckSolidObjectAhead(out float speedCap, out bool hardStop)
         {
+            // Stagger & use zero-allocation BoxCastNonAlloc so AI traffic never causes GC stutters while driving!
+            if (Time.unscaledTime < nextSolidCastTime)
+            {
+                speedCap = cachedSolidSpeedCap;
+                hardStop = cachedSolidHardStop;
+                return cachedSolidHit;
+            }
+            nextSolidCastTime = Time.unscaledTime + 0.14f + (trafficUid % 5) * 0.015f;
+
             speedCap = cruiseSpeed;
             hardStop = false;
 
@@ -1322,11 +1485,11 @@ namespace KenyaStreetSim
             Vector3 origin = transform.position + Vector3.up * 1.15f + fwd * (vehicleHalfLength + 0.35f);
             Vector3 halfExt = new Vector3(Mathf.Max(0.75f, vehicleHalfWidth * 0.82f), 0.72f, 0.30f);
 
-            var hits = Physics.BoxCastAll(origin, halfExt, fwd, transform.rotation, castDist, ~0, QueryTriggerInteraction.Ignore);
+            int hitCount = Physics.BoxCastNonAlloc(origin, halfExt, fwd, SolidCastBuf, transform.rotation, castDist, ~0, QueryTriggerInteraction.Ignore);
             float nearestGap = float.MaxValue;
-            for (int i = 0; i < hits.Length; i++)
+            for (int i = 0; i < hitCount; i++)
             {
-                var c = hits[i].collider;
+                var c = SolidCastBuf[i].collider;
                 if (c == null || c == cachedCollider) continue;
                 if (c.transform.IsChildOf(transform)) continue;
 
@@ -1339,11 +1502,11 @@ namespace KenyaStreetSim
                     continue;
 
                 // Ignore overhead bridge decks & signs high above our roof
-                if (hits[i].point.y > transform.position.y + 3.4f || hits[i].point.y < transform.position.y + 0.22f)
+                if (SolidCastBuf[i].point.y > transform.position.y + 3.4f || SolidCastBuf[i].point.y < transform.position.y + 0.22f)
                     continue;
 
-                if (hits[i].distance < nearestGap)
-                    nearestGap = hits[i].distance;
+                if (SolidCastBuf[i].distance < nearestGap)
+                    nearestGap = SolidCastBuf[i].distance;
             }
 
             if (nearestGap < castDist)
@@ -1358,8 +1521,14 @@ namespace KenyaStreetSim
                     float frac = Mathf.InverseLerp(3.2f, castDist, nearestGap);
                     speedCap = Mathf.Min(speedCap, cruiseSpeed * frac * 0.80f);
                 }
+                cachedSolidHit = true;
+                cachedSolidSpeedCap = speedCap;
+                cachedSolidHardStop = hardStop;
                 return true;
             }
+            cachedSolidHit = false;
+            cachedSolidSpeedCap = cruiseSpeed;
+            cachedSolidHardStop = false;
             return false;
         }
 

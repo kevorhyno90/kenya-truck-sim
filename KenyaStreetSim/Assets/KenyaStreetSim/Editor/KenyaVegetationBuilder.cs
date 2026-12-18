@@ -128,6 +128,8 @@ namespace KenyaStreetSim.Editor
                 infraClearZones.Add((new Vector2(b.transform.position.x, b.transform.position.z), 32f));
             foreach (var f in Object.FindObjectsByType<KenyaFuelStationZone>(FindObjectsInactive.Include))
                 infraClearZones.Add((new Vector2(f.transform.position.x, f.transform.position.z), 30f));
+            foreach (var g in Object.FindObjectsByType<KenyaServiceGarageZone>(FindObjectsInactive.Include))
+                infraClearZones.Add((new Vector2(g.transform.position.x, g.transform.position.z), 34f));
             if (worldParent != null)
             {
                 foreach (var tr in worldParent.GetComponentsInChildren<Transform>(true))

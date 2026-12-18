@@ -41,11 +41,11 @@ Material:
     m_TexEnvs:
     - _BaseMap:
         m_Texture: {fileID: 2800000, guid: 27110bfd1f769324cbc3ed4eca8ef6db, type: 3}
-        m_Scale: {x: 5, y: 9}
+        m_Scale: {x: 4, y: 6}
         m_Offset: {x: 0, y: 0}
     - _BumpMap:
         m_Texture: {fileID: 2800000, guid: f220bc6f1f185c34aa02b95841ee50fb, type: 3}
-        m_Scale: {x: 5, y: 9}
+        m_Scale: {x: 4, y: 6}
         m_Offset: {x: 0, y: 0}
     - _DetailAlbedoMap:
         m_Texture: {fileID: 0}
@@ -65,7 +65,7 @@ Material:
         m_Offset: {x: 0, y: 0}
     - _MainTex:
         m_Texture: {fileID: 2800000, guid: 27110bfd1f769324cbc3ed4eca8ef6db, type: 3}
-        m_Scale: {x: 5, y: 9}
+        m_Scale: {x: 4, y: 6}
         m_Offset: {x: 0, y: 0}
     - _MetallicGlossMap:
         m_Texture: {fileID: 0}
@@ -102,7 +102,7 @@ Material:
     - _AlphaToMask: 0
     - _Blend: 0
     - _BlendModePreserveSpecular: 1
-    - _BumpScale: 1.35
+    - _BumpScale: 1.25
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
     - _Cull: 2

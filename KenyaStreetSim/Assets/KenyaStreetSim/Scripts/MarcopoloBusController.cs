@@ -113,18 +113,21 @@ namespace KenyaStreetSim
         private float airRideSwellPhase = 0f;
 
         // ETS2 Dashboard Telemetry
-        private float engineRpm = 680f;
+        private float engineRpm = 0f;
         private float airPressureBar = 8.4f;
         private float fuelPercent = 88.5f;
+        private float conditionPercent = 100f;
         private float odometerKm = 1428.4f;
-        private string gearLabel = "N";
-        // Authentic Scania K440iB / GRSO895R 12-Speed Opticruise heavy-coach gearbox (D1..D12 / M1..M12!)
+        private float engineOffPromptCooldown = 0f;
+        private string gearLabel = "P";
+        // Authentic Scania K440iB / GRSO895R 12-Speed Opticruise heavy-coach gearbox (D1..D12 / M1..M12, Kenyan NTSA-governed 96 km/h!)
         public const int MaxForwardGears = 12;
-        private static readonly float[] GearMaxKmh       = { 0f, 14f, 23f, 33f, 43f, 53f, 63f, 73f, 83f, 93f, 103f, 113f, 125f };
-        private static readonly float[] GearUpshiftKmh   = { 0f, 12f, 21f, 31f, 41f, 51f, 61f, 71f, 81f, 91f, 101f, 111f, 999f };
-        private static readonly float[] GearDownshiftKmh = { 0f,  0f,  6f, 14f, 23f, 33f, 43f, 53f, 63f, 73f,  83f,  93f, 102f };
-        private static readonly float[] GearTorqueMult   = { 0f, 0.78f, 0.72f, 0.67f, 0.63f, 0.60f, 0.58f, 0.56f, 0.55f, 0.54f, 0.53f, 0.52f, 0.50f };
-        private const float OpticruiseShiftDuration = 0.68f;
+        private static readonly float[] GearMaxKmh       = { 0f, 10f, 17f, 24f, 32f, 40f, 48f, 56f, 64f, 72f, 80f, 88f, 96f };
+        private static readonly float[] GearUpshiftKmh   = { 0f,  8.5f, 15.0f, 22.0f, 29.5f, 37.5f, 45.5f, 53.5f, 61.5f, 69.5f, 77.5f, 85.5f, 999f };
+        private static readonly float[] GearDownshiftKmh = { 0f,  0.0f,  4.5f, 10.5f, 16.5f, 23.0f, 30.0f, 38.0f, 46.0f, 54.0f, 62.0f, 70.0f, 78.0f };
+        private static readonly float[] GearTorqueMult   = { 0f, 1.05f, 0.94f, 0.85f, 0.77f, 0.70f, 0.64f, 0.59f, 0.55f, 0.51f, 0.48f, 0.45f, 0.42f };
+        private const float OpticruiseShiftDuration = 0.76f;
+        private float steerDampVel = 0f;
 
         private Quaternion doorClosedRot;
         private Quaternion[] luggageClosedRots;
@@ -141,7 +144,34 @@ namespace KenyaStreetSim
         public float EngineRpm => engineRpm;
         public float AirPressureBar => airPressureBar;
         public float FuelPercent => fuelPercent;
+        public float ConditionPercent => conditionPercent;
+        public float CurrentRoadGradePercent => Mathf.Clamp(transform.forward.y, -0.35f, 0.35f) * 100f;
         public float OdometerKm => odometerKm;
+
+        public void RefuelPercent(float deltaPct) => fuelPercent = Mathf.Clamp(fuelPercent + Mathf.Max(0f, deltaPct), 0f, 100f);
+
+        public void PerformFullGarageService()
+        {
+            conditionPercent = 100f;
+            fuelPercent = 100f;
+            airPressureBar = 9.0f;
+        }
+
+        public void SetParkedInStationEngineOff()
+        {
+            engineRunning = false;
+            isCranking = false;
+            crankTimer = 0f;
+            parkingBrakeOn = true;
+            cruiseControlOn = false;
+            fuelPedal01 = 0f;
+            engineRpm = 0f;
+            if (busRigidbody != null)
+            {
+                busRigidbody.linearVelocity = Vector3.zero;
+                busRigidbody.angularVelocity = Vector3.zero;
+            }
+        }
         public string GearLabel => gearLabel;
         public float SmoothedSteer => smoothedSteer;
         public float ThrottleInput => throttleInput;
@@ -254,11 +284,13 @@ namespace KenyaStreetSim
             }
             if (ets2CoachPhysicsMode)
             {
-                antiRollStiffness = 5500f;
-                // Authentic 440 hp Scania DC13 14.5t coach torque across 4 driven rear wheels:
-                // strong confident highway launch & effortless Rift Valley hill climbs with stately 12-speed holds!
-                motorTorque = 3850f;
-                maxSpeedKmh = Mathf.Max(maxSpeedKmh, 122f);
+                antiRollStiffness = 5800f;
+                // Authentic heavy 14.5t Kenyan NTSA-governed Scania K440iB Marcopolo G7:
+                // stately realistic acceleration (NOT a sports car!), strong low-gear hill climbing, governed top speed 96 km/h!
+                motorTorque = 2550f;
+                maxSpeedKmh = 96f;
+                maxSteerAngle = 35f;
+                highSpeedSteerAngle = 5.2f;
             }
 
             // Configure high-precision PhysX vehicle substeps & plush floating pneumatic coach air-ride (~0.85 Hz)!
@@ -358,6 +390,7 @@ namespace KenyaStreetSim
                     KeyCode.J => kb.jKey.wasPressedThisFrame,
                     KeyCode.X => kb.xKey.wasPressedThisFrame,
                     KeyCode.F5 => kb.f5Key.wasPressedThisFrame,
+                    KeyCode.F6 => kb.f6Key.wasPressedThisFrame,
                     KeyCode.PageUp => kb.pageUpKey.wasPressedThisFrame,
                     KeyCode.PageDown => kb.pageDownKey.wasPressedThisFrame,
                     _ => false
@@ -366,6 +399,16 @@ namespace KenyaStreetSim
             return false;
 #else
             return Input.GetKeyDown(legacyKey);
+#endif
+        }
+
+        private bool HornHeld()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var kb = Keyboard.current;
+            return kb != null && kb.hKey.isPressed;
+#else
+            return Input.GetKey(KeyCode.H);
 #endif
         }
 
@@ -409,16 +452,25 @@ namespace KenyaStreetSim
 
         void HandleInputs()
         {
+            if (engineOffPromptCooldown > 0f) engineOffPromptCooldown -= Time.deltaTime;
             if (isCranking)
             {
                 crankTimer -= Time.deltaTime;
+                engineRpm = Mathf.Lerp(engineRpm, 340f, Time.deltaTime * 6f);
                 if (crankTimer <= 0f) { isCranking = false; engineRunning = true; engineRpm = 720f; }
             }
             if (KeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (KeyDown(KeyCode.PageUp) || (!EnaCoachKenyaMapBridge.IsActiveMapBridge && KeyDown(KeyCode.M))) ShiftGearUp();
             if (KeyDown(KeyCode.PageDown) || (!EnaCoachKenyaMapBridge.IsActiveMapBridge && KeyDown(KeyCode.N))) ShiftGearDown();
             if (KeyDown(KeyCode.F5)) ToggleAutoManualGear();
-            if (KeyDown(KeyCode.H)) GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn();
+            var audioDrv = GetComponent<VolvoBusAudioDriver>();
+            if (audioDrv != null)
+            {
+                audioDrv.SetHornHeld(HornHeld());
+                if (KeyDown(KeyCode.F6)) audioDrv.CycleHornProfile();
+            }
+            if (KeyDown(KeyCode.N) && EnaCoachKenyaMapBridge.IsActiveMapBridge)
+                GetComponent<EnaCoachG7RigController>()?.CycleRadioStation();
             if (KeyDown(KeyCode.O)) ToggleDoor();
             if (KeyDown(KeyCode.Y)) ToggleLuggage();
             if (KeyDown(KeyCode.L)) ToggleHeadlights();
@@ -472,11 +524,17 @@ namespace KenyaStreetSim
             bool brakingWithS = false;
             bool brakingWithWWhileReversing = false;
 
+            if (rawFuel > 0.05f && !engineRunning && !isCranking && engineOffPromptCooldown <= 0f)
+            {
+                engineOffPromptCooldown = 3.0f;
+                GetComponent<EnaCoachG7RigController>()?.ShowHudToast("ENGINE IS OFF — PRESS [U] TO START SCANIA ENGINE!", 2.4f);
+            }
+
             if (rawFuel > 0.05f && !spaceBrake)
             {
                 brakeToStopLatched = false;
                 wantsReverseFromStop = false;
-                if (parkingBrakeOn) parkingBrakeOn = false;
+                if (parkingBrakeOn && engineRunning) parkingBrakeOn = false;
                 if (fwdMs < -0.4f) brakingWithWWhileReversing = true;
             }
             else if (spaceBrake)
@@ -511,22 +569,23 @@ namespace KenyaStreetSim
             }
 
             float fuelTarget = (spaceBrake || parkingBrakeOn || (rawFuel > 0.05f && fwdMs < -0.4f)) ? 0f : rawFuel;
-            float fuelUpRate = ets2CoachPhysicsMode ? 0.62f : 3.2f; // Smooth progressive heavy-diesel coach electronic pedal!
+            float fuelUpRate = ets2CoachPhysicsMode ? 0.44f : 3.2f; // Heavy realistic Scania DC13 electronic accelerator ramp!
             float fuelDownRate = ets2CoachPhysicsMode ? 2.4f : 5.5f;
             fuelPedal01 = Mathf.MoveTowards(fuelPedal01, fuelTarget, (fuelTarget > fuelPedal01 ? fuelUpRate : fuelDownRate) * fdt);
             throttleInput = wantsReverseFromStop ? -rawBrakeKey : fuelPedal01;
 
-            // Smooth ETS2 progressive hydraulic power steering (silky near center for effortless 100 km/h lane-keeping!)
+            // Smooth ETS2 progressive hydraulic power steering (cushioned & rock-steady on highways, full lock in terminals!)
             float speed01 = Mathf.Clamp01(speedKmh / Mathf.Max(40f, maxSpeedKmh));
             if (ets2CoachPhysicsMode)
             {
-                float turnInRate = Mathf.Lerp(1.65f, 0.88f, speed01);
-                float returnRate = Mathf.Lerp(2.20f, 3.40f, speed01);
+                float turnInRate = Mathf.Lerp(1.25f, 0.62f, speed01);
+                float returnRate = Mathf.Lerp(1.65f, 2.55f, speed01);
                 float rate = Mathf.Abs(rawSteer) > 0.05f ? turnInRate : returnRate;
                 rawSteerInput = Mathf.MoveTowards(rawSteerInput, rawSteer, rate * fdt);
-                // Non-linear ETS2 cubic sensitivity curve: ultra-fine precision on highway, full lock in terminals!
+                // Soft progressive sensitivity curve + SmoothDamp cushion so keyboard taps never jerk the 14.5t coach!
                 float absS = Mathf.Abs(rawSteerInput);
-                smoothedSteer = Mathf.Sign(rawSteerInput) * (0.42f * absS + 0.58f * absS * absS);
+                float curved = Mathf.Sign(rawSteerInput) * (0.28f * absS + 0.42f * absS * absS + 0.30f * absS * absS * absS);
+                smoothedSteer = Mathf.SmoothDamp(smoothedSteer, curved, ref steerDampVel, 0.085f, 8f, fdt);
 
                 // Authentic ETS2 auto-canceling turn signals when steering straightens after a turn!
                 if (indicatorState == -1 || indicatorState == 1)
@@ -573,7 +632,10 @@ namespace KenyaStreetSim
             if (gearShiftPauseTimer > 0f) gearShiftPauseTimer = Mathf.Max(0f, gearShiftPauseTimer - fdt);
             if (gearShiftCooldownTimer > 0f) gearShiftCooldownTimer = Mathf.Max(0f, gearShiftCooldownTimer - fdt);
 
-            // Always track Scania 12-Speed Opticruise Automatic gear with luxurious hysteresis & smooth shift timing!
+            // Road morphology: measure true longitudinal slope (+ = uphill escarpment climb, - = downhill descent)
+            float slopeSin = Mathf.Clamp(transform.forward.y, -0.28f, 0.28f);
+
+            // Always track Scania 12-Speed Opticruise Automatic gear with luxurious hysteresis, smooth shift timing & hill-grade awareness!
             if (!isManualGear)
             {
                 if (speedKmh < 2.2f || wantsReverseFromStop || fwdMs < -0.4f)
@@ -582,19 +644,20 @@ namespace KenyaStreetSim
                 }
                 else
                 {
-                    // Gentle part-throttle shifts slightly earlier & quieter; full throttle stretches each big-diesel gear cleanly!
+                    // Gentle part-throttle shifts slightly earlier & quieter; climbing steep escarpments holds lower gears longer!
                     float ecoBias = Mathf.Lerp(-1.8f, 1.0f, fuelPedal01);
-                    if (currentAutoGear < MaxForwardGears && speedKmh >= (GearUpshiftKmh[currentAutoGear] + ecoBias) && gearShiftCooldownTimer <= 0f)
+                    float slopeBias = Mathf.Clamp(slopeSin * 55f, -2.5f, 8.5f);
+                    if (currentAutoGear < MaxForwardGears && speedKmh >= (GearUpshiftKmh[currentAutoGear] + ecoBias + slopeBias) && gearShiftCooldownTimer <= 0f)
                     {
                         currentAutoGear++;
-                        gearShiftPauseTimer = OpticruiseShiftDuration; // 0.68s silky Opticruise torque-blended shift!
-                        gearShiftCooldownTimer = 2.30f;                // Unhurried, stately heavy-coach hold across all 12 gears!
+                        gearShiftPauseTimer = OpticruiseShiftDuration; // 0.76s silky Opticruise torque-blended shift!
+                        gearShiftCooldownTimer = 2.60f;                // Unhurried, stately heavy-coach hold across all 12 gears!
                     }
-                    else if (currentAutoGear > 1 && speedKmh <= GearDownshiftKmh[currentAutoGear] && gearShiftCooldownTimer <= 0f)
+                    else if (currentAutoGear > 1 && speedKmh <= (GearDownshiftKmh[currentAutoGear] + Mathf.Max(0f, slopeBias * 0.85f)) && gearShiftCooldownTimer <= 0f)
                     {
                         currentAutoGear--;
                         gearShiftPauseTimer = OpticruiseShiftDuration * 0.55f;
-                        gearShiftCooldownTimer = 1.25f;
+                        gearShiftCooldownTimer = 1.45f;
                     }
                 }
             }
@@ -606,13 +669,13 @@ namespace KenyaStreetSim
                 {
                     if (fuelPedal01 > 0.02f)
                     {
-                        if (manualGear == -1 && speedKmh < 26f)
-                            torque = -fuelPedal01 * (motorTorque * 0.72f);
+                        if (manualGear == -1 && speedKmh < 22f)
+                            torque = -fuelPedal01 * (motorTorque * 0.65f);
                         else if (manualGear >= 1 && speedKmh < GearMaxKmh[Mathf.Clamp(manualGear, 1, MaxForwardGears)])
                         {
                             int mg = Mathf.Clamp(manualGear, 1, MaxForwardGears);
                             float gMult = ets2CoachPhysicsMode ? GearTorqueMult[mg] : 1.0f;
-                            torque = fuelPedal01 * Mathf.Lerp(0.46f, 1.0f, fuelPedal01) * gMult * motorTorque;
+                            torque = fuelPedal01 * Mathf.Lerp(0.42f, 1.0f, fuelPedal01) * gMult * motorTorque;
                         }
                     }
                 }
@@ -627,10 +690,12 @@ namespace KenyaStreetSim
                         {
                             float shiftT = 1f - Mathf.Clamp01(gearShiftPauseTimer / OpticruiseShiftDuration);
                             float dip = Mathf.Sin(shiftT * Mathf.PI); // Smooth 0 -> 1 -> 0 bell curve!
-                            clutchFactor = Mathf.Lerp(1.0f, 0.28f, dip);
+                            clutchFactor = Mathf.Lerp(1.0f, 0.42f, dip);
                         }
-                        float dieselCurve = Mathf.Lerp(0.46f, 1.0f, Mathf.SmoothStep(0f, 1f, fuelPedal01));
-                        torque = fuelPedal01 * dieselCurve * GearTorqueMult[Mathf.Clamp(currentAutoGear, 1, MaxForwardGears)] * motorTorque * clutchFactor;
+                        // Soft Kenyan NTSA electronic speed-governor taper between 86 and 96 km/h (no sudden wall or runaway speed!)
+                        float govTaper = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(maxSpeedKmh - 10f, maxSpeedKmh, speedKmh));
+                        float dieselCurve = Mathf.Lerp(0.42f, 1.0f, Mathf.SmoothStep(0f, 1f, fuelPedal01));
+                        torque = fuelPedal01 * dieselCurve * GearTorqueMult[Mathf.Clamp(currentAutoGear, 1, MaxForwardGears)] * motorTorque * clutchFactor * govTaper;
                     }
                     else
                     {
@@ -669,17 +734,37 @@ namespace KenyaStreetSim
             ApplyBrake(wc_RL1, rearBrake); ApplyBrake(wc_RR1, rearBrake);
             ApplyBrake(wc_RL2, rearBrake); ApplyBrake(wc_RR2, rearBrake);
 
-            // Gentle realistic gradual coasting when gas pedal is released (true 14.5-ton highway momentum glide!)
-            if (busRigidbody != null && !isBraking && !parkingBrakeOn && torque == 0f && speedKmh > 0.9f)
+            // Authentic road-morphology gravity response: 14.5t coach genuinely works harder climbing Mai Mahiu / Ntulele / Salgaa
+            // escarpments, and naturally gathers momentum rolling downhill (use Retarder [J] or gentle brakes on descents!).
+            if (ets2CoachPhysicsMode && busRigidbody != null && !parkingBrakeOn && !isBraking)
+            {
+                if (slopeSin > 0.012f && speedKmh > 1.5f)
+                {
+                    busRigidbody.AddForce(-transform.forward * (busRigidbody.mass * 9.81f * slopeSin * 0.42f), ForceMode.Force);
+                }
+                else if (slopeSin < -0.018f && speedKmh < maxSpeedKmh + 14f)
+                {
+                    busRigidbody.AddForce(transform.forward * (busRigidbody.mass * 9.81f * (-slopeSin) * 0.34f), ForceMode.Force);
+                }
+            }
+
+            // Gentle realistic gradual coasting + highway aero drag + subtle corner tire scrub so a 14.5t coach feels weighty!
+            if (busRigidbody != null && !isBraking && !parkingBrakeOn && speedKmh > 0.9f)
             {
                 Vector3 vel = busRigidbody.linearVelocity;
                 Vector3 horiz = new(vel.x, 0f, vel.z);
                 float spMs = horiz.magnitude;
-                float decel = ets2CoachPhysicsMode
-                    ? (0.11f + 0.00032f * spMs * spMs)
-                    : (0.24f + 0.00075f * spMs * spMs);
-                Vector3 nextH = Vector3.MoveTowards(horiz, Vector3.zero, decel * fdt);
-                busRigidbody.linearVelocity = new Vector3(nextH.x, vel.y, nextH.z);
+                float cornerScrub = ets2CoachPhysicsMode ? (0.20f * smoothedSteer * smoothedSteer * spMs) : 0f;
+                bool steepDownhill = slopeSin < -0.025f;
+                float decel = torque == 0f
+                    ? (ets2CoachPhysicsMode ? ((steepDownhill ? 0.06f : 0.14f) + 0.00050f * spMs * spMs) : (0.24f + 0.00075f * spMs * spMs))
+                    : (ets2CoachPhysicsMode && !steepDownhill && speedKmh > 55f ? (0.00038f * (spMs - 15f) * (spMs - 15f)) : 0f);
+                decel += cornerScrub;
+                if (decel > 0.0001f)
+                {
+                    Vector3 nextH = Vector3.MoveTowards(horiz, Vector3.zero, decel * fdt);
+                    busRigidbody.linearVelocity = new Vector3(nextH.x, vel.y, nextH.z);
+                }
             }
 
             // Velvet final-stop cushion so the coach stops smoothly at 0.0 km/h with zero jitter or creep
@@ -812,10 +897,17 @@ namespace KenyaStreetSim
             {
                 targetRpm = 680f + Mathf.Abs(throttleInput) * 460f;
             }
-            engineRpm = Mathf.Lerp(engineRpm, Mathf.Clamp(targetRpm, 640f, 2250f), dt * (ets2CoachPhysicsMode ? 3.8f : 6.5f));
+            if (!engineRunning && !isCranking)
+            {
+                engineRpm = Mathf.MoveTowards(engineRpm, 0f, dt * 650f);
+            }
+            else if (!isCranking)
+            {
+                engineRpm = Mathf.Lerp(engineRpm, Mathf.Clamp(targetRpm, 640f, 2100f), dt * (ets2CoachPhysicsMode ? 3.0f : 6.5f));
+            }
 
             // Pneumatic air-brake tank pressure (dips under heavy braking, recharges smoothly at engine RPM)
-            float targetAir = IsBraking ? 6.8f : 8.5f;
+            float targetAir = IsBraking ? 6.8f : (engineRunning ? 8.5f : 7.8f);
             float airRate = IsBraking ? 0.65f : 0.35f;
             airPressureBar = Mathf.MoveTowards(airPressureBar, targetAir, airRate * dt);
 
@@ -823,7 +915,9 @@ namespace KenyaStreetSim
             {
                 float kmStep = (speedKmh / 3600f) * dt;
                 odometerKm += kmStep;
-                fuelPercent = Mathf.Max(5f, fuelPercent - kmStep * 0.35f);
+                float gradeFuelMult = 1f + Mathf.Clamp(transform.forward.y * 5f, -0.3f, 0.9f);
+                fuelPercent = Mathf.Max(2f, fuelPercent - kmStep * 0.42f * gradeFuelMult);
+                conditionPercent = Mathf.Max(15f, conditionPercent - kmStep * 0.025f);
             }
         }
 

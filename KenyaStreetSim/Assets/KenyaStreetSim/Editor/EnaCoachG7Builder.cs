@@ -143,10 +143,21 @@ namespace KenyaStreetSim.Editor
             var loop = Object.FindAnyObjectByType<StreetGameLoop>();
             var routeMap = Object.FindAnyObjectByType<KenyaRouteMapUI>();
 
-            // Spawn cleanly in the smooth, unobstructed Left-Hand-Traffic lane of the 6-lane A2 Nairobi-Thika Superhighway
-            // right alongside Nairobi CBD Main Bus Station so you roll out onto Kenya's highways immediately at 60 FPS!
+            // Spawn cleanly INSIDE Nairobi Wakulima HQ Flagship Terminal BAY 1 (ETS2/BUSSID start — player opens Door [O],
+            // Luggage Bay [Y] to board passengers & cargo, then starts the Scania engine with [U] and exits through Gate OUT!)
             Vector3 spawnPos = new(-3.8f, 19.50f, 120.0f);
             Quaternion spawnRot = Quaternion.identity;
+            BusStageZone nbiStage = null;
+            foreach (var st in Object.FindObjectsByType<BusStageZone>(FindObjectsInactive.Include))
+            {
+                if (st.stageIndex == 0 && st.departureSpawnAnchor != null) { nbiStage = st; break; }
+            }
+            if (nbiStage != null)
+            {
+                spawnPos = nbiStage.departureSpawnAnchor.position;
+                Vector3 fwd = nbiStage.departureSpawnAnchor.forward; fwd.y = 0f;
+                spawnRot = fwd.sqrMagnitude > 0.01f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : Quaternion.identity;
+            }
 
             // Raycast downward onto exact highway tarmac elevation so all 6x2 wheels sit flush on tarmac
             Physics.SyncTransforms();
@@ -172,6 +183,7 @@ namespace KenyaStreetSim.Editor
             var proxyVeh = proxyGo.AddComponent<KenyaStreetVehicle>();
             proxyVeh.displayName = "ENA Coach Marcopolo G7 (KDL 166V)";
             proxyVeh.jobRole = KenyaStreetVehicle.VehicleJobRole.BusPassenger;
+            proxyVeh.isCoach = true;
             proxyVeh.enabled = false;
 
             var bridge = busObj.GetComponent<EnaCoachKenyaMapBridge>() ?? busObj.AddComponent<EnaCoachKenyaMapBridge>();
@@ -332,12 +344,12 @@ namespace KenyaStreetSim.Editor
             // Real Scania K440iB / Marcopolo Paradiso G7 6x2 ETS2-standard heavy diesel coach dynamics
             var ctrl = root.AddComponent<MarcopoloBusController>();
             ctrl.busRigidbody = rb;
-            ctrl.ets2CoachPhysicsMode = true;  // True 12-speed Opticruise shifts (D1-D12), cubic ETS2 steering & highway glide!
-            ctrl.motorTorque = 3200f;          // Heavy stately 15t Scania DC13 pull so all 12 gears stretch smoothly (~3-6s per gear!)
+            ctrl.ets2CoachPhysicsMode = true;  // True 12-speed Opticruise shifts (D1-D12), cushioned ETS2 steering & highway glide!
+            ctrl.motorTorque = 2550f;          // Realistic heavy 14.5t Scania DC13 pull (NOT a sports car!)
             ctrl.brakeTorque = 28000f;         // Smooth progressive pneumatic air brakes
-            ctrl.maxSteerAngle = 38f;          // Authentic tight coach turning circle at low speed
-            ctrl.highSpeedSteerAngle = 6.8f;   // Laser-steady ETS2 highway lane tracking at 100 km/h
-            ctrl.maxSpeedKmh = 122f;
+            ctrl.maxSteerAngle = 35f;          // Tight terminal parking lock at low speed
+            ctrl.highSpeedSteerAngle = 5.2f;   // Rock-steady ETS2 highway lane tracking at 85-96 km/h
+            ctrl.maxSpeedKmh = 96f;
             ctrl.antiRollStiffness = 5500f;    // Plush realistic pneumatic coach air-ride lean through turns
             ctrl.centerOfMassOffset = new Vector3(0f, 0.25f, 0.15f);
 

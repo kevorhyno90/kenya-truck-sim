@@ -51,6 +51,7 @@ namespace KenyaStreetSim
         private RectTransform miniMapRotator;
         private int lastHighlightedRoute = int.MinValue;
         private int lastCustomRev = -1;
+        private int customPickupHub = 0;
         private float nextMarkerUpdateTime;
         private Vector2 lastMiniOffset = new Vector2(float.NaN, float.NaN);
         private float lastMiniScale = -1f;
@@ -151,7 +152,8 @@ namespace KenyaStreetSim
             lastHighlightedRoute = routeIndex;
             var route = KenyaRouteCatalog.GetRoute(routeIndex);
             bool isParcel = route.kind == KenyaRouteCatalog.RouteKind.FrrParcelCargo;
-            Color activeRoadCol = isParcel ? Palette.Hex("#FF9E1B") : Palette.Hex("#14E8FF");
+            // ETS2-style bright navigation BLUE active route on BOTH full map & minimap!
+            Color activeRoadCol = isParcel ? Palette.Hex("#FF9E1B") : Palette.Hex("#1C96FF");
 
             // Highlight selected route highways in bright Cyan/Orange & softly dim off-route highways on BOTH maps!
             for (int h = 0; h < KenyaNetworkData.Highways.Length && h < fullHighwaySegImages.Length; h++)
@@ -186,15 +188,18 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Update PAX (Passenger Pickup) / PARCEL (FRR Depot) point badges on all 16 town hubs!
-            string tag = isParcel ? "PARCEL" : "PAX";
-            Color badgeCol = isParcel ? Palette.Hex("#E86A0C") : Palette.Hex("#16A85A");
+            // BUSSID/ETS2 clear origin PICKUP (bright green) & final DESTINATION (bright amber/orange) badges!
+            int pickupHub = (route.stopHubIndices != null && route.stopHubIndices.Length > 0) ? route.stopHubIndices[0] : -1;
+            int destHub = (route.stopHubIndices != null && route.stopHubIndices.Length > 0) ? route.stopHubIndices[route.stopHubIndices.Length - 1] : -1;
             for (int i = 0; i < hubPointBadges.Count; i++)
             {
-                bool onRoute = KenyaRouteCatalog.IsHubOnRoute(routeIndex, i);
-                if (hubPointBadges[i] != null) hubPointBadges[i].SetActive(onRoute);
-                if (i < hubPointBadgeTexts.Count && hubPointBadgeTexts[i] != null) hubPointBadgeTexts[i].text = tag;
-                if (i < hubPointBadgeBgs.Count && hubPointBadgeBgs[i] != null) hubPointBadgeBgs[i].color = badgeCol;
+                bool isPick = (i == pickupHub);
+                bool isDest = (i == destHub && destHub != pickupHub);
+                if (hubPointBadges[i] != null) hubPointBadges[i].SetActive(isPick || isDest);
+                if (i < hubPointBadgeTexts.Count && hubPointBadgeTexts[i] != null)
+                    hubPointBadgeTexts[i].text = isPick ? "PICKUP" : (isDest ? "DEST" : "");
+                if (i < hubPointBadgeBgs.Count && hubPointBadgeBgs[i] != null)
+                    hubPointBadgeBgs[i].color = isPick ? Palette.Hex("#12B854") : Palette.Hex("#E86A0C");
             }
 
             // Highlight active route button in the right-hand route selector list
@@ -536,10 +541,10 @@ namespace KenyaStreetSim
 
             var modal = CreateBorderedAnchored("KenyaMapModal", scrim.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(1540f, 780f), Palette.Hex("#141B25"), Palette.UiAccentAmber, 3f);
 
-            var title = CreateText("MapTitle", modal, "KENYA NATIONAL ATLAS  —  46 TOWNS, 12 RIVERS & FULL 1:1 NAIROBI", 27f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
+            var title = CreateText("MapTitle", modal, "KENYA NATIONAL ATLAS — 47 TOWNS, 12 RIVERS & FULL 1:1 NAIROBI", 21.5f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
             SetBox(title.rectTransform, 32f, -22f, 940f, 40f, new Vector2(0f, 1f));
 
-            var sub = CreateText("MapSub", modal, "Click any Kenyan Town to jump there, select a Route on the right, or enter Full 1:1 Real Nairobi City  •  [M] or [ESC] to Close", 15.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Left);
+            var sub = CreateText("MapSub", modal, "ETS2 Kenya Atlas  •  GREEN = PICKUP  •  ORANGE = DESTINATION  •  BLUE ROAD = ROUTE  •  [G] = GARAGE  •  [M] Close", 14.5f, FontStyles.Normal, Palette.UiTextMuted, TextAlignmentOptions.Left);
             SetBox(sub.rectTransform, 32f, -66f, 1080f, 26f, new Vector2(0f, 1f));
 
             CreateButton("EnterNairobiFullBtn", modal, "ENTER 1:1 FULL NAIROBI CITY", new Vector2(418f, 340f), new Vector2(296f, 44f), Palette.Hex("#0A7EA8"), Palette.UiTextPrimary, () =>
@@ -572,9 +577,26 @@ namespace KenyaStreetSim
             oceanLbl.rectTransform.anchoredPosition = WorldToMapPos(KenyaNetworkData.ScaleXZ(1265f, -210f), fullPlotSize);
             oceanLbl.rectTransform.sizeDelta = new Vector2(110f, 44f);
 
-            // Draw all 12 real Kenyan rivers + 15 connected Kenyan highways + 10 roundabouts!
+            // Draw all 12 real Kenyan rivers + 16 connected Kenyan highways + ETS2 highway route shields + 10 roundabouts!
             DrawKenyanRiversOnMap(fullMapPlot, fullPlotSize, isFullMap: true);
             DrawAllHighways(fullMapPlot, fullPlotSize, thickness: 5.5f, fullHighwaySegImages);
+            for (int h = 0; h < KenyaNetworkData.Highways.Length; h++)
+            {
+                var hd = KenyaNetworkData.Highways[h];
+                var hPts = KenyaNetworkData.SampleHighway(hd, 60f);
+                if (hPts.Count < 2) continue;
+                var mid = hPts[hPts.Count / 2];
+                Vector2 mp = WorldToMapPos(new Vector2(mid.x, mid.z), fullPlotSize);
+                var shGo = new GameObject($"HwyBadge_{h}", typeof(RectTransform), typeof(Image));
+                shGo.transform.SetParent(fullMapPlot, false);
+                var srt = shGo.GetComponent<RectTransform>();
+                srt.anchorMin = srt.anchorMax = new Vector2(0.5f, 0.5f);
+                srt.anchoredPosition = mp;
+                srt.sizeDelta = new Vector2(hd.routeCode.Length > 2 ? 32f : 24f, 13f);
+                var sImg = shGo.GetComponent<Image>(); sImg.sprite = solidSprite; sImg.color = Palette.Hex("#0E5A32E8"); sImg.raycastTarget = false;
+                var sTxt = CreateText($"HwyTxt_{h}", srt, hd.routeCode, 8.2f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+                StretchRect(sTxt.rectTransform, 1f, 0f, -1f, 0f);
+            }
 
             foreach (var rb in KenyaNetworkData.Roundabouts)
             {
@@ -632,36 +654,61 @@ namespace KenyaStreetSim
                 else if (h.name.Contains("Naivasha")) lOff = new Vector2(58f, 0f);
                 else if (h.name.Contains("Mombasa")) lOff = new Vector2(-48f, -20f);
                 else if (h.name.Contains("Malindi")) lOff = new Vector2(-52f, 14f);
+                else if (h.name.Contains("Busia")) lOff = new Vector2(-50f, 10f);
+                else if (h.name.Contains("Kisii")) lOff = new Vector2(-46f, -10f);
+                else if (h.name.Contains("Narok")) lOff = new Vector2(0f, -19f);
+                else if (h.name.Contains("Mai Mahiu")) lOff = new Vector2(0f, 17f);
+                else if (h.name.Contains("Kericho")) lOff = new Vector2(44f, 0f);
+                else if (h.name.Contains("Bomet")) lOff = new Vector2(0f, -17f);
+                else if (h.name.Contains("Voi")) lOff = new Vector2(-28f, -16f);
+                else if (h.name.Contains("Mtito")) lOff = new Vector2(40f, 12f);
 
-                if (isMajorOrRegional)
+                bool isFlagship = i == 0 || i == 38 || i == 9 || i == 13 || i == 23 || i == 46;
+                bool hasGarage = isFlagship || i == 32 || i == 35;
+                string shortName = h.name.Replace(" (Uganda)", "").Replace(" (Karungu)", "").Replace(" (Chavakali)", "").Replace(" Town", "").Replace(" Junction", "").Replace(" Coast", "");
+                if (isFlagship) shortName += " *";
+                float fontSz = isFlagship ? 12.2f : (h.tier == KenyaNetworkData.TownTier.MajorCity ? 11.2f : (isMajorOrRegional ? 9.8f : 7.8f));
+                float pillH = isFlagship ? 19f : (isMajorOrRegional ? 16f : 12.5f);
+                float pillW = Mathf.Clamp(shortName.Length * (fontSz * 0.58f) + 10f, 44f, 132f);
+                var pillGo = new GameObject($"HubLblPill_{i}", typeof(RectTransform), typeof(Image));
+                pillGo.transform.SetParent(fullMapPlot, false);
+                var prt = pillGo.GetComponent<RectTransform>();
+                prt.anchorMin = new Vector2(0.5f, 0.5f);
+                prt.anchorMax = new Vector2(0.5f, 0.5f);
+                prt.anchoredPosition = pos + lOff;
+                prt.sizeDelta = new Vector2(pillW, pillH);
+                var pBg = pillGo.GetComponent<Image>();
+                pBg.sprite = solidSprite;
+                pBg.color = isFlagship ? Palette.Hex("#1A1308F2") : (isMajorOrRegional ? Palette.Hex("#0B1626EB") : Palette.Hex("#0A111AC8"));
+                pBg.raycastTarget = false;
+
+                Color txtCol = isFlagship ? Palette.Hex("#FFD15C") : (isMajorOrRegional ? Palette.UiTextPrimary : Palette.Hex("#C5D6E8"));
+                var lbl = CreateText($"HubLbl_{i}", prt, shortName, fontSz, isMajorOrRegional ? FontStyles.Bold : FontStyles.Normal, txtCol, TextAlignmentOptions.Center);
+                lbl.textWrappingMode = TextWrappingModes.NoWrap;
+                StretchRect(lbl.rectTransform, 2f, 0f, -2f, 0f);
+
+                if (hasGarage)
                 {
-                    float pillW = Mathf.Clamp(h.name.Length * 7.2f + 12f, 64f, 128f);
-                    var pillGo = new GameObject($"HubLblPill_{i}", typeof(RectTransform), typeof(Image));
-                    pillGo.transform.SetParent(fullMapPlot, false);
-                    var prt = pillGo.GetComponent<RectTransform>();
-                    prt.anchorMin = new Vector2(0.5f, 0.5f);
-                    prt.anchorMax = new Vector2(0.5f, 0.5f);
-                    prt.anchoredPosition = pos + lOff;
-                    prt.sizeDelta = new Vector2(pillW, 18f);
-                    var pBg = pillGo.GetComponent<Image>();
-                    pBg.sprite = solidSprite;
-                    pBg.color = h.tier == KenyaNetworkData.TownTier.MajorCity ? Palette.Hex("#0B1626F2") : Palette.Hex("#0D141DD8");
-                    pBg.raycastTarget = false;
-
-                    var lbl = CreateText($"HubLbl_{i}", prt, h.name, h.tier == KenyaNetworkData.TownTier.MajorCity ? 12f : 10.5f, FontStyles.Bold, Palette.UiTextPrimary, TextAlignmentOptions.Center);
-                    lbl.textWrappingMode = TextWrappingModes.NoWrap;
-                    StretchRect(lbl.rectTransform, 3f, 0f, -3f, 0f);
+                    var gPin = new GameObject($"GaragePin_{i}", typeof(RectTransform), typeof(Image));
+                    gPin.transform.SetParent(fullMapPlot, false);
+                    var grt = gPin.GetComponent<RectTransform>();
+                    grt.anchorMin = grt.anchorMax = new Vector2(0.5f, 0.5f);
+                    grt.anchoredPosition = pos + new Vector2(12f, 10f);
+                    grt.sizeDelta = new Vector2(13f, 13f);
+                    var gi = gPin.GetComponent<Image>(); gi.sprite = solidSprite; gi.color = Palette.Hex("#1288E8"); gi.raycastTarget = false;
+                    var gt = CreateText($"GTxt_{i}", grt, "G", 8.5f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+                    StretchRect(gt.rectTransform, 0f, 0f, 0f, 0f);
                 }
 
-                // Compact PAX / PARCEL badge on active route stops (only shown on active route!)
+                // Compact PICKUP / DEST badge on active route origin & destination (BUSSID style!)
                 var badgeGo = new GameObject($"HubPointBadge_{i}", typeof(RectTransform), typeof(Image));
                 badgeGo.transform.SetParent(fullMapPlot, false);
                 var brt = badgeGo.GetComponent<RectTransform>();
                 brt.anchorMin = new Vector2(0.5f, 0.5f);
                 brt.anchorMax = new Vector2(0.5f, 0.5f);
-                float badgeY = lOff.y > 0f ? -14f : 14f;
+                float badgeY = lOff.y > 0f ? -15f : 15f;
                 brt.anchoredPosition = pos + new Vector2(0f, badgeY);
-                brt.sizeDelta = new Vector2(44f, 13f);
+                brt.sizeDelta = new Vector2(52f, 14f);
                 var bImg = badgeGo.GetComponent<Image>();
                 bImg.sprite = solidSprite;
                 bImg.color = Palette.Hex("#16A85A");
@@ -675,8 +722,8 @@ namespace KenyaStreetSim
                 hubPointBadgeBgs.Add(bImg);
             }
 
-            // Live Player Bus Marker on full map
-            var pImg = CreateCircleMarker("FullPlayerMarker", fullMapPlot, Vector2.zero, 18f, Palette.UiAccentRed);
+            // Live Player Bus Marker on full map (ETS2 bright green arrow!)
+            var pImg = CreateCircleMarker("FullPlayerMarker", fullMapPlot, Vector2.zero, 18f, Palette.Hex("#18FF62"));
             fullPlayerArrow = pImg.rectTransform;
             var pNose = new GameObject("PlayerNose", typeof(RectTransform), typeof(Image));
             pNose.transform.SetParent(fullPlayerArrow, false);
@@ -690,18 +737,19 @@ namespace KenyaStreetSim
             // Right Side: Selectable Kenyan Bus & FRR Parcel Routes + Active Terminal Actions Panel
             var side = CreateBorderedCorner("HubDetailPanel", modal, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28f, 28f), new Vector2(396f, 624f), Palette.Hex("#1A222E"), Palette.UiPanelBorder, 2f);
 
-            var routesHdr = CreateText("RoutesHdr", side, "SELECT KENYA BUS / FRR PARCEL ROUTE", 15f, FontStyles.Bold, Palette.Hex("#14E8FF"), TextAlignmentOptions.Left);
+            var routesHdr = CreateText("RoutesHdr", side, "ENA COACH ROUTES  (YOUR OWNED BUS)", 14.5f, FontStyles.Bold, Palette.Hex("#1C96FF"), TextAlignmentOptions.Left);
             SetBox(routesHdr.rectTransform, 18f, -12f, 360f, 22f, new Vector2(0f, 1f));
 
             routeSelectButtons.Clear();
+            float stepY = Mathf.Clamp(252f / Mathf.Max(1, KenyaRouteCatalog.Routes.Length), 21f, 30f);
             for (int r = 0; r < KenyaRouteCatalog.Routes.Length; r++)
             {
                 int capturedRoute = r;
                 var rd = KenyaRouteCatalog.Routes[r];
-                string prefix = rd.kind == KenyaRouteCatalog.RouteKind.FrrParcelCargo ? "[PARCEL] " : "[BUS] ";
+                string prefix = rd.kind == KenyaRouteCatalog.RouteKind.FrrParcelCargo ? "[PARCEL] " : "[ENA] ";
                 string btnLabel = prefix + rd.shortName;
-                float yCenter = 262f - r * 31f; // neatly fills top half of 624px panel (center = 0, top = +312)
-                var rBtn = CreateButton($"RouteBtn_{r}", side, btnLabel, new Vector2(0f, yCenter), new Vector2(362f, 27f), Palette.Hex("#212C3C"), Palette.UiTextPrimary, () =>
+                float yCenter = 264f - r * stepY;
+                var rBtn = CreateButton($"RouteBtn_{r}", side, btnLabel, new Vector2(0f, yCenter), new Vector2(362f, stepY - 3f), Palette.Hex("#212C3C"), Palette.UiTextPrimary, () =>
                 {
                     StreetGameLoop.Instance?.SelectRoute(capturedRoute, moveToStartIfRunning: false);
                     RefreshRouteOverlay(capturedRoute);
@@ -734,17 +782,35 @@ namespace KenyaStreetSim
             detailTitleText = CreateText("DetailTitle", side, "NAIROBI CBD", 24f, FontStyles.Bold, Palette.UiAccentAmber, TextAlignmentOptions.Left);
             SetBox(detailTitleText.rectTransform, 18f, -304f, 360f, 32f, new Vector2(0f, 1f));
 
-            detailInfoText = CreateText("DetailInfo", side, "", 15f, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.TopLeft);
-            detailInfoText.lineSpacing = 6f;
-            SetBox(detailInfoText.rectTransform, 18f, -340f, 360f, 128f, new Vector2(0f, 1f));
+            detailInfoText = CreateText("DetailInfo", side, "", 12.2f, FontStyles.Normal, Palette.UiTextPrimary, TextAlignmentOptions.TopLeft);
+            detailInfoText.lineSpacing = 2.0f;
+            SetBox(detailInfoText.rectTransform, 18f, -330f, 360f, 100f, new Vector2(0f, 1f));
 
-            CreateButton("SetGpsBtn", side, "GUIDE ME TO THIS STOP", new Vector2(0f, -196f), new Vector2(356f, 44f), Palette.UiAccentGreen, Palette.UiFadeCurtain, () =>
+            var pickBtn = CreateButton("SetPickupBtn", side, "SET PICKUP", new Vector2(-91f, -148f), new Vector2(174f, 36f), Palette.Hex("#12B854"), Palette.UiFadeCurtain, () =>
+            {
+                customPickupHub = selectedHubIndex;
+                EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner("PICKUP TERMINAL SET", $"{KenyaNetworkData.Hubs[customPickupHub].name} — now click a Destination & press SET DEST!", 3.2f);
+                SelectHub(selectedHubIndex);
+            });
+            var destBtn = CreateButton("SetDestBtn", side, "SET DESTINATION", new Vector2(91f, -148f), new Vector2(174f, 36f), Palette.Hex("#E86A0C"), Palette.UiTextPrimary, () =>
+            {
+                if (selectedHubIndex == customPickupHub) customPickupHub = (selectedHubIndex == 0 ? 9 : 0);
+                StreetGameLoop.Instance?.SelectCustomTownRoute(customPickupHub, selectedHubIndex, moveToStartIfRunning: true);
+                RefreshRouteOverlay(KenyaRouteCatalog.CustomRouteId);
+                EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
+                EnaCoachKenyaMapBridge.Instance?.bus?.SetParkedInStationEngineOff();
+                SetFullMapOpen(false);
+            });
+            pickBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 14f;
+            destBtn.GetComponentInChildren<TextMeshProUGUI>().fontSize = 14f;
+
+            CreateButton("SetGpsBtn", side, "GUIDE ME TO THIS STOP", new Vector2(0f, -198f), new Vector2(356f, 38f), Palette.Hex("#1C96FF"), Palette.UiTextPrimary, () =>
             {
                 SetFullMapOpen(false);
                 StreetGameLoop.Instance?.SetActiveStageByIndex(selectedHubIndex);
             });
 
-            CreateButton("TeleportBtn", side, "DRIVE FROM THIS TOWN", new Vector2(0f, -252f), new Vector2(356f, 44f), Palette.UiAccentAmber, Palette.UiFadeCurtain, () =>
+            CreateButton("TeleportBtn", side, "DRIVE FROM THIS TOWN", new Vector2(0f, -248f), new Vector2(356f, 38f), Palette.UiAccentAmber, Palette.UiFadeCurtain, () =>
             {
                 SetFullMapOpen(false);
                 StreetGameLoop.Instance?.TeleportToTownHub(selectedHubIndex);

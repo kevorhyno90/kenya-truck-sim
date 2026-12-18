@@ -7,43 +7,47 @@ namespace KenyaStreetSim
 #pragma warning restore IDE0130
 {
     /// <summary>
-    /// ETS2-grade runtime streaming & frame-pacing manager for the 41-Town National Kenya Highway Map.
-    /// Streams distant towns, petrol stations, roadblocks, markets, boda-boda stages, guardrails,
-    /// and distant point lights based on distance to the player's active vehicle, cutting active
-    /// GPU renderers from ~22,500 down to ~1,800-3,000 for silky-smooth 60 FPS driving.
+    /// Stutter-free runtime renderer streaming manager for the National Kenya Highway Map.
+    /// Instead of calling <c>GameObject.SetActive(true)</c> on giant static town hierarchies mid-drive
+    /// (which forces PhysX to re-insert hundreds of static colliders &amp; triggers multi-hundred-ms hitches!),
+    /// keeps static colliders live and spreads <c>Renderer.enabled</c> toggles evenly across frames
+    /// (max 44 renderers per tick) for silky-smooth, zero-hang 35-50 FPS driving.
     /// </summary>
     public class KenyaWorldPerformanceManager : MonoBehaviour
     {
         public static KenyaWorldPerformanceManager Instance { get; private set; }
 
         [Header("Streaming Distances (Meters)")]
-        public float townEnableDist = 640f;
-        public float townDisableDist = 740f;
-        public float propEnableDist = 480f;
-        public float propDisableDist = 560f;
-        public float lightEnableDist = 195f;
+        public float townEnableDist = 540f;
+        public float townDisableDist = 640f;
+        public float propEnableDist = 420f;
+        public float propDisableDist = 500f;
+        public float lightEnableDist = 175f;
         public float cameraFarClip = 1180f;
 
-        private struct SpatialChunk
+        private sealed class SpatialChunk
         {
-            public GameObject go;
+            public string name;
             public Vector2 centerXZ;
-            public int hubIndex; // >= 0 for town chunks so active destination never culls
+            public int hubIndex;
             public float enableDistSqr;
             public float disableDistSqr;
-            public bool isActive;
+            public bool desiredVisible;
+            public bool currentVisible;
+            public int applyCursor;
+            public Renderer[] renderers;
         }
 
         private struct ManagedLight
         {
             public Light light;
             public Vector2 posXZ;
-            public bool baseEnabled;
         }
 
         private readonly List<SpatialChunk> chunks = new(256);
         private readonly List<ManagedLight> pointLights = new(64);
-        private float nextStreamTime;
+        private float nextEvalTime;
+        private int evalCursor;
         private bool initialized;
 
         public int ActiveChunkCount { get; private set; }
@@ -57,9 +61,7 @@ namespace KenyaStreetSim
                 return;
             }
             Instance = this;
-
-            // Smooth frame pacing & physics step cap so hitches never snowball
-            QualitySettings.vSyncCount = 1;
+            QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
             Time.maximumDeltaTime = 0.05f;
         }
@@ -74,26 +76,28 @@ namespace KenyaStreetSim
             ConfigureCameraAndFog();
             BuildSpatialIndex();
             initialized = true;
-            UpdateStreaming(forceImmediate: true);
+            EvaluateAllChunks(forceImmediate: true);
         }
 
         private void Update()
         {
             if (!initialized) return;
-            if (Time.unscaledTime < nextStreamTime) return;
-            nextStreamTime = Time.unscaledTime + 0.30f;
-            UpdateStreaming(forceImmediate: false);
+
+            // Evaluate chunk visibility lazily (12 chunks every 0.08s -> <0.02 ms/frame!)
+            if (Time.unscaledTime >= nextEvalTime)
+            {
+                nextEvalTime = Time.unscaledTime + 0.08f;
+                EvaluateChunkSlice(14);
+            }
+
+            // Apply pending renderer toggles with a strict tiny per-frame budget so driving NEVER hangs!
+            ApplyPendingRendererBudget(maxPerFrame: 44);
         }
 
         private void ConfigureCameraAndFog()
         {
             var cam = Camera.main;
-            if (cam != null)
-            {
-                cam.farClipPlane = Mathf.Min(cam.farClipPlane, cameraFarClip);
-            }
-
-            // Crisp long-range Kenyan daylight visibility — guaranteed fogStart < fogEnd at all cameraFarClip values!
+            if (cam != null) cam.farClipPlane = Mathf.Min(cam.farClipPlane, cameraFarClip);
             float fogEnd = Mathf.Max(200f, cameraFarClip * 0.98f);
             float fogStart = Mathf.Min(fogEnd * 0.65f, Mathf.Max(260f, cameraFarClip * 0.55f));
             RenderSettings.fog = true;
@@ -110,7 +114,7 @@ namespace KenyaStreetSim
             var worldRoot = GameObject.Find("FullKenyaMapWorld");
             if (worldRoot == null) return;
 
-            // 1. Index all 41 Town groups individually by their hub coordinates (massive ~10,800 renderer savings!)
+            // 1. All Town groups (front street + ENA Coach terminal + commuters)
             var townsParent = worldRoot.transform.Find("Kenya_41_Towns_And_Stages");
             if (townsParent != null)
             {
@@ -121,223 +125,224 @@ namespace KenyaStreetSim
                     Vector2 center = (hubIdx >= 0 && hubIdx < KenyaNetworkData.Hubs.Length)
                         ? KenyaNetworkData.Hubs[hubIdx].xz
                         : EstimateGroupCenterXZ(ch);
-
-                    OptimizeSmallPropShadows(ch, disableSmallShadows: true);
-                    chunks.Add(new SpatialChunk
-                    {
-                        go = ch.gameObject,
-                        centerXZ = center,
-                        hubIndex = hubIdx,
-                        enableDistSqr = townEnableDist * townEnableDist,
-                        disableDistSqr = townDisableDist * townDisableDist,
-                        isActive = ch.gameObject.activeSelf
-                    });
+                    AddChunk(ch, center, hubIdx, townEnableDist, townDisableDist);
                 }
             }
 
-            // 2. Index Petrol Stations, Police Roadblocks, Landmarks, and World Features (guardrails, markets, boda-bodas)
+            // 2. Expanded batched multi-block urban districts (Rows 2 & 3 skyline — 1 draw-call mesh per town!)
+            var urbanParent = worldRoot.transform.Find("Kenya_Urban_Town_Blocks");
+            if (urbanParent != null)
+            {
+                for (int i = 0; i < urbanParent.childCount; i++)
+                {
+                    var ch = urbanParent.GetChild(i);
+                    int hubIdx = ParseTownHubIndex(ch.name, i);
+                    Vector2 center = (hubIdx >= 0 && hubIdx < KenyaNetworkData.Hubs.Length)
+                        ? KenyaNetworkData.Hubs[hubIdx].xz
+                        : EstimateGroupCenterXZ(ch);
+                    AddChunk(ch, center, hubIdx, townEnableDist + 140f, townDisableDist + 180f);
+                }
+            }
+
+            // 3. Petrol Stations, Landmarks, Modern City Districts, Hotels, Schools & Signature Landmarks
+            //    (Skip groups already owned by EnaCoachKenyaMapBridge: Guardrails, BodaBoda, Markets, Wildlife, Cliffs, SkinnedMeshes!)
             for (int i = 0; i < worldRoot.transform.childCount; i++)
             {
                 var rootChild = worldRoot.transform.GetChild(i);
                 string nm = rootChild.name;
-
                 if (nm.StartsWith("PetrolStation_"))
                 {
-                    OptimizeSmallPropShadows(rootChild, disableSmallShadows: true);
-                    AddChunk(rootChild, -1, propEnableDist, propDisableDist);
+                    AddChunk(rootChild, EstimateGroupCenterXZ(rootChild), -1, propEnableDist, propDisableDist);
                 }
-                else if (nm == "Kenya_Police_Highway_Roadblocks" || nm == "Kenya_Landmarks_And_KeNHA_Gantries" || nm == "Kenya_Modern_Cities_Flyovers_Hotels_Schools")
+                else if (nm == "Kenya_Landmarks_And_KeNHA_Gantries" || nm == "Kenya_Modern_Cities_Flyovers_Hotels_Schools")
                 {
                     for (int k = 0; k < rootChild.childCount; k++)
                     {
                         var sub = rootChild.GetChild(k);
-                        OptimizeSmallPropShadows(sub, disableSmallShadows: true);
-                        AddChunk(sub, -1, townEnableDist + 140f, townDisableDist + 180f);
+                        AddChunk(sub, EstimateGroupCenterXZ(sub), -1, townEnableDist + 60f, townDisableDist + 100f);
                     }
                 }
                 else if (nm == "Kenya_Authentic_World_Features")
                 {
                     for (int k = 0; k < rootChild.childCount; k++)
                     {
-                        var featGroup = rootChild.GetChild(k);
-                        string fgName = featGroup.name;
-                        // Keep bridges, cliffs, and airports visible farther; stream markets, boda-bodas, guardrails & wildlife cleanly
-                        bool isLargeLandmark = fgName.Contains("Airport") || fgName.Contains("Cliff") || fgName.Contains("Bridge");
-                        float en = isLargeLandmark ? 720f : propEnableDist;
-                        float dis = isLargeLandmark ? 820f : propDisableDist;
-
-                        if (fgName.Contains("Guardrail") || fgName.Contains("BodaBoda") || fgName.Contains("Market"))
+                        var fg = rootChild.GetChild(k);
+                        string fgName = fg.name;
+                        if (fgName.Contains("Airport"))
                         {
-                            DisableAllShadows(featGroup);
-                        }
-                        else
-                        {
-                            OptimizeSmallPropShadows(featGroup, disableSmallShadows: true);
-                        }
-
-                        if (featGroup.childCount > 1 && !fgName.Contains("Guardrail"))
-                        {
-                            for (int c = 0; c < featGroup.childCount; c++)
-                            {
-                                AddChunk(featGroup.GetChild(c), -1, en, dis);
-                            }
-                        }
-                        else if (fgName.Contains("Guardrail"))
-                        {
-                            // Regroup 2,000+ loose guardrail posts into ~45 spatial cells along the map so they stream cleanly!
-                            RegroupIntoSpatialCells(featGroup, cellSize: 220f, enDist: 440f, disDist: 520f);
+                            for (int c = 0; c < fg.childCount; c++)
+                                AddChunk(fg.GetChild(c), EstimateGroupCenterXZ(fg.GetChild(c)), -1, 760f, 860f);
                         }
                     }
                 }
-                else if (nm == "Kenya_Authentic_Forests_And_Vegetation")
+                else if (nm == "Kenya_Real_Rivers_Landmarks_And_Signage")
                 {
-                    // Static-batch vegetation chunks and turn off shadows on grass tufts to keep GPU frametime super smooth
-                    foreach (var r in rootChild.GetComponentsInChildren<Renderer>(true))
+                    var sig = rootChild.Find("Kenya_Signature_Town_Landmarks");
+                    if (sig != null)
                     {
-                        if (r != null && (r.name.Contains("Grass") || r.name.Contains("Sugarcane")))
+                        for (int k = 0; k < sig.childCount; k++)
                         {
-                            r.shadowCastingMode = ShadowCastingMode.Off;
+                            var sub = sig.GetChild(k);
+                            AddChunk(sub, EstimateGroupCenterXZ(sub), -1, townEnableDist + 120f, townDisableDist + 160f);
                         }
                     }
                 }
             }
 
-            // 3. Collect all Point Lights in the world so distant towns don't waste URP lighting slots
+            // 4. Collect point lights so distant towns don't waste URP light slots
             var allLights = worldRoot.GetComponentsInChildren<Light>(true);
             for (int i = 0; i < allLights.Length; i++)
             {
                 var l = allLights[i];
                 if (l == null || l.type != LightType.Point) continue;
                 l.shadows = LightShadows.None;
-                pointLights.Add(new ManagedLight
-                {
-                    light = l,
-                    posXZ = new Vector2(l.transform.position.x, l.transform.position.z),
-                    baseEnabled = l.enabled
-                });
+                pointLights.Add(new ManagedLight { light = l, posXZ = new Vector2(l.transform.position.x, l.transform.position.z) });
             }
         }
 
-        private void RegroupIntoSpatialCells(Transform parent, float cellSize, float enDist, float disDist)
+        private void AddChunk(Transform t, Vector2 center, int hubIdx, float enDist, float disDist)
         {
-            var cellMap = new Dictionary<long, Transform>(64);
-            var existing = new List<Transform>(parent.childCount);
-            for (int i = 0; i < parent.childCount; i++) existing.Add(parent.GetChild(i));
-
-            for (int i = 0; i < existing.Count; i++)
+            if (t == null) return;
+            var allR = t.GetComponentsInChildren<Renderer>(true);
+            var list = new List<Renderer>(allR.Length);
+            for (int i = 0; i < allR.Length; i++)
             {
-                var tr = existing[i];
-                Vector3 p = tr.position;
-                int cx = Mathf.FloorToInt(p.x / cellSize);
-                int cz = Mathf.FloorToInt(p.z / cellSize);
-                long key = ((long)cx << 32) ^ (uint)cz;
-                if (!cellMap.TryGetValue(key, out var cellRoot))
-                {
-                    var go = new GameObject($"GuardCell_{cx}_{cz}");
-                    go.transform.SetParent(parent, false);
-                    go.transform.position = new Vector3((cx + 0.5f) * cellSize, 0f, (cz + 0.5f) * cellSize);
-                    cellRoot = go.transform;
-                    cellMap[key] = cellRoot;
-                }
-                tr.SetParent(cellRoot, true);
+                var r = allR[i];
+                if (r == null) continue;
+                // SkinnedMeshRenderers (pedestrians) are already tightly culled by EnaCoachKenyaMapBridge at 75/90m!
+                if (r is SkinnedMeshRenderer) continue;
+                // Ultra-heavy decorative double-deckers are also tightly culled by EnaCoachKenyaMapBridge at 90/110m!
+                if (r.transform.parent != null && r.transform.parent.name.IndexOf("Marcopolo_Real_1800_DD", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (r is MeshRenderer mr) mr.shadowCastingMode = ShadowCastingMode.Off;
+                list.Add(r);
             }
-
-            foreach (var kv in cellMap)
-            {
-                var cell = kv.Value;
-                chunks.Add(new SpatialChunk
-                {
-                    go = cell.gameObject,
-                    centerXZ = new Vector2(cell.position.x, cell.position.z),
-                    hubIndex = -1,
-                    enableDistSqr = enDist * enDist,
-                    disableDistSqr = disDist * disDist,
-                    isActive = true
-                });
-            }
-        }
-
-        private void AddChunk(Transform t, int hubIdx, float enDist, float disDist)
-        {
-            Vector2 center = EstimateGroupCenterXZ(t);
+            if (list.Count == 0) return;
             chunks.Add(new SpatialChunk
             {
-                go = t.gameObject,
+                name = t.name,
                 centerXZ = center,
                 hubIndex = hubIdx,
                 enableDistSqr = enDist * enDist,
                 disableDistSqr = disDist * disDist,
-                isActive = t.gameObject.activeSelf
+                desiredVisible = true,
+                currentVisible = true,
+                applyCursor = list.Count,
+                renderers = list.ToArray()
             });
         }
 
-        private void UpdateStreaming(bool forceImmediate)
+        private Vector2 GetRefXZ(out int activeStageHub)
         {
+            activeStageHub = -1;
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null && bridge.bus != null)
+            {
+                var loopB = StreetGameLoop.Instance;
+                if (loopB != null) activeStageHub = loopB.CurrentStageIndex;
+                Vector3 p = bridge.bus.transform.position;
+                return new Vector2(p.x, p.z);
+            }
             var loop = StreetGameLoop.Instance;
-            Vector3 refPos = Vector3.zero;
-            int activeStageHub = -1;
-
             if (loop != null && loop.ActiveVehicle != null)
             {
-                refPos = loop.ActiveVehicle.transform.position;
                 activeStageHub = loop.CurrentStageIndex;
+                Vector3 p = loop.ActiveVehicle.transform.position;
+                return new Vector2(p.x, p.z);
             }
-            else if (Camera.main != null)
+            if (Camera.main != null)
             {
-                refPos = Camera.main.transform.position;
+                Vector3 p = Camera.main.transform.position;
+                return new Vector2(p.x, p.z);
             }
+            return Vector2.zero;
+        }
 
-            Vector2 refXZ = new(refPos.x, refPos.z);
+        private void EvaluateAllChunks(bool forceImmediate)
+        {
+            Vector2 refXZ = GetRefXZ(out int activeStageHub);
             int activeCount = 0;
-            // Budget at most 1 chunk SetActive toggle per streaming tick during driving to prevent multi-hundred-ms hangs!
-            int togglesThisTick = 0;
-            const int maxTogglesPerTick = 1;
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                EvaluateOne(chunks[i], refXZ, activeStageHub, forceImmediate);
+                if (chunks[i].desiredVisible) activeCount++;
+            }
+            ActiveChunkCount = activeCount;
+            UpdatePointLights(refXZ);
+        }
 
+        private void EvaluateChunkSlice(int count)
+        {
+            if (chunks.Count == 0) return;
+            Vector2 refXZ = GetRefXZ(out int activeStageHub);
+            int n = Mathf.Min(count, chunks.Count);
+            for (int i = 0; i < n; i++)
+            {
+                if (evalCursor >= chunks.Count) evalCursor = 0;
+                EvaluateOne(chunks[evalCursor++], refXZ, activeStageHub, forceImmediate: false);
+            }
+            if (evalCursor >= chunks.Count)
+            {
+                evalCursor = 0;
+                UpdatePointLights(refXZ);
+            }
+        }
+
+        private static void EvaluateOne(SpatialChunk c, Vector2 refXZ, int activeStageHub, bool forceImmediate)
+        {
+            float dx = c.centerXZ.x - refXZ.x;
+            float dz = c.centerXZ.y - refXZ.y;
+            float d2 = dx * dx + dz * dz;
+            // Even the active destination town only needs to render within extended distance (+280m); its BusStageZone logic stays active!
+            float extra = (c.hubIndex >= 0 && c.hubIndex == activeStageHub) ? 260f : 0f;
+            float en = c.enableDistSqr + extra * extra;
+            float dis = c.disableDistSqr + extra * extra;
+            bool want = d2 <= ((forceImmediate || !c.desiredVisible) ? en : dis);
+
+            if (forceImmediate)
+            {
+                c.desiredVisible = want;
+                c.currentVisible = want;
+                c.applyCursor = c.renderers.Length;
+                for (int r = 0; r < c.renderers.Length; r++)
+                {
+                    if (c.renderers[r] != null && c.renderers[r].enabled != want)
+                        c.renderers[r].enabled = want;
+                }
+            }
+            else if (want != c.desiredVisible)
+            {
+                c.desiredVisible = want;
+                c.applyCursor = 0;
+            }
+        }
+
+        private void ApplyPendingRendererBudget(int maxPerFrame)
+        {
+            int done = 0;
+            int activeCount = 0;
             for (int i = 0; i < chunks.Count; i++)
             {
                 var c = chunks[i];
-                if (c.go == null) continue;
-
-                bool shouldBeActive;
-                if (c.hubIndex >= 0 && c.hubIndex == activeStageHub)
+                if (c.desiredVisible) activeCount++;
+                if (c.applyCursor >= c.renderers.Length) continue;
+                bool want = c.desiredVisible;
+                while (c.applyCursor < c.renderers.Length && done < maxPerFrame)
                 {
-                    // Always keep the current destination town active so its BusStageZone & beacon work cleanly!
-                    shouldBeActive = true;
-                }
-                else
-                {
-                    float dx = c.centerXZ.x - refXZ.x;
-                    float dz = c.centerXZ.y - refXZ.y;
-                    float d2 = dx * dx + dz * dz;
-                    float threshold = (forceImmediate || !c.isActive) ? c.enableDistSqr : c.disableDistSqr;
-                    shouldBeActive = d2 <= threshold;
-                }
-
-                if (forceImmediate)
-                {
-                    if (c.go.activeSelf != shouldBeActive)
+                    var r = c.renderers[c.applyCursor++];
+                    if (r != null && r.enabled != want)
                     {
-                        c.go.SetActive(shouldBeActive);
-                    }
-                    c.isActive = shouldBeActive;
-                    chunks[i] = c;
-                }
-                else if (c.isActive != shouldBeActive)
-                {
-                    if (togglesThisTick < maxTogglesPerTick)
-                    {
-                        c.go.SetActive(shouldBeActive);
-                        c.isActive = shouldBeActive;
-                        chunks[i] = c;
-                        togglesThisTick++;
+                        r.enabled = want;
+                        done++;
                     }
                 }
-
-                if (c.isActive) activeCount++;
+                if (c.applyCursor >= c.renderers.Length) c.currentVisible = want;
+                if (done >= maxPerFrame) break;
             }
             ActiveChunkCount = activeCount;
+        }
 
-            // Only keep point lights active near the player (saves huge URP shader cost in dusk/night!)
+        private void UpdatePointLights(Vector2 refXZ)
+        {
             bool isNightOrDusk = KenyaTimeOfDay.Instance == null || KenyaTimeOfDay.Instance.CurrentPreset != KenyaTimeOfDay.TimePreset.Day;
             float lightDistSqr = lightEnableDist * lightEnableDist;
             for (int i = 0; i < pointLights.Count; i++)
@@ -347,19 +352,17 @@ namespace KenyaStreetSim
                 float dx = ml.posXZ.x - refXZ.x;
                 float dz = ml.posXZ.y - refXZ.y;
                 bool want = isNightOrDusk && (dx * dx + dz * dz <= lightDistSqr);
-                if (ml.light.enabled != want)
-                {
-                    ml.light.enabled = want;
-                }
+                if (ml.light.enabled != want) ml.light.enabled = want;
             }
         }
 
         private static int ParseTownHubIndex(string objName, int fallbackIdx)
         {
-            // Expected format: "Town_00_Nairobi CBD"
-            if (objName != null && objName.StartsWith("Town_") && objName.Length >= 7)
+            if (string.IsNullOrEmpty(objName)) return fallbackIdx;
+            int us = objName.IndexOf('_');
+            if (us >= 0 && objName.Length >= us + 3)
             {
-                string numStr = objName.Substring(5, 2);
+                string numStr = objName.Substring(us + 1, 2);
                 if (int.TryParse(numStr, out int parsed)) return parsed;
             }
             return fallbackIdx;
@@ -367,53 +370,23 @@ namespace KenyaStreetSim
 
         private static Vector2 EstimateGroupCenterXZ(Transform t)
         {
-            if (t.position.sqrMagnitude > 1f)
-            {
-                return new Vector2(t.position.x, t.position.z);
-            }
+            if (t.position.sqrMagnitude > 1f) return new Vector2(t.position.x, t.position.z);
             var renderers = t.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) return new Vector2(t.position.x, t.position.z);
-
             Vector3 sum = Vector3.zero;
-            int step = Mathf.Max(1, renderers.Length / 16);
+            int step = Mathf.Max(1, renderers.Length / 12);
             int count = 0;
             for (int i = 0; i < renderers.Length; i += step)
             {
                 if (renderers[i] != null)
                 {
-                    sum += renderers[i].gameObject.activeInHierarchy ? renderers[i].bounds.center : renderers[i].transform.position;
+                    sum += renderers[i].transform.position;
                     count++;
                 }
             }
             if (count == 0) return Vector2.zero;
             Vector3 avg = sum / count;
             return new Vector2(avg.x, avg.z);
-        }
-
-        private static void OptimizeSmallPropShadows(Transform root, bool disableSmallShadows)
-        {
-            if (!disableSmallShadows) return;
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                var r = renderers[i];
-                if (r == null) continue;
-                // Keep shadows on major buildings/plazas/trees; turn off shadows on small clutter/signs/curbs/props (< 2.4m tall)
-                Vector3 sz = r.bounds.size;
-                if (sz.y < 2.6f && sz.x < 4.5f && sz.z < 4.5f)
-                {
-                    r.shadowCastingMode = ShadowCastingMode.Off;
-                }
-            }
-        }
-
-        private static void DisableAllShadows(Transform root)
-        {
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                if (renderers[i] != null) renderers[i].shadowCastingMode = ShadowCastingMode.Off;
-            }
         }
     }
 }

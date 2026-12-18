@@ -116,17 +116,22 @@ namespace KenyaStreetSim
         private float chaseSmoothY;
         private bool chaseHeadingInit;
 
-        // Live RenderTexture Systems (GPS Map TV + Rear CCTV + Left/Right Side Mirrors!)
-        private RenderTexture rtGpsMap;
-        private RenderTexture rtRearCctv;
+        // Live RenderTexture Mirrors (Left/Right Wing + Interior Rear-View Passenger Mirror) + Zero-Camera ETS2 GPS/Radio!
         private RenderTexture rtMirrorL;
         private RenderTexture rtMirrorR;
-        private Camera camGpsMap;
-        private Camera camRearCctv;
+        private RenderTexture rtPaxMirror;
         private Camera camMirrorL;
         private Camera camMirrorR;
-        private Transform gpsArrowTransform;
+        private Camera camPaxMirror;
+        private EnaDashScreensRenderer dashScreens;
         private int rtFrameSkip;
+
+        // Automatic BUSSID-style side-door boarding camera (swings outside left door when parked & Door [O] opens!)
+        private bool boardingCamActive;
+        private bool boardingCamDismissedForThisOpen;
+        private float boardingCamBlend;
+        public bool IsBoardingCameraActive => boardingCamActive;
+        public void CycleRadioStation() => dashScreens?.CycleNextStation();
 
         // Dedicated Runtime Emissive Light Material Instances, LED Glow Overlays & Real PointLights
         private readonly List<Material> sideMarkerLeftMats = new();
@@ -226,6 +231,11 @@ namespace KenyaStreetSim
 
         public void SetCameraMode(int newMode)
         {
+            if (boardingCamActive)
+            {
+                boardingCamActive = false;
+                boardingCamDismissedForThisOpen = true;
+            }
             cameraMode = ((newMode % 10) + 10) % 10;
             lookYaw = 0f;
             lookPitch = 0f;
@@ -343,10 +353,9 @@ namespace KenyaStreetSim
 
         private void OnDestroy()
         {
-            if (rtGpsMap != null) { rtGpsMap.Release(); Destroy(rtGpsMap); }
-            if (rtRearCctv != null) { rtRearCctv.Release(); Destroy(rtRearCctv); }
             if (rtMirrorL != null) { rtMirrorL.Release(); Destroy(rtMirrorL); }
             if (rtMirrorR != null) { rtMirrorR.Release(); Destroy(rtMirrorR); }
+            if (rtPaxMirror != null) { rtPaxMirror.Release(); Destroy(rtPaxMirror); }
             if (texBg != null) Destroy(texBg);
             if (texOff != null) Destroy(texOff);
             if (texOn != null) Destroy(texOn);
@@ -603,6 +612,143 @@ namespace KenyaStreetSim
         /// Cuts a genuine open-air driver window aperture and builds a real Marcopolo G7 horizontal sliding
         /// driver side window inside Door_Driver_Right with aluminum tracks, vertical sash bar & latch [F4]!
         /// </summary>
+        /// <summary>
+        /// Matches a real ENA Coach Marcopolo G7:
+        /// 1) Hides the mirrored interior "ENA Coach" sunstrip text and adds an exact-fit curved opaque dark-charcoal
+        ///    backing behind the upper front windshield band (Y >= 2.82m) so it is solid dark from inside (NOT transparent
+        ///    like the glass below) while the exterior yellow "ENA Coach" lettering remains sharp on the outside.
+        /// 2) Turns the upper side cab transom windows (submesh 0, Y = 2.38..3.44m) above the driver &amp; passenger doors
+        ///    solid glossy-black while leaving the lower side mirror glass crystal clear.
+        /// </summary>
+        private void ConfigureRealisticInteriorSunstripAndUpperGlass()
+        {
+            var urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            if (urpLit == null) return;
+
+            // Hide interior mirrored "ENA Coach" text decal so it is NOT seen from inside the cabin
+            var intDecal = FindChildDeep("Decal_Interior_Sunstrip_ENA_Coach");
+            if (intDecal != null) intDecal.gameObject.SetActive(false);
+
+            // Build exact-fit curved opaque dark backing directly from Front_Windshield_Glass (Y >= 2.82m)
+            var ws = FindChildDeep("Front_Windshield_Glass");
+            if (ws != null)
+            {
+                var oldBack = ws.Find("Coach_Sunstrip_OpaqueInteriorBacking");
+                if (oldBack != null) Destroy(oldBack.gameObject);
+                var wsMf = ws.GetComponent<MeshFilter>();
+                if (wsMf != null && wsMf.sharedMesh != null)
+                {
+                    Mesh src = wsMf.sharedMesh;
+                    var srcVerts = src.vertices;
+                    var newVerts = new List<Vector3>(256);
+                    var newTris = new List<int>(512);
+                    // Compute slight inward (-Z in coach space) offset in ws local space
+                    Vector3 inwardLocal = ws.InverseTransformVector(transform.TransformVector(new Vector3(0f, 0f, -0.026f)));
+
+                    // Exact horizontal plane clip at Y = 2.86m in coach-local space so the sunstrip bottom edge is RAZOR-STRAIGHT (zero sawtooth!)
+                    const float clipY = 2.86f;
+                    int AddV(Vector3 coachLocal)
+                    {
+                        Vector3 wsLocal = ws.InverseTransformPoint(transform.TransformPoint(coachLocal)) + inwardLocal;
+                        int ni = newVerts.Count;
+                        newVerts.Add(wsLocal);
+                        return ni;
+                    }
+                    void AddTri(Vector3 a, Vector3 b, Vector3 c)
+                    {
+                        int ia = AddV(a), ib = AddV(b), ic = AddV(c);
+                        newTris.Add(ia); newTris.Add(ic); newTris.Add(ib);
+                    }
+                    Vector3 IntersectY(Vector3 lo, Vector3 hi)
+                    {
+                        float t = Mathf.Clamp01((clipY - lo.y) / Mathf.Max(0.0001f, hi.y - lo.y));
+                        return Vector3.Lerp(lo, hi, t);
+                    }
+
+                    for (int s = 0; s < src.subMeshCount; s++)
+                    {
+                        var tris = src.GetTriangles(s);
+                        for (int t = 0; t + 2 < tris.Length; t += 3)
+                        {
+                            Vector3 p0 = transform.InverseTransformPoint(ws.TransformPoint(srcVerts[tris[t]]));
+                            Vector3 p1 = transform.InverseTransformPoint(ws.TransformPoint(srcVerts[tris[t + 1]]));
+                            Vector3 p2 = transform.InverseTransformPoint(ws.TransformPoint(srcVerts[tris[t + 2]]));
+                            bool i0 = p0.y >= clipY, i1 = p1.y >= clipY, i2 = p2.y >= clipY;
+                            int inside = (i0 ? 1 : 0) + (i1 ? 1 : 0) + (i2 ? 1 : 0);
+                            if (inside == 0) continue;
+                            if (inside == 3)
+                            {
+                                AddTri(p0, p1, p2);
+                            }
+                            else if (inside == 1)
+                            {
+                                Vector3 a = i0 ? p0 : (i1 ? p1 : p2);
+                                Vector3 b = i0 ? p1 : (i1 ? p2 : p0);
+                                Vector3 c = i0 ? p2 : (i1 ? p0 : p1);
+                                AddTri(a, IntersectY(b, a), IntersectY(c, a));
+                            }
+                            else // inside == 2
+                            {
+                                Vector3 outP = !i0 ? p0 : (!i1 ? p1 : p2);
+                                Vector3 a = !i0 ? p1 : (!i1 ? p2 : p0);
+                                Vector3 b = !i0 ? p2 : (!i1 ? p0 : p1);
+                                Vector3 ab = IntersectY(outP, a);
+                                Vector3 bb = IntersectY(outP, b);
+                                AddTri(a, b, bb);
+                                AddTri(a, bb, ab);
+                            }
+                        }
+                    }
+
+                    if (newTris.Count >= 3)
+                    {
+                        var bandMesh = new Mesh { name = "Coach_Sunstrip_OpaqueBacking_Mesh" };
+                        bandMesh.SetVertices(newVerts);
+                        bandMesh.SetTriangles(newTris, 0);
+                        bandMesh.RecalculateNormals();
+                        bandMesh.RecalculateBounds();
+
+                        var bandMat = new Material(urpLit) { name = "M_Coach_Sunstrip_InteriorDark" };
+                        bandMat.SetColor("_BaseColor", new Color(0.032f, 0.034f, 0.040f, 1f));
+                        bandMat.SetFloat("_Smoothness", 0.14f);
+                        bandMat.SetFloat("_Metallic", 0.0f);
+                        bandMat.SetFloat("_Cull", 0f); // Double-sided: opaque matte charcoal inside, crisp dark backing outside!
+                        bandMat.renderQueue = 2010;
+
+                        var bandGo = new GameObject("Coach_Sunstrip_OpaqueInteriorBacking");
+                        bandGo.transform.SetParent(ws, false);
+                        bandGo.AddComponent<MeshFilter>().sharedMesh = bandMesh;
+                        var mr = bandGo.AddComponent<MeshRenderer>();
+                        mr.sharedMaterial = bandMat;
+                        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        mr.receiveShadows = false;
+                    }
+                }
+            }
+
+            // Solid opaque black on the upper side cab transom windows above the driver (R) & passenger (L) windows
+            // (Strictly submesh 0 / Coach_Side_TintedGlass at Y = 2.38..3.44m; submesh 1 lower mirror glass stays crystal clear!)
+            var blackTransomMat = new Material(urpLit) { name = "M_Coach_UpperCab_Black" };
+            blackTransomMat.SetColor("_BaseColor", new Color(0.018f, 0.020f, 0.024f, 1f));
+            blackTransomMat.SetFloat("_Smoothness", 0.68f);
+            blackTransomMat.SetFloat("_Metallic", 0.05f);
+            blackTransomMat.SetFloat("_Cull", 0f); // Solid black from both inside cockpit and outside!
+
+            foreach (var sideName in new[] { "Cab_UpperSide_Glass_R", "Cab_UpperSide_Glass_L" })
+            {
+                var tr = FindChildDeep(sideName);
+                if (tr == null) continue;
+                var mr = tr.GetComponent<MeshRenderer>();
+                if (mr == null) continue;
+                var mats = mr.sharedMaterials;
+                if (mats != null && mats.Length > 0)
+                {
+                    mats[0] = blackTransomMat;
+                    mr.sharedMaterials = mats;
+                }
+            }
+        }
+
         private void SetupDriverSlidingWindow()
         {
             Transform drvDoor = FindChildDeep("Door_Driver_Right");
@@ -633,6 +779,8 @@ namespace KenyaStreetSim
                     ugMf.sharedMesh = ugMesh;
                 }
             }
+
+            ConfigureRealisticInteriorSunstripAndUpperGlass();
 
             // 2. Grab Door_Driver_Right's real tinted glass material & remove static fixed door glass submesh [4]
             Material glassMat = null;
@@ -742,109 +890,83 @@ namespace KenyaStreetSim
         {
             Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture");
 
-            // 1. LIVE GPS NAVIGATION MAP CAMERA -> Dash_Multimedia_Screen (10" dashboard display!)
-            rtGpsMap = new RenderTexture(256, 192, 16, RenderTextureFormat.ARGB32) { name = "RT_GpsNavMap", filterMode = FilterMode.Bilinear };
-            var gpsCamGo = new GameObject("LiveGpsMapCamera");
-            gpsCamGo.transform.SetParent(transform, false);
-            gpsCamGo.transform.localPosition = new Vector3(0f, 115f, 36f); // Look slightly ahead of bus like real ETS2 GPS!
-            gpsCamGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            camGpsMap = gpsCamGo.AddComponent<Camera>();
-            camGpsMap.orthographic = true;
-            camGpsMap.orthographicSize = 58f;
-            camGpsMap.nearClipPlane = 5f;
-            camGpsMap.farClipPlane = 180f;
-            camGpsMap.targetTexture = rtGpsMap;
-            camGpsMap.clearFlags = CameraClearFlags.SolidColor;
-            camGpsMap.backgroundColor = new Color(0.08f, 0.14f, 0.20f, 1f);
-            camGpsMap.depth = -10;
-            camGpsMap.enabled = false;
-            ConfigureFastUtilityCamera(camGpsMap);
-
-            // High-visibility cyan GPS arrow marker floating cleanly above roof for the top-down GPS camera!
-            var arrowGo = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            arrowGo.name = "GpsRoofMarkerArrow";
-            DestroyImmediate(arrowGo.GetComponent<Collider>());
-            arrowGo.transform.SetParent(transform, false);
-            arrowGo.transform.localPosition = new Vector3(0f, 45f, 0f); // High enough to never show in exterior camera, crisp on 115m GPS map!
-            arrowGo.transform.localScale = new Vector3(3.6f, 0.5f, 7.2f);
-            var arrowMat = new Material(unlitShader) { color = new Color(0.10f, 0.86f, 1.0f, 1f) };
-            arrowGo.GetComponent<Renderer>().sharedMaterial = arrowMat;
-            gpsArrowTransform = arrowGo.transform;
-
-            // Bind live GPS RenderTexture onto Dash_Multimedia_Screen!
-            Transform gpsScreen = FindChildDeep("Dash_Multimedia_Screen");
-            if (gpsScreen != null)
-            {
-                var r = gpsScreen.GetComponent<Renderer>();
-                if (r != null)
-                {
-                    var gpsMat = new Material(unlitShader) { mainTexture = rtGpsMap };
-                    if (gpsMat.HasProperty("_BaseMap")) gpsMat.SetTexture("_BaseMap", rtGpsMap);
-                    if (gpsMat.HasProperty("_BaseColor")) gpsMat.SetColor("_BaseColor", Color.white);
-                    r.sharedMaterial = gpsMat;
-                }
-            }
-
-            // 2. LIVE REAR REVERSE / TRAFFIC CCTV CAMERA -> Dash_CCTV_Monitor (7" right A-pillar screen!)
-            rtRearCctv = new RenderTexture(256, 170, 16, RenderTextureFormat.ARGB32) { name = "RT_RearCctv", filterMode = FilterMode.Bilinear };
-            var cctvGo = new GameObject("LiveRearCctvCamera");
-            cctvGo.transform.SetParent(transform, false);
-            cctvGo.transform.localPosition = new Vector3(0f, 3.35f, -7.08f);
-            cctvGo.transform.localRotation = Quaternion.Euler(15f, 180f, 0f);
-            camRearCctv = cctvGo.AddComponent<Camera>();
-            camRearCctv.fieldOfView = 82f;
-            camRearCctv.nearClipPlane = 0.2f;
-            camRearCctv.farClipPlane = 85f;
-            camRearCctv.targetTexture = rtRearCctv;
-            camRearCctv.depth = -10;
-            camRearCctv.enabled = false;
-            ConfigureFastUtilityCamera(camRearCctv);
-
-            Transform cctvScreen = FindChildDeep("Dash_CCTV_Monitor");
-            if (cctvScreen != null)
-            {
-                var r = cctvScreen.GetComponent<Renderer>();
-                if (r != null)
-                {
-                    var cctvMat = new Material(unlitShader) { mainTexture = rtRearCctv };
-                    if (cctvMat.HasProperty("_BaseMap")) cctvMat.SetTexture("_BaseMap", rtRearCctv);
-                    if (cctvMat.HasProperty("_BaseColor")) cctvMat.SetColor("_BaseColor", Color.white);
-                    r.sharedMaterial = cctvMat;
-                }
-            }
+            // 1 & 2. ZERO-CAMERA ETS2 LIVE DASHBOARD SCREENS (saves 2 full URP 3D cameras for silky FPS on iGPUs!):
+            //   - Top Dashboard Screen (Dash_CCTV_Monitor)         -> ETS2 GPS Navigation (BLUE active road + BRIGHT GREEN bus arrow!)
+            //   - Center Dashboard Screen (Dash_Multimedia_Screen) -> Real Kenyan FM Radio (Classic 105, Radio Jambo, Kiss 100, Citizen, etc.)
+            Transform topGpsScreen = FindChildDeep("Dash_CCTV_Monitor");
+            Transform radioScreen = FindChildDeep("Dash_Multimedia_Screen");
+            dashScreens = GetComponent<EnaDashScreensRenderer>() ?? gameObject.AddComponent<EnaDashScreensRenderer>();
+            dashScreens.Initialize(bus, this, topGpsScreen, radioScreen);
 
             // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS BOUND DIRECTLY TO BUILT-IN 3D COBRA MIRROR GLASS MESHES!
-            //    Crisp 1:2 aspect 256x512 with zero shadow-pass overhead so BOTH mirrors stay sharp & fast on laptop iGPUs!
-            rtMirrorR = new RenderTexture(256, 512, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
-            rtMirrorL = new RenderTexture(256, 512, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
+            //    Crisp 320x640, horizon-level pitch (2.0/2.4 deg instead of staring at ground!), 220m far view & wide 52/56 deg FOV!
+            rtMirrorR = new RenderTexture(320, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
+            rtMirrorL = new RenderTexture(320, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
 
             Transform mirGlassR = FindChildDeep("MirrorGlass_R");
             Transform mirGlassL = FindChildDeep("MirrorGlass_L");
             var rendR = mirGlassR ? mirGlassR.GetComponent<Renderer>() : null;
             var rendL = mirGlassL ? mirGlassL.GetComponent<Renderer>() : null;
 
-            Vector3 camPosR = rendR != null
-                ? transform.InverseTransformPoint(rendR.bounds.center) + new Vector3(0.09f, 0f, -0.18f)
-                : new Vector3(1.56f, 2.12f, 5.88f);
+            Vector3 mirRBase = rendR != null
+                ? transform.InverseTransformPoint(rendR.bounds.center)
+                : new Vector3(1.52f, 2.16f, 5.88f);
             Vector3 mirLBase = rendL != null
                 ? transform.InverseTransformPoint(rendL.bounds.center)
-                : new Vector3(-1.24f, 2.20f, 7.26f);
-            // Keep left mirror camera cleanly 26 cm outside the left coach flank (-1.29m) for wide lane & curb visibility!
-            Vector3 camPosL = new(Mathf.Min(mirLBase.x - 0.14f, -1.55f), mirLBase.y - 0.02f, Mathf.Min(mirLBase.z - 0.25f, 6.75f));
+                : new Vector3(-1.28f, 2.20f, 7.26f);
+            // Position cleanly outside BOTH coach flanks (+-1.64m) & slightly rearward of mirror arm so body never blocks rear view!
+            Vector3 camPosR = new(Mathf.Max(mirRBase.x + 0.14f,  1.64f), mirRBase.y + 0.04f, mirRBase.z - 0.24f);
+            Vector3 camPosL = new(Mathf.Min(mirLBase.x - 0.18f, -1.64f), mirLBase.y + 0.04f, Mathf.Min(mirLBase.z - 0.30f, 6.65f));
 
-            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(5.2f, 173.0f, 0f), rtMirrorR, 46f);
-            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(6.4f, 189.0f, 0f), rtMirrorL, 50f);
+            camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(1.8f, 175.8f, 0f), rtMirrorR, 52f, 220f);
+            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(2.4f, 187.0f, 0f), rtMirrorL, 56f, 220f);
 
             Shader mirrorUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? unlitShader;
             BindLiveMirrorMesh(mirGlassR, rtMirrorR, mirrorUnlit);
             BindLiveMirrorMesh(mirGlassL, rtMirrorL, mirrorUnlit);
 
-            // NOTE: Do NOT call RenderUtilityCameras() synchronously in Start() before map culling runs
-            // (rendering 4 extra cameras across an unculled 41-town scene overflows GPU ring buffer on iGPUs).
-            // RenderOneUtilityCameraStaggered() populates all mirrors/GPS/CCTV smoothly over the first frames!
+            // 4. INTERIOR REAR-VIEW PASSENGER MIRROR (mounted above driver windscreen brow, looking straight back down VIP aisle!)
+            rtPaxMirror = new RenderTexture(256, 112, 16, RenderTextureFormat.ARGB32) { name = "RT_PaxMirror", filterMode = FilterMode.Bilinear, antiAliasing = 1 };
+            camPaxMirror = CreateMirrorCamera("LivePassengerMirrorCam", new Vector3(0.06f, 2.66f, 5.38f), Quaternion.Euler(11.5f, 180f, 0f), rtPaxMirror, 58f, 18f);
+            var existingPaxMir = transform.Find("Interior_Passenger_Mirror");
+            if (existingPaxMir != null) Destroy(existingPaxMir.gameObject);
+            var paxMirRoot = new GameObject("Interior_Passenger_Mirror").transform;
+            paxMirRoot.SetParent(transform, false);
+            paxMirRoot.localPosition = new Vector3(0.16f, 2.74f, 5.76f);
+            paxMirRoot.localRotation = Quaternion.Euler(13f, -14f, 0f);
+            Shader litSh = Shader.Find("Universal Render Pipeline/Lit") ?? unlitShader;
+            var bezelMat = new Material(litSh);
+            if (bezelMat.HasProperty("_BaseColor")) bezelMat.SetColor("_BaseColor", new Color(0.07f, 0.08f, 0.09f, 1f));
+            if (bezelMat.HasProperty("_Smoothness")) bezelMat.SetFloat("_Smoothness", 0.35f);
+            var bezel = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            DestroyImmediate(bezel.GetComponent<Collider>()); // Strip collider BEFORE parenting under dynamic Rigidbody!
+            bezel.name = "Bezel"; bezel.transform.SetParent(paxMirRoot, false);
+            bezel.transform.localScale = new Vector3(0.46f, 0.145f, 0.022f);
+            bezel.GetComponent<Renderer>().sharedMaterial = bezelMat;
+            bezel.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var stalk = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            DestroyImmediate(stalk.GetComponent<Collider>());
+            stalk.name = "MountStalk"; stalk.transform.SetParent(paxMirRoot, false);
+            stalk.transform.localPosition = new Vector3(0f, 0.11f, 0.02f);
+            stalk.transform.localScale = new Vector3(0.03f, 0.12f, 0.03f);
+            stalk.GetComponent<Renderer>().sharedMaterial = bezelMat;
+            stalk.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var glass = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            DestroyImmediate(glass.GetComponent<Collider>()); // Avoid concave MeshCollider on dynamic Rigidbody error!
+            glass.name = "PaxMirrorGlass"; glass.transform.SetParent(paxMirRoot, false);
+            glass.transform.localPosition = new Vector3(0f, 0f, -0.013f);
+            glass.transform.localScale = new Vector3(-0.43f, 0.118f, 1f); // negative X = authentic horizontal mirror reflection!
+            var pmMat = new Material(mirrorUnlit) { mainTexture = rtPaxMirror };
+            if (pmMat.HasProperty("_BaseMap")) pmMat.SetTexture("_BaseMap", rtPaxMirror);
+            if (pmMat.HasProperty("_BaseColor")) pmMat.SetColor("_BaseColor", Color.white);
+            if (pmMat.HasProperty("_Cull")) pmMat.SetFloat("_Cull", (float)CullMode.Off);
+            glass.GetComponent<Renderer>().sharedMaterial = pmMat;
+            glass.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+
+            // NOTE: RenderOneUtilityCameraStaggered() populates all 3 mirrors smoothly across frames (zero GPU ring-buffer spike!).
         }
 
-        private Camera CreateMirrorCamera(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt, float fov = 46f)
+        private Camera CreateMirrorCamera(string nm, Vector3 localPos, Quaternion localRot, RenderTexture rt, float fov = 52f, float farClip = 220f)
         {
             var go = new GameObject(nm);
             go.transform.SetParent(transform, false);
@@ -852,8 +974,8 @@ namespace KenyaStreetSim
             go.transform.localRotation = localRot;
             var c = go.AddComponent<Camera>();
             c.fieldOfView = fov;
-            c.nearClipPlane = 0.25f;
-            c.farClipPlane = 110f;
+            c.nearClipPlane = 0.35f;
+            c.farClipPlane = farClip;
             c.targetTexture = rt;
             c.depth = -10;
             c.enabled = false;
@@ -894,17 +1016,16 @@ namespace KenyaStreetSim
         {
             if (camMirrorR) camMirrorR.Render();
             if (camMirrorL) camMirrorL.Render();
-            if (camGpsMap) camGpsMap.Render();
-            if (camRearCctv) camRearCctv.Render();
+            if (camPaxMirror) camPaxMirror.Render();
         }
 
         private void RenderOneUtilityCameraStaggered()
         {
-            // Skip mirror/dash screen rendering in exterior cameras (Chase/Showcase/DriveBy) for silky 60 FPS!
-            if (cameraMode != 0 && !showEts2MirrorHud) return;
-            // Render at most 1 lightweight utility camera every 2nd frame so iGPUs never stall or overflow ring buffer!
+            // Skip mirror rendering in exterior cameras (Chase/Showcase/DriveBy/Boarding) for silky FPS!
+            if ((cameraMode != 0 || boardingCamActive) && !showEts2MirrorHud) return;
+            // Render at most 1 lightweight mirror camera every 2nd frame (GPS & Radio are zero-camera Texture2D!)
             if ((rtFrameSkip & 1) != 0) return;
-            int slot = (rtFrameSkip >> 1) % 6;
+            int slot = (rtFrameSkip >> 1) % 5;
             if (slot == 0 || slot == 2)
             {
                 if (camMirrorR) camMirrorR.Render();
@@ -913,13 +1034,9 @@ namespace KenyaStreetSim
             {
                 if (camMirrorL) camMirrorL.Render();
             }
-            else if (slot == 4)
+            else if (camPaxMirror)
             {
-                if (camGpsMap) camGpsMap.Render();
-            }
-            else
-            {
-                if (camRearCctv) camRearCctv.Render();
+                camPaxMirror.Render();
             }
         }
 
@@ -960,7 +1077,7 @@ namespace KenyaStreetSim
             speedFovCurrent = Mathf.Lerp(speedFovCurrent, targetSpeedFov, Time.deltaTime * 4.5f);
             mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset + speedFovCurrent, 24f, 102f);
             // Hide driver's own seat backrest ONLY when seated inside ETS2 Cockpit POV (prevents headrest clipping!)
-            if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0);
+            if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0 || boardingCamActive);
         }
 
         private void ApplyTimeOfDayPreset()
@@ -1155,7 +1272,7 @@ namespace KenyaStreetSim
             if (bus == null) return;
             if (!lightsRigBuilt) SetupCoachLightingRig();
             if (driverSlidingWindowPane == null) SetupDriverSlidingWindow();
-            if (rtGpsMap == null) SetupLiveScreensAndMirrors();
+            if (rtMirrorR == null) SetupLiveScreensAndMirrors();
             if (driverSeatMeshObj == null)
             {
                 var st = FindChildDeep("Coach_Luxury_DriverSeat");
@@ -1517,6 +1634,20 @@ namespace KenyaStreetSim
             chaseHeadingYaw = Mathf.SmoothDampAngle(chaseHeadingYaw, transform.eulerAngles.y, ref chaseYawVel, 0.24f);
             chaseSmoothY = Mathf.Lerp(chaseSmoothY, transform.position.y, 1f - Mathf.Exp(-2.2f * dt));
 
+            // BUSSID-style automatic side-door boarding view: when stopped at a station & passenger door [O] is open,
+            // smoothly swing camera outside the left (door) side to watch passengers enter & loader stow luggage!
+            bool doorNow = bus != null && bus.DoorOpen;
+            if (!doorNow) boardingCamDismissedForThisOpen = false;
+            bool wantBoardingCam = doorNow && !boardingCamDismissedForThisOpen &&
+                                   bus != null && bus.CurrentSpeedKmh < 3.5f &&
+                                   BusStageZone.AnyPlayerInsideStage;
+            if (wantBoardingCam != boardingCamActive)
+            {
+                boardingCamActive = wantBoardingCam;
+                if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0 || boardingCamActive);
+            }
+            boardingCamBlend = Mathf.MoveTowards(boardingCamBlend, boardingCamActive ? 1f : 0f, dt * 3.0f);
+
             if (cameraMode == 0 && cockpitCameraAnchor != null)
             {
                 // [1] Commanding Forward-Balanced ETS2 RHD Driver Cockpit (mouse/touchpad look left/right + smooth zoom!)
@@ -1640,6 +1771,18 @@ namespace KenyaStreetSim
                 mainCam.fieldOfView = GetBaseCameraFov();
             }
 
+            // Smoothly blend to exterior left-side BUSSID boarding cam while door [O] is open at a station!
+            if (boardingCamBlend > 0.001f)
+            {
+                float b = Mathf.SmoothStep(0f, 1f, boardingCamBlend);
+                Vector3 boardPos = transform.TransformPoint(new Vector3(-5.0f, 2.15f, 8.6f));
+                Vector3 boardLook = transform.TransformPoint(new Vector3(-0.90f, 1.45f, 2.2f));
+                Quaternion boardRot = Quaternion.LookRotation((boardLook - boardPos).normalized, Vector3.up);
+                mainCam.transform.position = Vector3.Lerp(mainCam.transform.position, boardPos, b);
+                mainCam.transform.rotation = Quaternion.Slerp(mainCam.transform.rotation, boardRot, b);
+                mainCam.fieldOfView = Mathf.Lerp(mainCam.fieldOfView, 52f, b);
+            }
+
             // Staggered single-camera-per-frame rendering in LateUpdate (zero 4-camera frame spikes = buttery 60 FPS!)
             rtFrameSkip++;
             RenderOneUtilityCameraStaggered();
@@ -1742,7 +1885,7 @@ namespace KenyaStreetSim
             string lookBadge = ets2MouseLook ? "<color=#42FF7A><b>LOOK:ON</b></color>" : "<color=#FF9944><b>LOOK:OFF</b></color>";
             string info =
                 $"<b>ENA COACH • MARCOPOLO G7 (KDL 166V • SCANIA K440 6x2 • 12-SPD)</b>  |  Cam [C / 1-0]: <color=#FFD24A><b>{camLabel}</b></color>  |  {lookBadge}  |  Sky: <b>{todLabel}</b>\n" +
-                $"W/S Drive • A/D Steer • <b>Tap/[TAB]</b> Toggle Look • <b>Pinch/Scroll/+-</b> Zoom • [V]/RMB Center • [L] Lights({ltLabel})";
+                $"<b>[U] Engine</b> • W/S Drive • A/D Steer • <b>[O] Door • [Y] Bay</b> • <b>[N] FM Radio</b> • <b>[H]/[F6] Horn</b> • [L] Lights({ltLabel}) • [M] Map";
             GUI.Box(new Rect(12f, 10f, Mathf.Min(Screen.width - 24f, 900f), 44f), info, panelStyle);
 
             if (lookToastTimer > 0f && !string.IsNullOrEmpty(lookToastText))
@@ -1768,12 +1911,13 @@ namespace KenyaStreetSim
                     : (KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance != null
                         ? $"NAIROBI 1:1 OSM • {KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance.CurrentSectorName}"
                         : "ETS2 ROUTE ADVISOR • KENYA");
+                string engTag = bus.EngineRunning ? "" : (bus.IsCranking ? "  <color=#FFD24A><b>CRANK...</b></color>" : "  <color=#FF5544><b>ENG OFF [U]</b></color>");
                 string advisorTxt =
                     $"<size=11><color=#88B4E0><b>{routeHeader}</b></color></size>\n" +
                     $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
-                    $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}\n" +
-                    $"<size=11>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag}   |   Air: <b>{bus.AirPressureBar:0.0} BAR</b>\n" +
-                    $"Fuel: <b>{bus.FuelPercent:0}%</b>  |  LT: <b>{ltLabel}</b>  |  Odo: <b>{bus.OdometerKm:0.0} km</b></size>";
+                    $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}{engTag}\n" +
+                    $"<size=11>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag}   |   Air: <b>{bus.AirPressureBar:0.0}</b>   |   Cond: <b>{bus.ConditionPercent:0}%</b>\n" +
+                    $"Fuel: <b>{bus.FuelPercent:0}%</b>  |  KES: <b>{(StreetGameLoop.Instance != null ? StreetGameLoop.Instance.TotalKesEarned : 50000):N0}</b>  |  Odo: <b>{bus.OdometerKm:0.0}</b></size>";
                 GUI.Box(new Rect(rx, ry, rw, rh), advisorTxt, panelStyle);
 
                 // Clean fuel & air visual bars inside bottom of Route Advisor
@@ -1796,7 +1940,9 @@ namespace KenyaStreetSim
             }
 
             GUIStyle ltStyle = bus.LightStage == 2 ? btnOnStyle : (bus.LightStage == 1 ? btnAmberStyle : btnOffStyle);
-            Btn("CAM[C]", 54f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
+            GUIStyle engStyle = bus.EngineRunning ? btnOnStyle : (bus.IsCranking ? btnAmberStyle : btnWarnStyle);
+            Btn("ENG[U]", 54f, engStyle, bus.ToggleEngineIgnition);
+            Btn("CAM[C]", 52f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
             Btn("LOOK[TAB]", 74f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => SetMouseLookEnabled(!ets2MouseLook));
             Btn("MIR[F2]", 58f, showEts2MirrorHud ? btnOnStyle : btnOffStyle, ToggleMirrorHud);
             Btn($"LT:{ltLabel}[L]", 78f, ltStyle, bus.ToggleHeadlights);
@@ -1814,10 +1960,11 @@ namespace KenyaStreetSim
             Btn("PRK[P]", 54f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
             Btn($"RET:{bus.RetarderStage}[J]", 64f, bus.RetarderStage > 0 ? btnAmberStyle : btnOffStyle, bus.CycleRetarder);
             Btn($"SKY:{todLabel}[B]", 100f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
-            Btn("HRN[H]", 54f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
-            Btn(bus.IsManualGear ? "MAN[F5]" : "AUTO[F5]", 68f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
+            Btn("HRN[H]", 52f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
+            Btn($"RAD[N]", 54f, (dashScreens != null && dashScreens.IsRadioOn) ? btnOnStyle : btnOffStyle, CycleRadioStation);
+            Btn(bus.IsManualGear ? "MAN[F5]" : "AUTO[F5]", 64f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
             if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
-                Btn("MAP[M]", 58f, btnAmberStyle, () => EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap());
+                Btn("MAP[M]", 56f, btnAmberStyle, () => EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap());
         }
     }
 }

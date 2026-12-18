@@ -11,6 +11,8 @@ namespace KenyaStreetSim
     /// </summary>
     public class KenyaSchoolCrossingZone : MonoBehaviour
     {
+        public static readonly System.Collections.Generic.List<KenyaSchoolCrossingZone> All = new(16);
+
         public string schoolName = "KENYA HIGHLAND PRIMARY SCHOOL";
         public Transform crossingGuard;
         public Transform guardRightArm;
@@ -19,6 +21,35 @@ namespace KenyaStreetSim
 
         private enum CrossState { IdleAtCurb, GuardSteppingOut, KidsCrossing, Cooldown }
         private CrossState state = CrossState.IdleAtCurb;
+
+        public bool IsCrossingActive => state == CrossState.GuardSteppingOut || state == CrossState.KidsCrossing;
+
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() { All.Remove(this); }
+
+        /// <summary>True when a crossing guard / schoolchildren are currently crossing the zebra ahead of a vehicle.</summary>
+        public static bool IsAnyCrossingActiveNear(Vector3 pos, Vector3 fwd, float maxAheadDist)
+        {
+            for (int i = 0; i < All.Count; i++)
+            {
+                var z = All[i];
+                if (z == null || !z.IsCrossingActive) continue;
+                Vector3 to = z.transform.position - pos;
+                to.y = 0f;
+                float dSq = to.sqrMagnitude;
+                if (dSq > maxAheadDist * maxAheadDist) continue;
+                float along = Vector3.Dot(to, fwd);
+                if (along > -2f && along <= maxAheadDist) return true;
+            }
+            return false;
+        }
+
+        private static void Notify(string title, string sub = "")
+        {
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            if (bridge != null) bridge.ShowDiscoveryBanner(title, sub, 3.4f);
+            else StreetGameLoop.Instance?.hud?.ShowToast(string.IsNullOrEmpty(sub) ? title : $"{title} — {sub}");
+        }
 
         private Vector3 guardHomeLocal;
         private Quaternion guardHomeRot;
@@ -49,10 +80,12 @@ namespace KenyaStreetSim
         private void Update()
         {
             var loop = StreetGameLoop.Instance;
-            if (loop == null || loop.State != StreetGameLoop.RunState.Running || loop.ActiveVehicle == null) return;
+            var bridge = EnaCoachKenyaMapBridge.Instance;
+            Transform playerTr = (bridge != null && bridge.bus != null) ? bridge.bus.transform : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.transform : null);
+            if (playerTr == null) return;
+            float playerSpeedKmh = (bridge != null && bridge.bus != null) ? bridge.bus.CurrentSpeedKmh : (loop != null && loop.ActiveVehicle != null ? loop.ActiveVehicle.SpeedKmh : 0f);
 
-            var veh = loop.ActiveVehicle;
-            float dist = Vector3.Distance(transform.position, veh.transform.position);
+            float dist = Vector3.Distance(transform.position, playerTr.position);
 
             switch (state)
             {
@@ -64,7 +97,7 @@ namespace KenyaStreetSim
                         rewardedThisPass = false;
                         penalizedThisPass = false;
                         ResetKidsToStart();
-                        loop.hud?.ShowToast($"{schoolName} — SCHOOL CROSSING GUARD ESCORTING UNIFORMED KIDS ACROSS!");
+                        Notify(schoolName, "SCHOOL ZEBRA CROSSING — SLOW DOWN FOR CHILDREN");
                     }
                     break;
 
@@ -101,8 +134,11 @@ namespace KenyaStreetSim
                             {
                                 allAcross = false;
                                 lp.x = Mathf.MoveTowards(lp.x, targetX, Time.deltaTime * 2.4f);
-                                // Natural bouncy kid stride bob!
-                                lp.y = kidStartLocals[i].y + Mathf.Abs(Mathf.Sin(Time.time * 8.5f + i)) * 0.08f;
+                                // Follow exact painted zebra stripe elevation & keep Z strictly inside the zebra band!
+                                Vector3 wPos = transform.TransformPoint(lp);
+                                float roadY = KenyaNetworkData.GetElevationAt(wPos.x, wPos.z) + 0.08f;
+                                lp.y = transform.InverseTransformPoint(new Vector3(wPos.x, roadY, wPos.z)).y + Mathf.Abs(Mathf.Sin(Time.time * 8.5f + i)) * 0.06f;
+                                lp.z = kidStartLocals[i].z;
                                 kid.localPosition = lp;
                                 kid.localRotation = Quaternion.Euler(0f, 90f, 0f);
                             }
@@ -110,25 +146,26 @@ namespace KenyaStreetSim
                     }
 
                     // Check player courtesy / safety at the school crossing
-                    if (dist < 26f && veh.SpeedKmh < 10f && !rewardedThisPass)
+                    if (dist < 28f && playerSpeedKmh < 10f && !rewardedThisPass)
                     {
                         rewardedThisPass = true;
-                        loop.AwardBonusKes(300, "SAFE SCHOOL CROSSING");
-                        loop.hud?.ShowToast("THANK YOU CAPTAIN! +KES 300 SAFE SCHOOL CROSSING");
+                        loop?.AwardBonusKes(300, "SAFE SCHOOL CROSSING");
+                        Notify("SAFE SCHOOL ZEBRA STOP!", "+KES 300 — THANK YOU CAPTAIN!");
                     }
-                    else if (dist < 8.5f && veh.SpeedKmh > 28f && !penalizedThisPass)
+                    else if (dist < 8.5f && playerSpeedKmh > 28f && !penalizedThisPass)
                     {
                         penalizedThisPass = true;
-                        loop.RegisterSafetyViolation(15, "SCHOOL ZONE SPEEDING");
+                        loop?.RegisterSafetyViolation(15, "SCHOOL ZONE SPEEDING");
+                        Notify("SCHOOL ZONE WARNING", "Slow down for children on the zebra crossing!");
                     }
 
                     if (allAcross || stateTimer > 8.5f || dist > 85f)
                     {
                         state = CrossState.Cooldown;
                         stateTimer = 18f;
-                        if (dist < 40f)
+                        if (dist < 42f)
                         {
-                            loop.hud?.ShowToast("CHILDREN SAFELY ACROSS — GUARD WAVING YOU THROUGH!");
+                            Notify("CHILDREN SAFELY ACROSS", "Crossing guard waving you through");
                         }
                     }
                     break;

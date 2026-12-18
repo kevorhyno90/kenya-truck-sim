@@ -112,6 +112,12 @@ namespace KenyaStreetSim
             }
 
             DisableConflictingLegacySystems();
+
+            // Player owns this ENA Coach & starts parked in the terminal with engine OFF — start ignition with [U]!
+            if (bus != null && !KenyaWorldPortalManager.HasSavedCoachState)
+            {
+                bus.SetParkedInStationEngineOff();
+            }
         }
 
         private void OnDestroy()
@@ -211,6 +217,11 @@ namespace KenyaStreetSim
                 ShowDiscoveryBanner($"EXITED NAIROBI CITY -> {gw.highwayCode} NATIONAL HIGHWAY", $"Heading outward from {gw.nairobiEntryName}", 4.5f);
                 if (KenyaWorldPortalManager.HasSavedCoachState && rig != null)
                     rig.SetCameraMode(KenyaWorldPortalManager.SavedCameraMode);
+            }
+
+            else if (bus != null && !bus.EngineRunning)
+            {
+                ShowDiscoveryBanner("YOUR ENA COACH (KDL 166V) — WAKULIMA HQ", "Open Door [O] & Luggage Bay [Y] to board • Start Engine [U] • Map [M]", 6.5f);
             }
 
             UpdateHighFpsCulling(forceAll: true);
@@ -368,7 +379,7 @@ namespace KenyaStreetSim
                 UpdateNearestTown();
             if (rig != null)
             {
-                rig.ShowHudToast($"ARRIVED AT {CurrentTownLabel} • PRESS [M] FOR 41-TOWN KENYA MAP");
+                rig.ShowHudToast($"ARRIVED AT {CurrentTownLabel} • [O] DOOR • [Y] BAY • [U] ENGINE • [M] MAP");
             }
         }
 
@@ -946,10 +957,10 @@ namespace KenyaStreetSim
                 string entryLabel = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
                     ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiEntryName
                     : "NAIROBI CBD • KICC • EXPRESSWAY";
-                float gw = 590f;
+                float gw = 720f;
                 float gy = discoveryTimer > 0f ? 116f : 62f;
-                if (GUI.Button(new Rect((Screen.width - gw) * 0.5f, gy, gw, 38f),
-                    $"<color=#FFE066>ENTER FULL 1:1 REAL NAIROBI MAP</color> ({entryLabel})  •  CLICK OR [ENTER]", gatewayBtnStyle))
+                if (GUI.Button(new Rect((Screen.width - gw) * 0.5f, gy, gw, 36f),
+                    $"<size=12><color=#FFE066>ENTER FULL 1:1 REAL NAIROBI MAP</color> ({entryLabel}) • CLICK OR [ENTER]</size>", gatewayBtnStyle))
                 {
                     EnterFullNairobiCityNow(jumpIdx);
                 }
@@ -967,7 +978,7 @@ namespace KenyaStreetSim
             DisableBehaviour<KenyaDriverWalkAround>();
             DisableBehaviour<KenyaBussidGarageUI>();
             DisableBehaviour<KenyaBusCareerManager>();
-            DisableBehaviour<KenyaBusMusicPlayer>();
+            // Keep KenyaBusMusicPlayer ENABLED so the real Kenyan FM Radio dashboard screen plays real songs!
             DisableBehaviour<KenyaDynamicAccidentManager>();
             DisableBehaviour<KenyaUltraGraphicsController>();
 

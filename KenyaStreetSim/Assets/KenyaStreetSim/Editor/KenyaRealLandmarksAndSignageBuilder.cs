@@ -488,6 +488,14 @@ namespace KenyaStreetSim.Editor
                         float perim = Mathf.Max(edgeRim, endBlend);
                         y = Mathf.Lerp(y, terrY - 0.18f, perim);
 
+                        // Strictly depress riverbank collar beneath any curved highway tarmac edge (zero grass triangles poking onto bridge approaches!)
+                        float tEdge = KenyaNetworkData.DistanceToAnyTarmacEdge(new Vector2(wp.x, wp.z));
+                        if (tEdge < 4.0f)
+                        {
+                            float sub = Mathf.Lerp(0.48f, 0.12f, Mathf.Clamp01((tEdge + 2.5f) / 6.5f));
+                            y = Mathf.Min(y, KenyaNetworkData.GetElevationAt(wp.x, wp.z) - sub);
+                        }
+
                         int vi = iu * (segV + 1) + iv;
                         bankVerts[vi] = new Vector3(wp.x, y, wp.z);
                         bankUvs[vi] = new Vector2((wp.x - terrMinX) / (terrMaxX - terrMinX), (wp.z - terrMinZ) / (terrMaxZ - terrMinZ));
@@ -581,6 +589,7 @@ namespace KenyaStreetSim.Editor
                 // --- E) VOLCANIC SHORELINE BOULDERS ALONG THE ACTUAL MEANDERING WATERLINE ---
                 if (boulderPrefab != null)
                 {
+                    var matRiverRock = MakeMat("KRL_RiverBasaltRock", urpLit, new Color(0.28f, 0.27f, 0.25f, 1f), 0.36f, 0.04f);
                     var rng = new System.Random(9100 + i * 37);
                     float[] bankUs = { hwCenter + 7.5f, hwCenter + 17.0f, hwCenter + 29.0f, hwCenter + 44.0f, hwCenter + 64.0f };
                     for (int side = -1; side <= 1; side += 2)
@@ -609,6 +618,7 @@ namespace KenyaStreetSim.Editor
                                 foreach (var col in rock.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
                                 foreach (var mr in rock.GetComponentsInChildren<Renderer>(true))
                                 {
+                                    mr.sharedMaterial = matRiverRock;
                                     mr.shadowCastingMode = ShadowCastingMode.Off;
                                     mr.gameObject.isStatic = true;
                                 }
@@ -665,9 +675,11 @@ namespace KenyaStreetSim.Editor
             // J) MTITO ANDEI / TSAVO (Hub 36/37) — PARALLEL SGR MADARAKA EXPRESS ELEVATED VIADUCT!
             BuildSgrMadarakaViaductSection(tRoot, matConcrete, matBlue, matSteel);
 
-            // K) INTERNATIONAL ONE-STOP BORDER POSTS: MIGORI/SIRARE (TZ) & MALABA (UG)!
+            // K) INTERNATIONAL ONE-STOP BORDER POSTS: MIGORI/SIRARE (TZ), MALABA (UG) & BUSIA (UG)!
             BuildBorderPostArch(tRoot, 13, 38f, "KENYA - TANZANIA BORDER", "ISEBANIA / SIRARE ONE-STOP POST • A1", matGreen, matRed, matSteel);
             BuildBorderPostArch(tRoot, 30, 38f, "KENYA - UGANDA BORDER",   "MALABA ONE-STOP BORDER POST • A104",  matGreen, matRed, matSteel);
+            if (KenyaNetworkData.Hubs.Length > 46)
+                BuildBorderPostArch(tRoot, 46, 52f, "KENYA - UGANDA BORDER", "BUSIA ONE-STOP BORDER POST • B1", matGreen, matRed, matSteel);
         }
 
         private static void BuildAuthenticKisiiTownIdentity(

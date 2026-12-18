@@ -189,6 +189,7 @@ namespace KenyaStreetSim
                     gameObject.SetActive(false);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
                     // Live seat-by-seat BUSSID visual fill inside the bus cabin!
+                    EnaCoachPassengerCrew.Instance?.BoardOnePassenger();
                     var activeBus = StreetGameLoop.Instance?.ActiveVehicle;
                     var cabin = activeBus != null ? activeBus.GetComponent<KenyaBusPassengerCabin>() : null;
                     cabin?.IncrementOnboardOne();

@@ -73,7 +73,12 @@ namespace KenyaStreetSim
         private AudioClip clipParkOn, clipParkOff;
         private AudioClip[] clipOpticruiseShifts;
         private AudioClip clipDoor;
-        private AudioClip clipHornMain, clipHornModshop;
+        private AudioClip clipHornMain, clipHornModshop, clipHornDualAir, clipHornPararira;
+        private int hornProfileIndex; // 0 = Pure Scania K440iB G7 (user's exact pack!), 1 = ModShop 1800DD, 2 = WABCO Dual Air, 3 = Basuri Pararira
+        private bool hornHeld;
+        private float hornMinHoldTimer;
+        private float hornEnv01;
+        private float lastHornNotifyTime = -5f;
         private AudioClip clipScaniaChime;
         private AudioClip clipTick, clipTock;
         private AudioClip clipSwitchLights, clipSwitchHazard, clipSwitchRetarder;
@@ -189,6 +194,8 @@ namespace KenyaStreetSim
                 clipDoor             = LoadClip("G7_Door_Pneumatic") ?? Resources.Load<AudioClip>("Audio/Volvo_Door_Pneumatic");
                 clipHornMain         = LoadClip("G7_Horn_CoachAir") ?? Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
                 clipHornModshop      = LoadClip("G7_Horn_Modshop");
+                clipHornDualAir      = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
+                clipHornPararira     = Resources.Load<AudioClip>("Audio/Volvo_Horn_ParariraSweet");
                 clipScaniaChime      = LoadClip("G7_Scania_Chime");
                 clipTick             = LoadClip("G7_Indicator_Tick");
                 clipTock             = LoadClip("G7_Indicator_Tock");
@@ -338,28 +345,103 @@ namespace KenyaStreetSim
             switchSrc.PlayOneShot(clip, (inCab ? 0.38f : 0.16f) * masterVolume);
         }
 
+        private AudioClip GetActiveHornClip(out string label, out bool shouldLoop)
+        {
+            switch (hornProfileIndex)
+            {
+                case 1 when clipHornModshop != null:
+                    label = "MODSHOP 1800DD HORN"; shouldLoop = true; return clipHornModshop;
+                case 2 when clipHornDualAir != null:
+                    label = "WABCO DUAL AIR HORN"; shouldLoop = true; return clipHornDualAir;
+                case 3 when clipHornPararira != null:
+                    label = "BASURI PARARIRA"; shouldLoop = false; return clipHornPararira;
+                default:
+                    label = "SCANIA K440 G7 AIR HORN"; shouldLoop = true; return clipHornMain ?? clipHornDualAir;
+            }
+        }
+
+        public void CycleHornProfile()
+        {
+            hornProfileIndex = (hornProfileIndex + 1) % 4;
+            if (hornSrc != null) hornSrc.Stop();
+            hornEnv01 = 0f;
+            GetActiveHornClip(out string lbl, out _);
+            g7Rig?.ShowHudToast($"HORN [H]: {lbl}  ([F6] TO CHANGE)", 2.4f);
+        }
+
+        /// <summary>ETS2 hold-to-honk sustained air horn: plays the pure un-detuned Scania K440iB G7 horn from the user's pack while held!</summary>
+        public void SetHornHeld(bool held)
+        {
+            if (held && !hornHeld)
+            {
+                hornMinHoldTimer = 0.28f;
+                NotifyTrafficOfHorn();
+            }
+            else if (held && Time.time - lastHornNotifyTime > 1.2f)
+            {
+                NotifyTrafficOfHorn();
+            }
+            hornHeld = held;
+        }
+
         public void PlayRealAirHorn()
         {
-            if (hornSrc != null && clipHornMain != null)
+            if (hornProfileIndex == 3 && clipHornPararira != null && hornSrc != null)
             {
-                hornSrc.Stop();
-                hornSrc.clip = clipHornMain;
-                hornSrc.volume = 0.86f * masterVolume;
+                hornSrc.loop = false;
+                hornSrc.clip = clipHornPararira;
+                hornSrc.volume = 0.88f * masterVolume;
                 hornSrc.pitch = 1.0f;
                 hornSrc.Play();
+                NotifyTrafficOfHorn();
+                return;
             }
-            if (hornLayerSrc != null && clipHornModshop != null)
-            {
-                hornLayerSrc.Stop();
-                hornLayerSrc.clip = clipHornModshop;
-                hornLayerSrc.volume = 0.52f * masterVolume;
-                hornLayerSrc.pitch = 0.98f;
-                hornLayerSrc.Play();
-            }
+            hornMinHoldTimer = Mathf.Max(hornMinHoldTimer, 0.42f);
+            NotifyTrafficOfHorn();
+        }
+
+        private void NotifyTrafficOfHorn()
+        {
+            lastHornNotifyTime = Time.time;
             if (bus != null)
             {
                 MarcopoloHighwayTraffic.NotifyPlayerHorn(bus.transform.position, bus.transform.forward);
+                KenyaSplineTraffic.NotifyPlayerHorn(bus.transform.position, bus.transform.forward);
             }
+        }
+
+        private void UpdateSustainedHorn(float dt)
+        {
+            if (hornSrc == null) return;
+            if (hornMinHoldTimer > 0f) hornMinHoldTimer = Mathf.Max(0f, hornMinHoldTimer - dt);
+            bool want = hornHeld || hornMinHoldTimer > 0f;
+            AudioClip clip = GetActiveHornClip(out _, out bool shouldLoop);
+            if (!shouldLoop)
+            {
+                if (hornHeld && !hornSrc.isPlaying && clip != null)
+                {
+                    hornSrc.loop = false; hornSrc.clip = clip; hornSrc.pitch = 1f; hornSrc.volume = 0.88f * masterVolume; hornSrc.Play();
+                }
+                return;
+            }
+
+            // Crisp 25ms pneumatic attack, smooth 140ms air-horn decay release — zero detuned dual-layer clash!
+            float rate = want ? 40f : 7.2f;
+            hornEnv01 = Mathf.MoveTowards(hornEnv01, want ? 1f : 0f, rate * dt);
+            if (hornEnv01 > 0.004f && clip != null)
+            {
+                if (hornSrc.clip != clip) hornSrc.clip = clip;
+                hornSrc.loop = true;
+                hornSrc.pitch = 1.0f;
+                bool inCab = IsInCabin();
+                hornSrc.volume = hornEnv01 * (inCab ? 0.82f : 0.96f) * masterVolume;
+                if (!hornSrc.isPlaying) hornSrc.Play();
+            }
+            else if (hornSrc.isPlaying && hornSrc.loop)
+            {
+                hornSrc.Stop();
+            }
+            if (hornLayerSrc != null && hornLayerSrc.isPlaying) hornLayerSrc.Stop();
         }
 
         public void PlayStarterCrank()
@@ -381,7 +463,8 @@ namespace KenyaStreetSim
 
         private void Start()
         {
-            if (usingRealG7CoachPack)
+            // Only crank automatically if engine actually started running (in station BAY 1, player starts engine manually with [U]!)
+            if (usingRealG7CoachPack && (bus == null || bus.EngineRunning || bus.IsCranking))
             {
                 PlayStarterCrank();
             }
@@ -398,6 +481,7 @@ namespace KenyaStreetSim
         {
             if (bus == null || !usingRealG7CoachPack) return;
             float dt = Time.deltaTime;
+            UpdateSustainedHorn(dt);
             if (startupDuckTimer > 0f) startupDuckTimer = Mathf.Max(0f, startupDuckTimer - dt);
             if (shutdownSpoolTimer > 0f) shutdownSpoolTimer = Mathf.Max(0f, shutdownSpoolTimer - dt);
             float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.2f, 0.25f, startupDuckTimer) : 1f;

@@ -116,25 +116,25 @@ namespace KenyaStreetSim
             "MAKANGA: 'M-Pesa na cash zinakubalika — hakuna kusimama njiani!'"
         };
 
-        // Persistent Career State
-        public int BankKes { get; private set; } = 3500;
+        // Persistent Owner-Operator State (Story Mode removed — player already owns their ENA Coach!)
+        public int BankKes { get; private set; } = 50000;
         public int LifetimeEarnedKes { get; private set; }
-        public int StoryChapter { get; private set; } = 1;
+        public int StoryChapter { get; private set; } = 4;
         public int SaccoNameIndex { get; private set; }
-        public bool HasConductor { get; private set; }
+        public bool HasConductor { get; private set; } = true;
         public bool HasTurboEngine { get; private set; }
         public bool HasHeavyBrakes { get; private set; }
         public bool HasLongRangeTank { get; private set; }
         public int ActiveLiveryIndex { get; private set; }
         public float BusCondition { get; private set; } = 1.0f; // 1.0 = 100% healthy tires/brakes
-        public float ReputationStars { get; private set; } = 3.2f;
+        public float ReputationStars { get; private set; } = 5.0f;
         public int StagesCompletedCareer { get; private set; }
-        public bool[] OwnedOffers { get; private set; } = new bool[2];
+        public bool[] OwnedOffers { get; private set; } = { true, true };
         public bool[] HiredDrivers { get; private set; } = new bool[4];
 
-        public bool IsOfficeOpen => officeRoot != null && officeRoot.activeSelf;
-        public string SaccoName => SaccoPresets[Mathf.Clamp(SaccoNameIndex, 0, SaccoPresets.Length - 1)];
-        public bool IsOwnerOperator => OwnedOffers != null && OwnedOffers.Length > 1 && OwnedOffers[1];
+        public bool IsOfficeOpen => false;
+        public string SaccoName => "ENA COACH";
+        public bool IsOwnerOperator => true;
 
         public int ActiveContractIndex { get; private set; } = -1;
         public string ActiveRivalName { get; private set; } = "EASY RIFT EXPRESS";
@@ -190,13 +190,12 @@ namespace KenyaStreetSim
 
         private void Start()
         {
-            BuildOfficeUI();
-            if (StreetGameLoop.Instance != null)
-            {
-                StreetGameLoop.Instance.OnStageBoarded += HandleStageBoarded;
-                ApplyUpgradesToAllFleet();
-            }
-            RefreshOfficeUI();
+            // Story Mode removed per player preference — player already owns their ENA Coach Marcopolo G7!
+            OwnedOffers[0] = true;
+            OwnedOffers[1] = true;
+            StoryChapter = 4;
+            if (BankKes < 50000) BankKes = 50000;
+            enabled = false;
         }
 
         private void OnDestroy()
