@@ -16,6 +16,30 @@ namespace KenyaStreetSim
     public sealed class KenyaServiceGarageZone : MonoBehaviour
     {
         public static readonly List<KenyaServiceGarageZone> All = new(16);
+        public static KenyaServiceGarageZone ActivePlayerGarage { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            All.Clear();
+            ActivePlayerGarage = null;
+        }
+
+        public static KenyaServiceGarageZone FindNearest(Vector3 pos)
+        {
+            KenyaServiceGarageZone best = null;
+            float bestSq = float.MaxValue;
+            for (int i = 0; i < All.Count; i++)
+            {
+                var g = All[i];
+                if (g == null) continue;
+                Vector3 d = g.transform.position - pos;
+                d.y = 0f;
+                float d2 = d.sqrMagnitude;
+                if (d2 < bestSq) { bestSq = d2; best = g; }
+            }
+            return best;
+        }
 
         public string garageName = "ENA COACH SERVICE GARAGE";
         public string townName = "NAIROBI";
@@ -39,6 +63,7 @@ namespace KenyaStreetSim
         private void OnDisable()
         {
             All.Remove(this);
+            if (ActivePlayerGarage == this) ActivePlayerGarage = null;
         }
 
         private void Awake()
@@ -85,6 +110,7 @@ namespace KenyaStreetSim
             if (distSq > 140f * 140f)
             {
                 wasInside = false;
+                if (ActivePlayerGarage == this) ActivePlayerGarage = null;
                 return;
             }
 
@@ -94,8 +120,10 @@ namespace KenyaStreetSim
             if (!inside)
             {
                 wasInside = false;
+                if (ActivePlayerGarage == this) ActivePlayerGarage = null;
                 return;
             }
+            ActivePlayerGarage = this;
 
             if (!wasInside || promptCooldown <= 0f)
             {
@@ -104,16 +132,19 @@ namespace KenyaStreetSim
                 float cond = coach != null ? coach.ConditionPercent : 100f;
                 float fuel = coach != null ? coach.FuelPercent : 100f;
                 string sub = speedKmh > 8f
-                    ? "STOP INSIDE THE BLUE BAY FOR FULL SERVICE & REPAIR"
-                    : $"CONDITION {cond:0}% • DIESEL {fuel:0}% — PRESS [ENTER] FOR SERVICE (KES {serviceCostKes:N0})";
+                    ? "STOP INSIDE THE BLUE BAY FOR GARAGE & UPGRADES"
+                    : $"CONDITION {cond:0}% • DIESEL {fuel:0}% — PRESS [ENTER] TO OPEN GARAGE & UPGRADES";
                 if (bridge != null) bridge.ShowDiscoveryBanner(garageName, sub, 3.8f);
                 else StreetGameLoop.Instance?.hud?.ShowToast($"{garageName}: {sub}");
             }
 
-            if (speedKmh <= 8f && serviceCooldown <= 0f && WasEnterPressed())
+            if (speedKmh <= 8f && serviceCooldown <= 0f && !EnaDriverWalkController.IsOnFootStatic && !EnaCoachUpgradeAndEconomy.AnyModalOpenStatic && WasEnterPressed())
             {
-                serviceCooldown = 3.0f;
-                PerformFullService(coach, bridge);
+                serviceCooldown = 1.2f;
+                if (EnaCoachUpgradeAndEconomy.Instance != null)
+                    EnaCoachUpgradeAndEconomy.Instance.OpenGarage(this);
+                else
+                    PerformFullService(coach, bridge);
             }
         }
 

@@ -83,6 +83,30 @@ namespace KenyaStreetSim
         private bool cachedStartedInTerminal;
         private float nextRerouteAllowedTime;
         private float smoothedSpeedMs = 15.5f;
+        private Vector2 lastCheckedPlayerXZ;
+        private bool hasLastCheckedPlayerXZ;
+
+        public bool HasTemporaryGpsTarget { get; private set; }
+        public string TemporaryTargetLabel { get; private set; } = "";
+        private Vector2 tempTargetXZ;
+
+        public void SetTemporaryGpsTarget(Vector3 worldPos, string label)
+        {
+            HasTemporaryGpsTarget = true;
+            tempTargetXZ = new Vector2(worldPos.x, worldPos.z);
+            TemporaryTargetLabel = string.IsNullOrEmpty(label) ? "SERVICE DETOUR" : label;
+            nextRerouteAllowedTime = 0f;
+            ForceRebuild();
+        }
+
+        public void ClearTemporaryGpsTarget()
+        {
+            if (!HasTemporaryGpsTarget) return;
+            HasTemporaryGpsTarget = false;
+            TemporaryTargetLabel = "";
+            nextRerouteAllowedTime = 0f;
+            ForceRebuild();
+        }
 
         public void ForceRebuild()
         {
@@ -400,11 +424,22 @@ namespace KenyaStreetSim
                 if (actHub != origHub) destHub = actHub;
             }
 
-            bool inTerm = BusStageZone.AnyPlayerInsideStage;
-            bool needBuild = cachedWasNairobi || cachedRouteIdx != routeIdx || cachedCustomRev != customRev
-                          || cachedDestHub != destHub || (inTerm && !cachedStartedInTerminal && ActivePolylineXZ.Count == 0);
-
             Vector2 pXZ = new(busPos.x, busPos.z);
+            if (HasTemporaryGpsTarget && Vector2.Distance(pXZ, tempTargetXZ) <= 24f)
+                ClearTemporaryGpsTarget();
+
+            bool teleported = hasLastCheckedPlayerXZ && Vector2.Distance(pXZ, lastCheckedPlayerXZ) > 150f;
+            lastCheckedPlayerXZ = pXZ;
+            hasLastCheckedPlayerXZ = true;
+
+            bool inTerm = BusStageZone.AnyPlayerInsideStage;
+            bool needBuild = teleported || cachedWasNairobi || cachedRouteIdx != routeIdx || cachedCustomRev != customRev
+                          || cachedDestHub != destHub || (inTerm && !cachedStartedInTerminal && ActivePolylineXZ.Count == 0);
+            if (teleported) nextRerouteAllowedTime = 0f;
+
+            // Guard against any stale off-road straight-line jump segment (e.g. stale terminal reference after teleport!)
+            if (!needBuild && ActivePolylineXZ.Count >= 2 && Vector2.Distance(ActivePolylineXZ[0], ActivePolylineXZ[1]) > 140f)
+                needBuild = true;
 
             if (!needBuild && ActivePolylineXZ.Count > 1 && Time.unscaledTime >= nextRerouteAllowedTime)
             {
@@ -429,7 +464,9 @@ namespace KenyaStreetSim
             }
 
             string origName = KenyaNetworkData.Hubs[Mathf.Clamp(origHub, 0, KenyaNetworkData.Hubs.Length - 1)].name.ToUpperInvariant();
-            string destName = KenyaNetworkData.Hubs[Mathf.Clamp(destHub, 0, KenyaNetworkData.Hubs.Length - 1)].name.ToUpperInvariant();
+            string destName = HasTemporaryGpsTarget
+                ? TemporaryTargetLabel
+                : KenyaNetworkData.Hubs[Mathf.Clamp(destHub, 0, KenyaNetworkData.Hubs.Length - 1)].name.ToUpperInvariant();
             EvaluateManeuver(pXZ, busFwd, origName, destName, isNairobiOsm: false);
         }
 
@@ -450,26 +487,40 @@ namespace KenyaStreetSim
             }
 
             // 1) If starting inside an ENA Coach terminal yard, trace smoothly from player BAY 1 -> GateOUT -> onto highway!
+            //    Always verify the terminal is genuinely within 75 m of the player (prevents stale ActiveInsideStage jump lines!).
             Vector2 roadStartXZ = playerXZ;
             var activeStage = BusStageZone.ActiveInsideStage;
-            if (inTerminal && activeStage != null)
+            if (activeStage != null)
+            {
+                Vector2 stXZ = new(activeStage.transform.position.x, activeStage.transform.position.z);
+                if (Vector2.Distance(playerXZ, stXZ) >= 75f || !activeStage.IsWorldPointInsideApron(playerXZ))
+                    activeStage = null;
+            }
+            if (activeStage == null)
+                activeStage = BusStageZone.FindNearestStage(playerXZ, 75f, requireInsideApron: true);
+
+            if (activeStage != null)
             {
                 Transform gateOut = activeStage.transform.Find("GateOUT");
                 AppendPt(playerXZ, -1, false, -1, "EXIT BAY 1");
                 if (gateOut != null)
                 {
-                    Vector3 midOut = activeStage.transform.TransformPoint(new Vector3(6.8f, 0f, Mathf.Max(activeStage.assignedBayLocalCenter.z + 9f, gateOut.localPosition.z - 5f)));
-                    AppendPt(new Vector2(midOut.x, midOut.z), -1, false, -1, "DRIVE OUT");
                     Vector2 gXZ = new(gateOut.position.x, gateOut.position.z);
-                    AppendPt(gXZ, -1, false, -1, "EXIT GATE");
-                    roadStartXZ = gXZ + new Vector2(activeStage.transform.right.x, activeStage.transform.right.z).normalized * 20f;
-                    AppendPt(roadStartXZ, -1, false, -1, "MERGE");
+                    if (Vector2.Distance(playerXZ, gXZ) < 90f)
+                    {
+                        Vector3 midOut = activeStage.transform.TransformPoint(new Vector3(6.8f, 0f, Mathf.Max(activeStage.assignedBayLocalCenter.z + 9f, gateOut.localPosition.z - 5f)));
+                        AppendPt(new Vector2(midOut.x, midOut.z), -1, false, -1, "DRIVE OUT");
+                        AppendPt(gXZ, -1, false, -1, "EXIT GATE");
+                        roadStartXZ = gXZ + new Vector2(activeStage.transform.right.x, activeStage.transform.right.z).normalized * 20f;
+                        AppendPt(roadStartXZ, -1, false, -1, "MERGE");
+                    }
                 }
             }
 
-            // 2) Build ordered target anchor chain: roadStart -> remaining intermediate hubs -> destination hub
-            //    (If player is already far from start, skip earlier stops behind them by routing directly to destHub via shortest road graph!)
-            Vector2 destXZ = KenyaNetworkData.Hubs[Mathf.Clamp(destHub, 0, KenyaNetworkData.Hubs.Length - 1)].xz;
+            // 2) Route along the real Kenyan road graph to either the temporary Garage/Fuel detour or the active destination hub
+            Vector2 destXZ = HasTemporaryGpsTarget
+                ? tempTargetXZ
+                : KenyaNetworkData.Hubs[Mathf.Clamp(destHub, 0, KenyaNetworkData.Hubs.Length - 1)].xz;
             int startNode = FindNearestNode(kNodes, roadStartXZ);
             int goalNode = FindNearestNode(kNodes, destXZ);
 
@@ -491,23 +542,33 @@ namespace KenyaStreetSim
                 AppendPt(destXZ, -1, false, -1, "DEST");
             }
 
-            // 3) Finish cleanly into the destination terminal's GateIN / Bay 1 if found in scene!
+            // 3) Finish cleanly into either the temporary Garage/Fuel detour OR the destination terminal's GateIN / Bay 1!
+            if (HasTemporaryGpsTarget)
+            {
+                AppendPt(tempTargetXZ, -1, false, -1, TemporaryTargetLabel);
+                return;
+            }
             var loop = StreetGameLoop.Instance;
             if (loop != null && loop.stages != null && destHub >= 0 && destHub < loop.stages.Length && loop.stages[destHub] != null)
             {
                 var dstStage = loop.stages[destHub];
+                void AppendGuarded(Vector2 pt, string lbl)
+                {
+                    if (ActivePolylineXZ.Count == 0 || Vector2.Distance(ActivePolylineXZ[ActivePolylineXZ.Count - 1], pt) < 130f)
+                        AppendPt(pt, -1, false, -1, lbl);
+                }
                 Transform gateIn = dstStage.transform.Find("GateIN");
                 if (gateIn != null)
                 {
                     Vector2 gInXZ = new(gateIn.position.x, gateIn.position.z);
                     Vector2 preIn = gInXZ + new Vector2(dstStage.transform.right.x, dstStage.transform.right.z).normalized * 16f;
-                    AppendPt(preIn, -1, false, -1, "TERMINAL ENTRY");
-                    AppendPt(gInXZ, -1, false, -1, "ENTER TERMINAL");
+                    AppendGuarded(preIn, "TERMINAL ENTRY");
+                    AppendGuarded(gInXZ, "ENTER TERMINAL");
                     Vector3 midIn = dstStage.transform.TransformPoint(new Vector3(6.8f, 0f, dstStage.assignedBayLocalCenter.z - 10f));
-                    AppendPt(new Vector2(midIn.x, midIn.z), -1, false, -1, "DRIVE LANE");
+                    AppendGuarded(new Vector2(midIn.x, midIn.z), "DRIVE LANE");
                 }
                 Vector3 bayPos = dstStage.departureSpawnAnchor != null ? dstStage.departureSpawnAnchor.position : dstStage.transform.position;
-                AppendPt(new Vector2(bayPos.x, bayPos.z), -1, false, -1, "BAY 1");
+                AppendGuarded(new Vector2(bayPos.x, bayPos.z), "BAY 1");
             }
         }
 

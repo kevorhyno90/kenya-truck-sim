@@ -356,7 +356,10 @@ namespace KenyaStreetSim
 
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
-            if (kb != null && nearNairobiGatewayIdx >= 0 && (routeMap == null || !routeMap.IsFullMapOpen) && kb.enterKey.wasPressedThisFrame)
+            if (kb != null && nearNairobiGatewayIdx >= 0 && (routeMap == null || !routeMap.IsFullMapOpen)
+                && !EnaDriverWalkController.IsOnFootStatic && !EnaCoachUpgradeAndEconomy.AnyModalOpenStatic
+                && KenyaServiceGarageZone.ActivePlayerGarage == null && !BusStageZone.AnyPlayerInsideStage
+                && kb.enterKey.wasPressedThisFrame)
             {
                 int jumpIdx = nearNairobiGatewayIdx < KenyaNetworkData.NairobiGateways.Length
                     ? KenyaNetworkData.NairobiGateways[nearNairobiGatewayIdx].nairobiJumpPresetIndex
@@ -388,6 +391,8 @@ namespace KenyaStreetSim
         private void HandleExternalTeleportRequested(Vector3 targetPos, Quaternion targetRot, int hubIndex)
         {
             if (bus == null) return;
+            EnaDriverWalkController.Instance?.BoardBus();
+            BusStageZone.ClearActiveInsideStage();
             TeleportCoachToPose(targetPos, targetRot);
             // Always start parked engine-OFF when arriving/spawning at ANY terminal station — driver starts engine with [U]!
             bus.SetParkedInStationEngineOff();
@@ -780,7 +785,8 @@ namespace KenyaStreetSim
                 }
             }
 
-            // 3. Skinned pedestrians/officers: only skin & draw within 75 m (huge CPU skinning saving!)
+            // 3. Skinned pedestrians/officers: only skin & draw within 75 m of active camera/driver/bus (huge CPU saving!)
+            Vector3 skinRef = EnaDriverWalkController.IsOnFootStatic ? EnaDriverWalkController.DriverWorldPosStatic : p;
             const float skinOnSqr = 75f * 75f;
             const float skinOffSqr = 90f * 90f;
             for (int i = 0; i < skinnedEntries.Count; i++)
@@ -788,8 +794,8 @@ namespace KenyaStreetSim
                 var s = skinnedEntries[i];
                 if (s.smr == null || s.root == null) continue;
                 Vector3 sp = s.root.position;
-                float dx = sp.x - p.x;
-                float dz = sp.z - p.z;
+                float dx = sp.x - skinRef.x;
+                float dz = sp.z - skinRef.z;
                 float d2 = dx * dx + dz * dz;
                 bool want = d2 <= (s.lastOn ? skinOffSqr : skinOnSqr);
                 if (forceAll || want != s.lastOn)
@@ -972,7 +978,7 @@ namespace KenyaStreetSim
 
         private void OnGUI()
         {
-            if ((routeMap != null && routeMap.IsFullMapOpen) || EnaCoachG7RigController.IsJobBoardOpenStatic) return;
+            if ((routeMap != null && routeMap.IsFullMapOpen) || EnaCoachG7RigController.IsJobBoardOpenStatic || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic) return;
             EnsureHudStyles();
 
             // Keep top-center 100% clear so the enlarged interior rear-view passenger mirror is never covered!

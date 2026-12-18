@@ -181,6 +181,8 @@ namespace KenyaStreetSim.Editor
             foreach (var c in root.GetComponentsInChildren<EnaTerminalBusShuttle>(true)) ProtectSubtree(c.transform);
             foreach (var c in root.GetComponentsInChildren<KenyaFlyoverTraffic>(true)) ProtectSubtree(c.transform);
             foreach (var c in root.GetComponentsInChildren<KenyaPedestrianAI>(true)) ProtectSubtree(c.transform);
+            foreach (var c in root.GetComponentsInChildren<EnaStationWasherAI>(true)) ProtectSubtree(c.transform);
+            foreach (var c in root.GetComponentsInChildren<EnaStationManagerTag>(true)) ProtectSubtree(c.transform);
             foreach (var c in root.GetComponentsInChildren<KenyaServiceGarageZone>(true))
             {
                 if (c.padRenderers != null)
@@ -200,7 +202,9 @@ namespace KenyaStreetSim.Editor
                     if (n.StartsWith("SisterENA_", StringComparison.Ordinal) ||
                         n.Contains("Helper") || n.Contains("Loader") || n.Contains("Parcel") || n.Contains("Luggage") ||
                         n.Contains("Suitcase") || n.Contains("BayLine") || n.Contains("BayPad") || n.Contains("BayPost") ||
-                        n.Contains("Beacon") || n.Contains("Gate") || n.Contains("Commuter"))
+                        n.Contains("Beacon") || n.Contains("Gate") || n.Contains("Commuter") ||
+                        n.Contains("RegionalParcelPile") || n.Contains("WashBucket") || n.Contains("BusWasher") ||
+                        n.Contains("StationManager") || n.Contains("Talker") || n.Contains("Stroller"))
                     {
                         ProtectSubtree(ch);
                     }

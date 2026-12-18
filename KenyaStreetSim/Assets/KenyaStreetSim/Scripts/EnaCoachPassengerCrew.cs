@@ -77,6 +77,23 @@ namespace KenyaStreetSim
             r.shadowCastingMode = ShadowCastingMode.Off;
         }
 
+        /// <summary>Stows a recognizable regional 3D Kenyan parcel (bananas, clay pot, jiko, etc.) inside the open luggage bay!</summary>
+        public void AddRegionalCargoVisual(KenyaRegionalParcelCatalog.CargoKind kind)
+        {
+            if (loadedCargoRoot == null)
+            {
+                loadedCargoRoot = new GameObject("StowedLuggageBayCargo");
+                loadedCargoRoot.transform.SetParent(transform, false);
+            }
+            int idx = loadedCargoRoot.transform.childCount;
+            if (idx >= 12) return;
+            var prop = KenyaRegionalParcelCatalog.BuildCargoProp(kind, loadedCargoRoot.transform, $"Stowed_{kind}_{idx}", scale: 0.85f);
+            float col = (idx % 4) * 0.72f - 0.55f;
+            float row = (idx / 4) * 0.48f;
+            prop.transform.localPosition = new Vector3(-0.92f + row, 0.56f, 1.35f + col);
+            prop.transform.localRotation = Quaternion.Euler(0f, (idx * 37) % 360, 0f);
+        }
+
         public void ClearStowedCargoVisuals()
         {
             if (loadedCargoRoot != null)
@@ -245,7 +262,7 @@ namespace KenyaStreetSim
             if (driverObj == null) return;
             // Keep the Captain visibly seated on his seat in ALL exterior views, boarding cam, VIP cabin [9] & rear mirror!
             // Hide strictly inside [1] first-person Cockpit eye cam (when not in boarding cam) so camera never clips inside his head.
-            bool wantHidden = rig != null && rig.cameraMode == 0 && !rig.IsBoardingCameraActive;
+            bool wantHidden = EnaDriverWalkController.IsOnFootStatic || (rig != null && rig.cameraMode == 0 && !rig.IsBoardingCameraActive);
             if (force || wantHidden != driverHiddenForCockpit)
             {
                 driverHiddenForCockpit = wantHidden;

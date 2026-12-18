@@ -10,7 +10,7 @@ namespace KenyaStreetSim
     /// </summary>
     public class KenyaPedestrianAI : MonoBehaviour
     {
-        public enum BehaviorMode { SidewalkPatrol, ZebraCrossing, BusStageWaiter }
+        public enum BehaviorMode { SidewalkPatrol, ZebraCrossing, BusStageWaiter, StationTalking, StationStroller }
 
         [Header("Behavior")]
         public BehaviorMode mode = BehaviorMode.SidewalkPatrol;
@@ -52,6 +52,14 @@ namespace KenyaStreetSim
         private bool loaderCarrying;
         private bool loaderHandRaised;
 
+        // Bus Washer override states & living station stroll/alight states
+        private bool washerOverride;
+        private bool washerWalking;
+        private bool washerScrubbing;
+        private float washerScrubPhase;
+        private float strollPauseTimer;
+        private bool walkingCountsAsBoarding = true;
+
         // Cached bone rest local rotations so Blender/glTF rigs animate cleanly regardless of bone roll
         private Quaternion restTorso, restHead;
         private Quaternion restArmL, restForeL, restArmR, restForeR;
@@ -91,11 +99,64 @@ namespace KenyaStreetSim
             if (rightLowerLeg != null) restShinR = rightLowerLeg.localRotation;
         }
 
-        public void BeginBoardingToDoor(Vector3 doorWorldPos)
+        public void BeginBoardingToDoor(Vector3 doorWorldPos) => BeginWalkingToPoint(doorWorldPos, countAsBoarding: true);
+
+        public void BeginWalkingToPoint(Vector3 worldPos, bool countAsBoarding)
         {
-            if (boarded || !gameObject.activeSelf) return;
-            doorTargetPos = new Vector3(doorWorldPos.x, transform.position.y, doorWorldPos.z);
+            if (boarded && countAsBoarding) return;
+            if (!gameObject.activeSelf) return;
+            boarded = false;
+            walkingCountsAsBoarding = countAsBoarding;
+            doorTargetPos = new Vector3(worldPos.x, transform.position.y, worldPos.z);
             walkingToDoor = true;
+        }
+
+        public void SetWasherState(bool active, bool walking, bool scrubbing, float scrubPhase)
+        {
+            washerOverride = active;
+            washerWalking = walking;
+            washerScrubbing = scrubbing;
+            washerScrubPhase = scrubPhase;
+        }
+
+        public static void BindSkeletalBones(GameObject root, KenyaPedestrianAI ai)
+        {
+            if (root == null || ai == null) return;
+            ai.useSkeletalRig = true;
+            var vis = root.transform.Find("DriverVisual") ?? (root.transform.childCount > 0 ? root.transform.GetChild(0) : root.transform);
+            ai.bodyPivot = vis;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == null) continue;
+                switch (t.name)
+                {
+                    case "Torso": ai.torsoBone = t; continue;
+                    case "Head": ai.headBone = t; continue;
+                    case "UpperArm.L": ai.leftArm = t; continue;
+                    case "LowerArm.L": ai.leftForeArm = t; continue;
+                    case "UpperArm.R": ai.rightArm = t; continue;
+                    case "LowerArm.R": ai.rightForeArm = t; continue;
+                    case "UpperLeg.L": ai.leftLeg = t; continue;
+                    case "LowerLeg.L": ai.leftLowerLeg = t; continue;
+                    case "UpperLeg.R": ai.rightLeg = t; continue;
+                    case "LowerLeg.R": ai.rightLowerLeg = t; continue;
+                }
+                string n = t.name.ToLowerInvariant();
+                bool isL = n.Contains(".l") || n.Contains("_l") || n.Contains("left");
+                bool isR = n.Contains(".r") || n.Contains("_r") || n.Contains("right");
+                if (ai.torsoBone == null && (n.Contains("spine") || n.Contains("chest") || n.Contains("torso"))) ai.torsoBone = t;
+                else if (ai.headBone == null && n.Contains("head")) ai.headBone = t;
+                else if (isL && ai.leftArm == null && (n.Contains("upperarm") || (n.Contains("arm") && !n.Contains("fore") && !n.Contains("lower")))) ai.leftArm = t;
+                else if (isL && ai.leftForeArm == null && (n.Contains("forearm") || n.Contains("lowerarm"))) ai.leftForeArm = t;
+                else if (isR && ai.rightArm == null && (n.Contains("upperarm") || (n.Contains("arm") && !n.Contains("fore") && !n.Contains("lower")))) ai.rightArm = t;
+                else if (isR && ai.rightForeArm == null && (n.Contains("forearm") || n.Contains("lowerarm"))) ai.rightForeArm = t;
+                else if (isL && ai.leftLeg == null && (n.Contains("upleg") || n.Contains("thigh") || n.Contains("upperleg"))) ai.leftLeg = t;
+                else if (isL && ai.leftLowerLeg == null && (n.Contains("shin") || n.Contains("calf") || n.Contains("lowerleg"))) ai.leftLowerLeg = t;
+                else if (isR && ai.rightLeg == null && (n.Contains("upleg") || n.Contains("thigh") || n.Contains("upperleg"))) ai.rightLeg = t;
+                else if (isR && ai.rightLowerLeg == null && (n.Contains("shin") || n.Contains("calf") || n.Contains("lowerleg"))) ai.rightLowerLeg = t;
+            }
+            ai.cachedRest = false;
+            ai.CacheRestPose();
         }
 
         public void TriggerTeloletWave()
@@ -141,7 +202,16 @@ namespace KenyaStreetSim
         private void Update()
         {
             // Zero-CPU sleep when distant pedestrian renderer is culled (> 80m away from player coach!)
-            if (cachedSmr != null && !cachedSmr.enabled && !loaderOverrideActive && !walkingToDoor) return;
+            if (cachedSmr != null && !cachedSmr.enabled && !loaderOverrideActive && !washerOverride && !walkingToDoor) return;
+
+            // Dedicated Station Bus Washer animation (walking to bus or vigorously scrubbing flank with brush!)
+            if (washerOverride)
+            {
+                if (washerWalking) AnimateWalk();
+                else if (washerScrubbing) AnimateWasherScrub();
+                else AnimateIdle(instant: false);
+                return;
+            }
 
             // Dedicated Station Luggage & Parcel Loader animation (walking with bags/parcels OR raising hand high when done!)
             if (loaderOverrideActive)
@@ -184,8 +254,14 @@ namespace KenyaStreetSim
                 float dDoor = toDoor.magnitude;
                 if (dDoor < 0.85f)
                 {
-                    boarded = true;
                     walkingToDoor = false;
+                    if (!walkingCountsAsBoarding)
+                    {
+                        walkingCountsAsBoarding = true;
+                        AnimateIdle(instant: false);
+                        return;
+                    }
+                    boarded = true;
                     gameObject.SetActive(false);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
                     // Live seat-by-seat BUSSID visual fill inside the bus cabin!
@@ -235,6 +311,17 @@ namespace KenyaStreetSim
                 AnimateIdle(instant: false);
                 return;
             }
+            if (mode == BehaviorMode.StationTalking)
+            {
+                AnimateTalking();
+                return;
+            }
+            if (mode == BehaviorMode.StationStroller && strollPauseTimer > 0f)
+            {
+                strollPauseTimer -= Time.deltaTime;
+                AnimateIdle(instant: false);
+                return;
+            }
 
             Vector3 target = goingToB ? pointB : pointA;
             Vector3 toTarget = target - transform.position;
@@ -244,6 +331,12 @@ namespace KenyaStreetSim
             if (dist < 0.35f)
             {
                 goingToB = !goingToB;
+                if (mode == BehaviorMode.StationStroller)
+                {
+                    strollPauseTimer = Random.Range(3.0f, 5.5f);
+                    AnimateIdle(instant: false);
+                    return;
+                }
                 target = goingToB ? pointB : pointA;
                 toTarget = target - transform.position;
                 toTarget.y = 0f;
@@ -458,6 +551,52 @@ namespace KenyaStreetSim
             }
 
             AnimateIdle(instant: false);
+        }
+
+        private void AnimateTalking()
+        {
+            idlePhase += Time.deltaTime * 3.1f;
+            float nod = Mathf.Sin(idlePhase * 1.4f) * 9f;
+            float yaw = Mathf.Sin(idlePhase * 0.65f) * 8f;
+            float gR = Mathf.Sin(idlePhase * 1.15f) * 20f;
+            float gL = Mathf.Sin(idlePhase * 0.95f + 1.6f) * 16f;
+            if (useSkeletalRig)
+            {
+                ApplyWorldBoneDelta(torsoBone, restTorso, 0f, 2f, yaw * 0.3f);
+                ApplyWorldBoneDelta(headBone, restHead, 0f, nod, yaw);
+                ApplyWorldBoneDelta(leftArm, restArmL, 70f, -24f + gL * 0.5f, 10f);
+                ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -42f - gL, 0f);
+                ApplyWorldBoneDelta(rightArm, restArmR, -68f, -28f + gR * 0.5f, -12f);
+                ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -46f - gR, 0f);
+                ApplyWorldBoneDelta(leftLeg, restLegL, 0f, 0f, 0f);
+                ApplyWorldBoneDelta(rightLeg, restLegR, 0f, 0f, 0f);
+            }
+            else
+            {
+                if (rightArm != null) rightArm.localRotation = Quaternion.Euler(-40f + gR, 0f, -12f);
+                if (leftArm != null) leftArm.localRotation = Quaternion.Euler(-30f + gL, 0f, 10f);
+            }
+        }
+
+        private void AnimateWasherScrub()
+        {
+            float upDown = Mathf.Sin(washerScrubPhase);
+            float side = Mathf.Cos(washerScrubPhase * 0.65f);
+            if (useSkeletalRig)
+            {
+                ApplyWorldBoneDelta(torsoBone, restTorso, side * 5f, 8f + upDown * 4f, side * 7f);
+                ApplyWorldBoneDelta(headBone, restHead, 0f, -10f + upDown * 5f, side * 4f);
+                ApplyWorldBoneDelta(leftArm, restArmL, 58f, -38f - upDown * 12f, 14f);
+                ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -36f, 0f);
+                ApplyWorldBoneDelta(rightArm, restArmR, -42f + side * 18f, -72f + upDown * 28f, -14f);
+                ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -28f + upDown * 14f, 0f);
+                ApplyWorldBoneDelta(leftLeg, restLegL, 0f, 6f, 0f);
+                ApplyWorldBoneDelta(rightLeg, restLegR, 0f, -6f, 0f);
+            }
+            else if (rightArm != null)
+            {
+                rightArm.localRotation = Quaternion.Euler(-95f + upDown * 32f, 0f, side * 18f);
+            }
         }
 
         private void ApplyWorldBoneDelta(Transform bone, Quaternion restLocal, float forwardRollDeg, float rightPitchDeg, float upYawDeg)

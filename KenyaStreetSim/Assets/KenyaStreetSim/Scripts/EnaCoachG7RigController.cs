@@ -70,6 +70,7 @@ namespace KenyaStreetSim
         public bool showControlBar = true;
         public bool ets2MouseLook = true; // Direct ETS2 mouse / laptop touchpad head-look (no button hold needed! [TAB] toggle)
         public int lightingPreset = 0; // 0=Daylight, 1=Kenyan Sunset, 2=Highway Night
+        [HideInInspector] public bool playerOnFoot = false;
 
         public float DriverWindowOpenAmount => drvWinAnim;
 
@@ -133,6 +134,8 @@ namespace KenyaStreetSim
         public bool IsBoardingCameraActive => boardingCamActive;
         public void CycleRadioStation() => dashScreens?.CycleNextStation();
         public static bool IsJobBoardOpenStatic { get; private set; }
+        public bool IsJobBoardOpen => jobBoardOpen;
+        public void OpenJobBoard() { jobBoardOpen = true; IsJobBoardOpenStatic = true; SetMouseLookEnabled(false, showToast: false); }
         public void ToggleJobBoard() { jobBoardOpen = !jobBoardOpen; IsJobBoardOpenStatic = jobBoardOpen; }
         public void SetJobBoardOpen(bool open) { jobBoardOpen = open; IsJobBoardOpenStatic = open; }
 
@@ -220,6 +223,7 @@ namespace KenyaStreetSim
         private static readonly Vector3 WiperGlassNormal = new Vector3(0f, 0.378f, 0.926f).normalized;
 
         public void ToggleDriverDoor() => driverDoorOpen = !driverDoorOpen;
+        public void SetDriverDoorOpen(bool open) => driverDoorOpen = open;
         public void ToggleDriverWindow()
         {
             driverWindowOpen = !driverWindowOpen;
@@ -403,6 +407,8 @@ namespace KenyaStreetSim
 
             var seatT = FindChildDeep("Coach_Luxury_DriverSeat");
             if (seatT != null) driverSeatMeshObj = seatT.gameObject;
+            if (GetComponent<EnaCoachUpgradeAndEconomy>() == null) gameObject.AddComponent<EnaCoachUpgradeAndEconomy>();
+            if (GetComponent<EnaDriverWalkController>() == null) gameObject.AddComponent<EnaDriverWalkController>();
             ApplyAllCoachLights();
             ApplyCameraFov();
         }
@@ -1146,9 +1152,9 @@ namespace KenyaStreetSim
         {
             // Skip mirror rendering in exterior cameras (Chase/Showcase/DriveBy/Boarding) for silky FPS!
             if ((cameraMode != 0 || boardingCamActive) && !showEts2MirrorHud) return;
-            // Render at most 1 lightweight mirror camera every 2nd frame (GPS & Radio are zero-camera Texture2D!)
-            if ((rtFrameSkip & 1) != 0) return;
-            int slot = (rtFrameSkip >> 1) % 3;
+            // Render at most 1 lightweight mirror camera every 3rd frame (prevents GPU ring-buffer pressure on iGPUs!)
+            if (Time.frameCount < 10 || (rtFrameSkip % 3) != 0) return;
+            int slot = (rtFrameSkip / 3) % 3;
             if (slot == 0)
             {
                 if (camMirrorR) camMirrorR.Render();
@@ -1200,7 +1206,7 @@ namespace KenyaStreetSim
             speedFovCurrent = Mathf.Lerp(speedFovCurrent, targetSpeedFov, Time.deltaTime * 4.5f);
             mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset + speedFovCurrent, 24f, 102f);
             // Hide driver's own seat backrest ONLY when seated inside ETS2 Cockpit POV (prevents headrest clipping!)
-            if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0 || boardingCamActive);
+            if (driverSeatMeshObj) driverSeatMeshObj.SetActive(cameraMode != 0 || boardingCamActive || playerOnFoot);
         }
 
         private void ApplyTimeOfDayPreset()
@@ -1492,6 +1498,23 @@ namespace KenyaStreetSim
             else if (Input.GetKeyDown(KeyCode.Alpha0)) directCam = 9;
 #endif
 
+            if (escDisengageKey)
+            {
+                if (EnaCoachUpgradeAndEconomy.AnyModalOpenStatic)
+                {
+                    EnaCoachUpgradeAndEconomy.Instance?.CloseAllModals();
+                    return;
+                }
+                if (jobBoardOpen) { jobBoardOpen = false; IsJobBoardOpenStatic = false; return; }
+                if (ets2MouseLook) SetMouseLookEnabled(false);
+            }
+            if (playerOnFoot || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic)
+            {
+                if (jobsKey && EnaCoachKenyaMapBridge.IsActiveMapBridge && !EnaCoachUpgradeAndEconomy.AnyModalOpenStatic)
+                    ToggleJobBoard();
+                return;
+            }
+
             if (directCam >= 0) SetCameraMode(directCam);
             else if (camNext) SetCameraMode(cameraMode + 1);
             if (recenter)
@@ -1531,11 +1554,6 @@ namespace KenyaStreetSim
             }
             if (toggleBar) showControlBar = !showControlBar;
             if (lookToggleKey) SetMouseLookEnabled(!ets2MouseLook);
-            if (escDisengageKey)
-            {
-                if (jobBoardOpen) { jobBoardOpen = false; IsJobBoardOpenStatic = false; }
-                else if (ets2MouseLook) SetMouseLookEnabled(false);
-            }
             if (gpsSizeKey)
             {
                 gpsSizeMode = (gpsSizeMode + 1) % 4;
@@ -1686,7 +1704,7 @@ namespace KenyaStreetSim
 
         private bool IsPointerOverHud(Vector2 mousePos)
         {
-            if (EnaCoachKenyaMapBridge.IsFullMapOpenStatic) return true;
+            if (EnaCoachKenyaMapBridge.IsFullMapOpenStatic || jobBoardOpen || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic) return true;
             if (showControlBar && mousePos.y <= 44f) return true;
             if (mousePos.y >= Screen.height - 58f && mousePos.x <= 830f) return true;
             if (showRouteAdvisor && mousePos.x >= Screen.width - 324f && mousePos.y <= (showControlBar ? 164f : 138f)) return true;
@@ -1718,6 +1736,14 @@ namespace KenyaStreetSim
             float udt = Time.unscaledDeltaTime;
             if (scrollSuppressLookTimer > 0f) scrollSuppressLookTimer = Mathf.Max(0f, scrollSuppressLookTimer - udt);
             if (lookToastTimer > 0f) lookToastTimer = Mathf.Max(0f, lookToastTimer - udt);
+            if (playerOnFoot)
+            {
+                if (driverSeatMeshObj && !driverSeatMeshObj.activeSelf) driverSeatMeshObj.SetActive(true);
+                boardingCamActive = false;
+                boardingCamBlend = 0f;
+                return;
+            }
+            if (EnaCoachUpgradeAndEconomy.AnyModalOpenStatic) return;
             ApplyCameraFov();
 
             bool rmb = false, rmbDown = false, rmbUp = false;
@@ -2137,7 +2163,7 @@ namespace KenyaStreetSim
             // Capture Windows Precision Touchpad pinch-to-zoom (Ctrl+ScrollWheel) & two-finger scroll via IMGUI Event
             // so Unity Editor Game View never hijacks the pinch gesture!
             Event ev = Event.current;
-            if (ev != null && ev.type == EventType.ScrollWheel && !jobBoardOpen)
+            if (ev != null && ev.type == EventType.ScrollWheel && !jobBoardOpen && !EnaCoachUpgradeAndEconomy.AnyModalOpenStatic && !playerOnFoot)
             {
                 // IMGUI delta.y is negative when enlarging / scrolling up -> invert so positive = Zoom IN!
                 pendingGuiScroll += -ev.delta.y / 3.0f;
@@ -2194,7 +2220,7 @@ namespace KenyaStreetSim
             // OFFICIAL ETS2 BOTTOM-RIGHT ROUTE ADVISOR / TELEMETRY PANEL ([F3] toggle)!
             if (showRouteAdvisor)
             {
-                float rw = 304f, rh = 114f;
+                float rw = 318f, rh = 128f;
                 float rx = Screen.width - rw - 12f;
                 float ry = Screen.height - rh - (showControlBar ? 38f : 12f);
                 string sigL = (bus.LeftIndicatorActive && bus.BlinkPhaseOn) ? "<color=#36FF6E><b>◄</b></color>" : "<color=#465060>◄</color>";
@@ -2209,27 +2235,31 @@ namespace KenyaStreetSim
                         ? $"NAIROBI 1:1 OSM • {KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance.CurrentSectorName}"
                         : "ETS2 ROUTE ADVISOR • KENYA");
                 string engTag = bus.EngineRunning ? "" : (bus.IsCranking ? "  <color=#FFD24A><b>CRANK...</b></color>" : "  <color=#FF5544><b>ENG OFF [U]</b></color>");
+                int busAc = StreetGameLoop.Instance != null ? StreetGameLoop.Instance.TotalKesEarned : 50000;
+                int parcelAc = EnaCoachUpgradeAndEconomy.Instance != null ? EnaCoachUpgradeAndEconomy.Instance.ParcelAccountKes : 0;
                 string advisorTxt =
                     $"<size=11><color=#88B4E0><b>{routeHeader}</b></color></size>\n" +
                     $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
                     $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}{engTag}\n" +
-                    $"<size=11>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag}   |   Air: <b>{bus.AirPressureBar:0.0}</b>   |   Cond: <b>{bus.ConditionPercent:0}%</b>\n" +
-                    $"Fuel: <b>{bus.FuelPercent:0}%</b>  |  KES: <b>{(StreetGameLoop.Instance != null ? StreetGameLoop.Instance.TotalKesEarned : 50000):N0}</b>  |  Odo: <b>{bus.OdometerKm:0.0}</b></size>";
+                    $"<size=10>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag} | Air: <b>{bus.AirPressureBar:0.0}</b> | Cond: <b>{bus.ConditionPercent:0}%</b> | Clean: <b>{bus.CleanlinessPercent:0}%</b>\n" +
+                    $"Fuel: <b>{bus.FuelPercent:0}%</b> | Odo: <b>{bus.OdometerKm:0.0} km</b>\n" +
+                    $"<color=#42FF7A>BUS A/C: <b>KES {busAc:N0}</b></color> | <color=#42D8FF>PARCEL A/C: <b>KES {parcelAc:N0}</b></color></size>";
                 GUI.Box(new Rect(rx, ry, rw, rh), advisorTxt, panelStyle);
 
                 // Clean fuel & air visual bars inside bottom of Route Advisor
-                float barY = ry + rh - 14f;
-                GUI.DrawTexture(new Rect(rx + 10f, barY, 136f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 10f, barY, 136f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
-                GUI.DrawTexture(new Rect(rx + 158f, barY, 136f, 6f), texOff);
-                GUI.DrawTexture(new Rect(rx + 158f, barY, 136f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
+                float barY = ry + rh - 12f;
+                GUI.DrawTexture(new Rect(rx + 10f, barY, 144f, 6f), texOff);
+                GUI.DrawTexture(new Rect(rx + 10f, barY, 144f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
+                GUI.DrawTexture(new Rect(rx + 164f, barY, 144f, 6f), texOff);
+                GUI.DrawTexture(new Rect(rx + 164f, barY, 144f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
             }
 
             if (jobBoardOpen && EnaCoachKenyaMapBridge.IsActiveMapBridge)
                 DrawEts2JobBoardModal();
 
             // Compact ETS2 Junction Safety Glance Pill (centered just above bottom bar in cockpit view!)
-            bool mapClosed = !jobBoardOpen && !EnaCoachKenyaMapBridge.IsFullMapOpenStatic
+            bool mapClosed = !jobBoardOpen && !playerOnFoot && !EnaCoachUpgradeAndEconomy.AnyModalOpenStatic
+                && !EnaCoachKenyaMapBridge.IsFullMapOpenStatic
                 && (KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance == null
                     || !KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance.IsMapMenuOpen);
             if (cameraMode == 0 && mapClosed)
@@ -2244,52 +2274,65 @@ namespace KenyaStreetSim
                 if (GUI.Button(new Rect(px + 146f, py, 70f, pillH), "[.] R >>", stR)) SetJunctionGlance(1, latch: true);
             }
 
-            if (!showControlBar) return;
-
-            // Compact ETS2 Interactive Bottom Control Bar with 3-Stage Lights [L], Signals [Q/E/Z], Side [G], Top [T], Touchpad Look [TAB]!
-            float barH = 26f, y = Screen.height - barH - 6f, x = 8f, gap = 3f;
-            void Btn(string label, float w, GUIStyle st, System.Action onClick)
+            if (showControlBar)
             {
-                if (x + w > Screen.width - 6f) return;
-                if (GUI.Button(new Rect(x, y, w, barH), label, st)) onClick?.Invoke();
-                x += w + gap;
+                // Compact ETS2 Interactive Bottom Control Bar with WALK, GAR, 3-Stage Lights [L], Signals [Q/E/Z], Side [G], Top [T], Look [TAB]!
+                float barH = 26f, y = Screen.height - barH - 6f, x = 6f, gap = 2f;
+                float bwScale = Mathf.Clamp((Screen.width - 12f) / 1188f, 0.72f, 1.0f);
+                void Btn(string label, float w, GUIStyle st, System.Action onClick)
+                {
+                    float sw = Mathf.Floor(w * bwScale);
+                    if (x + sw > Screen.width - 4f) return;
+                    if (GUI.Button(new Rect(x, y, sw, barH), label, st)) onClick?.Invoke();
+                    x += sw + gap;
+                }
+
+                GUIStyle ltStyle = bus.LightStage == 2 ? btnOnStyle : (bus.LightStage == 1 ? btnAmberStyle : btnOffStyle);
+                GUIStyle engStyle = bus.EngineRunning ? btnOnStyle : (bus.IsCranking ? btnAmberStyle : btnWarnStyle);
+                Btn("ENG[U]", 44f, engStyle, bus.ToggleEngineIgnition);
+                Btn("CAM[C]", 44f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
+                Btn("LOOK", 36f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => SetMouseLookEnabled(!ets2MouseLook));
+                Btn("MIR", 32f, showEts2MirrorHud ? btnOnStyle : btnOffStyle, ToggleMirrorHud);
+                Btn($"LT:{ltLabel}", 48f, ltStyle, bus.ToggleHeadlights);
+                Btn("◄[Q]", 32f, (bus.IndicatorState == -1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == -1 ? btnOnStyle : btnOffStyle), bus.ToggleLeftSignal);
+                Btn("►[E]", 32f, (bus.IndicatorState == 1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == 1 ? btnOnStyle : btnOffStyle), bus.ToggleRightSignal);
+                Btn("HAZ[Z]", 42f, (bus.HazardsActive && bus.BlinkPhaseOn) ? btnWarnStyle : (bus.HazardsActive ? btnAmberStyle : btnOffStyle), bus.ToggleHazards);
+                Btn("DECO[G]", 46f, (sideLightsOn || topLightsOn) ? btnAmberStyle : btnOffStyle, ToggleSideLights);
+                Btn("TOP[T]", 40f, topLightsOn ? btnAmberStyle : btnOffStyle, ToggleTopLights);
+                Btn("CAB[I]", 40f, bus.CabinLightsOn ? btnOnStyle : btnOffStyle, bus.ToggleCabinLights);
+                Btn("WPR[K]", 42f, bus.WipersOn ? btnOnStyle : btnOffStyle, bus.ToggleWipers);
+                Btn("PAS[O]", 44f, bus.DoorOpen ? btnOnStyle : btnOffStyle, bus.ToggleDoor);
+                Btn("DRV[F]", 42f, driverDoorOpen ? btnOnStyle : btnOffStyle, ToggleDriverDoor);
+                Btn("WIN", 30f, driverWindowOpen ? btnOnStyle : btnOffStyle, ToggleDriverWindow);
+                Btn("BAY[Y]", 44f, bus.LuggageOpen ? btnOnStyle : btnOffStyle, bus.ToggleLuggage);
+                Btn("PRK[P]", 42f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
+                Btn($"RET:{bus.RetarderStage}", 38f, bus.RetarderStage > 0 ? btnAmberStyle : btnOffStyle, bus.CycleRetarder);
+                Btn("LKA", 32f, bus.laneKeepAssistEnabled ? btnOnStyle : btnOffStyle, bus.ToggleLaneKeepAssist);
+                Btn("SKY[B]", 40f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
+                Btn("HRN[H]", 42f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
+                Btn("RAD[N]", 42f, (dashScreens != null && dashScreens.IsRadioOn) ? btnOnStyle : btnOffStyle, CycleRadioStation);
+                Btn(bus.IsManualGear ? "MAN" : "AUTO", 36f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
+                Btn(playerOnFoot ? "BOARD" : "WALK", 46f, playerOnFoot ? btnOnStyle : btnAmberStyle, () => EnaDriverWalkController.Instance?.ToggleOnFoot());
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
+                {
+                    var actGar = KenyaServiceGarageZone.ActivePlayerGarage;
+                    Btn("GAR", 34f, actGar != null ? btnOnStyle : btnOffStyle, () =>
+                    {
+                        if (actGar != null) EnaCoachUpgradeAndEconomy.Instance?.OpenGarage(actGar);
+                        else EnaCoachUpgradeAndEconomy.Instance?.RouteToNearestGarage();
+                    });
+                    Btn("JOBS[F9]", 54f, jobBoardOpen ? btnOnStyle : btnAmberStyle, ToggleJobBoard);
+                    Btn("MAP[M]", 48f, btnAmberStyle, () => { jobBoardOpen = false; IsJobBoardOpenStatic = false; EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap(); });
+                }
             }
 
-            GUIStyle ltStyle = bus.LightStage == 2 ? btnOnStyle : (bus.LightStage == 1 ? btnAmberStyle : btnOffStyle);
-            GUIStyle engStyle = bus.EngineRunning ? btnOnStyle : (bus.IsCranking ? btnAmberStyle : btnWarnStyle);
-            Btn("ENG[U]", 50f, engStyle, bus.ToggleEngineIgnition);
-            Btn("CAM[C]", 48f, btnOffStyle, () => SetCameraMode(cameraMode + 1));
-            Btn("LOOK", 42f, ets2MouseLook ? btnOnStyle : btnOffStyle, () => SetMouseLookEnabled(!ets2MouseLook));
-            Btn("MIR[F2]", 52f, showEts2MirrorHud ? btnOnStyle : btnOffStyle, ToggleMirrorHud);
-            Btn($"LT:{ltLabel}", 54f, ltStyle, bus.ToggleHeadlights);
-            Btn("◄[Q]", 36f, (bus.IndicatorState == -1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == -1 ? btnOnStyle : btnOffStyle), bus.ToggleLeftSignal);
-            Btn("►[E]", 36f, (bus.IndicatorState == 1 && bus.BlinkPhaseOn) ? btnAmberStyle : (bus.IndicatorState == 1 ? btnOnStyle : btnOffStyle), bus.ToggleRightSignal);
-            Btn("HAZ[Z]", 46f, (bus.HazardsActive && bus.BlinkPhaseOn) ? btnWarnStyle : (bus.HazardsActive ? btnAmberStyle : btnOffStyle), bus.ToggleHazards);
-            Btn("DECO[G]", 52f, (sideLightsOn || topLightsOn) ? btnAmberStyle : btnOffStyle, ToggleSideLights);
-            Btn("TOP[T]", 46f, topLightsOn ? btnAmberStyle : btnOffStyle, ToggleTopLights);
-            Btn("CAB[I]", 46f, bus.CabinLightsOn ? btnOnStyle : btnOffStyle, bus.ToggleCabinLights);
-            Btn("WPR[K]", 48f, bus.WipersOn ? btnOnStyle : btnOffStyle, bus.ToggleWipers);
-            Btn("PAS[O]", 48f, bus.DoorOpen ? btnOnStyle : btnOffStyle, bus.ToggleDoor);
-            Btn("DRV[F]", 46f, driverDoorOpen ? btnOnStyle : btnOffStyle, ToggleDriverDoor);
-            Btn("WIN", 36f, driverWindowOpen ? btnOnStyle : btnOffStyle, ToggleDriverWindow);
-            Btn("BAY[Y]", 48f, bus.LuggageOpen ? btnOnStyle : btnOffStyle, bus.ToggleLuggage);
-            Btn("PRK[P]", 48f, bus.ParkingBrakeOn ? btnWarnStyle : btnOffStyle, bus.ToggleParkingBrake);
-            Btn($"RET:{bus.RetarderStage}", 44f, bus.RetarderStage > 0 ? btnAmberStyle : btnOffStyle, bus.CycleRetarder);
-            Btn("LKA[F8]", 52f, bus.laneKeepAssistEnabled ? btnOnStyle : btnOffStyle, bus.ToggleLaneKeepAssist);
-            Btn($"SKY[B]", 46f, lightingPreset > 0 ? btnAmberStyle : btnOffStyle, CycleLightingTime);
-            Btn("HRN[H]", 48f, btnOffStyle, () => GetComponent<VolvoBusAudioDriver>()?.PlayRealAirHorn());
-            Btn("RAD[N]", 48f, (dashScreens != null && dashScreens.IsRadioOn) ? btnOnStyle : btnOffStyle, CycleRadioStation);
-            Btn(bus.IsManualGear ? "MAN" : "AUTO", 40f, bus.IsManualGear ? btnAmberStyle : btnOnStyle, bus.ToggleAutoManualGear);
-            if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
-            {
-                Btn("JOBS[F9]", 58f, jobBoardOpen ? btnOnStyle : btnAmberStyle, ToggleJobBoard);
-                Btn("MAP[M]", 52f, btnAmberStyle, () => { jobBoardOpen = false; IsJobBoardOpenStatic = false; EnaCoachKenyaMapBridge.Instance?.ToggleKenyaRouteMap(); });
-            }
+            EnaCoachUpgradeAndEconomy.Instance?.DrawModalsAndAdvisor(panelStyle, btnOffStyle, btnOnStyle, btnAmberStyle, btnWarnStyle);
+            EnaDriverWalkController.Instance?.DrawOnFootHud(panelStyle, btnAmberStyle, btnOffStyle);
         }
 
         private void DrawBigEts2HudGps()
         {
-            if (dashScreens == null || dashScreens.GpsTexture == null || jobBoardOpen) return;
+            if (dashScreens == null || dashScreens.GpsTexture == null || jobBoardOpen || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic) return;
             if (KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance != null &&
                 KenyaStreetSim.NairobiHub.EnaCoachNairobiHubBridge.Instance.IsMapMenuOpen) return;
 
@@ -2380,9 +2423,10 @@ namespace KenyaStreetSim
                 var job = jobs[i];
                 if (jobFilterHub >= 0 && job.startHub != jobFilterHub) continue;
                 bool active = KenyaEts2JobBoard.HasActiveJob && KenyaEts2JobBoard.ActiveJob.code == job.code;
+                string cargoTag = KenyaRegionalParcelCatalog.GetHubSpecialtyTag(job.startHub);
                 GUI.Box(new Rect(0f, cy, contentRect.width, rowH),
                     $"<size=13><color=#42D8FF><b>[{job.code}]</b></color>  <b>{job.title}</b>   <color=#FFD24A>DEP {job.departureTime}</color></size>\n" +
-                    $"<size=11><color=#C8DCF0>{job.corridor}  •  ~{job.approxKm:0} km  •  {job.passengers} PAX + {job.parcels} PARCELS</color></size>",
+                    $"<size=10><color=#C8DCF0>{job.corridor}  •  ~{job.approxKm:0} km  •  {job.passengers} PAX + {job.parcels} PARCELS (<color=#FFE066>{cargoTag}</color>)</color></size>",
                     panelStyle);
                 GUI.Label(new Rect(contentRect.width - 310f, cy + 14f, 118f, 26f),
                     $"<size=14><color=#42FF7A><b>KES {job.payoutKes:N0}</b></color></size>", panelStyle);

@@ -100,21 +100,28 @@ namespace KenyaStreetSim
             ActiveJob = job;
             HasActiveJob = true;
             KenyaWorldPortalManager.SaveCurrentRoute(KenyaRouteCatalog.CustomRouteId, job.startHub, job.endHub);
+            EnaDriverWalkController.Instance?.BoardBus();
+            EnaCoachUpgradeAndEconomy.Instance?.CloseAllModals();
+            BusStageZone.ClearActiveInsideStage();
+            EnaDashScreensRenderer.ActiveNavigator?.ClearTemporaryGpsTarget();
 
             var loop = StreetGameLoop.Instance;
             if (loop != null)
             {
                 loop.SelectCustomTownRoute(job.startHub, job.endHub, moveToStartIfRunning: true);
+                BusStageZone.ClearActiveInsideStage();
                 EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
                 EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
+                EnaCoachUpgradeAndEconomy.Instance?.RefreshCurrentManifestForActiveHub();
                 var bridge = EnaCoachKenyaMapBridge.Instance;
                 if (bridge != null && bridge.bus != null)
                 {
                     bridge.bus.SetParkedInStationEngineOff();
+                    string cargoTag = KenyaRegionalParcelCatalog.GetHubSpecialtyTag(job.startHub);
                     bridge.ShowDiscoveryBanner(
                         $"JOB {job.code}: {job.title}",
-                        $"Payout KES {job.payoutKes:N0} • Open Door [O] & Bay [Y] to board • Start Engine [U]",
-                        6.0f);
+                        $"Pay KES {job.payoutKes:N0} on arrival • Cargo: {cargoTag} • [O] Door [Y] Bay [U] Engine",
+                        6.2f);
                 }
             }
             EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();

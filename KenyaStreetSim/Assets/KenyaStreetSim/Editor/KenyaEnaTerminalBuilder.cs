@@ -125,6 +125,8 @@ namespace KenyaStreetSim.Editor
                 cachedSeatedPax[i] = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/KenyaStreetSim/Resources/RealHumans/Kenya_Pax_Seated_{i}.glb");
 
             EnsurePlateMaterials();
+            var parcelLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            KenyaRegionalParcelCatalog.EditorMaterialFactory = (key, col, sm, mt) => MakeMat("KParcel_" + key, parcelLit, col, sm, mt);
         }
 
         private static void EnsurePlateMaterials()
@@ -521,36 +523,47 @@ namespace KenyaStreetSim.Editor
             Vector3 bay1 = new(-1.2f, 0.12f, 18.5f);
             BuildNeonGreenPlayerBay(root, zone, depAnchor, bay1, halfW: 2.15f, halfL: 7.45f, matBayPad, matNeonGreen);
 
-            // 5 Neatly Parked Twin ENA Coach Marcopolo G7 Buses (exact copies of player's bus, DIFFERENT Kenyan number plates!)
+            // 4 Neatly Parked Twin ENA Coach Marcopolo G7 Buses (exact copies of player's bus, DIFFERENT Kenyan number plates!)
             // Row A (platform departure line) — 4m gap between each coach, flush beside boarding curb!
             SpawnSisterEnaCoach(root, "SisterENA_Bay2", new Vector3(-1.2f, 0.10f,   0.5f), 0f, addCollider: true, out _);
             SpawnSisterEnaCoach(root, "SisterENA_Bay3", new Vector3(-1.2f, 0.10f, -17.5f), 0f, addCollider: true, out _);
             SpawnSisterEnaCoach(root, "SisterENA_Bay4", new Vector3(-1.2f, 0.10f, -35.5f), 0f, addCollider: true, out _);
-            // Row C (outer VIP holding bays tucked neatly along the central planter, 100% clear of GateIN & GateOUT!)
+            // Row C (outer VIP holding bay tucked neatly along the central planter, 100% clear of GateIN & GateOUT!)
             SpawnSisterEnaCoach(root, "SisterENA_Bay5", new Vector3(17.8f, 0.10f,  -9.0f), 0f, addCollider: true, out _);
-            SpawnSisterEnaCoach(root, "SisterENA_Bay6", new Vector3(17.8f, 0.10f,   9.0f), 0f, addCollider: true, out _);
 
-            // 1 Live Animated One-Way Departing/Arriving Twin G7 Shuttle in outer boulevard lane (X = +12.2, spins real wheels, yields 19m!)
-            var shuttleA = SpawnSisterEnaCoach(root, "SisterENA_LiveShuttle_A", new Vector3(12.2f, 0.10f, -38.0f), 0f, addCollider: false, out Transform[] shuttleWheels);
-            if (shuttleA != null)
+            // 2 Staggered Live Animated Twin G7 Shuttles (one arriving in GateIN while the other departs out GateOUT — 6 twins total per flagship!)
+            Vector3[] shuttleLoop =
             {
-                var sh = shuttleA.AddComponent<EnaTerminalBusShuttle>();
-                sh.localWaypoints = new[]
-                {
-                    new Vector3(12.2f, 0.10f, -38.0f),
-                    new Vector3(12.2f, 0.10f,  -2.0f),
-                    new Vector3(12.2f, 0.10f,  36.0f),
-                };
-                sh.cruiseSpeedMs = 3.8f;
+                new(34.0f, 0.10f, -82.0f), // 0: Highway south approach
+                new(32.0f, 0.10f, -40.0f), // 1: SlipLane_IN turn-in
+                new(21.0f, 0.10f, -33.0f), // 2: GateIN arch
+                new(11.8f, 0.10f, -24.0f), // 3: Boulevard south entry
+                new(11.8f, 0.10f,  -4.0f), // 4: Staging bay pause
+                new(11.8f, 0.10f,  22.0f), // 5: Rolling past BAY 1 toward GateOUT
+                new(21.0f, 0.10f,  33.0f), // 6: GateOUT arch
+                new(32.0f, 0.10f,  44.0f), // 7: SlipLane_OUT merge
+                new(34.0f, 0.10f,  86.0f), // 8: Highway north exit (loops cleanly to 0)
+            };
+            void AttachShuttle(string nm, int startWp, float phaseSec)
+            {
+                var go = SpawnSisterEnaCoach(root, nm, shuttleLoop[startWp], 0f, addCollider: false, out Transform[] wheels);
+                if (go == null) return;
+                var sh = go.AddComponent<EnaTerminalBusShuttle>();
+                sh.localWaypoints = shuttleLoop;
+                sh.startWaypointIndex = startWp;
+                sh.bayPauseWaypointIndex = 4;
+                sh.cruiseSpeedMs = 4.6f;
                 sh.bayPauseSeconds = 12.0f;
-                sh.phaseOffsetSeconds = 2.0f;
+                sh.phaseOffsetSeconds = phaseSec;
                 sh.oneWayLoop = true;
-                sh.wheelVisuals = shuttleWheels;
+                sh.wheelVisuals = wheels;
                 sh.wheelRadius = 0.52f;
             }
+            AttachShuttle("SisterENA_LiveShuttle_Depart", startWp: 4, phaseSec: 1.5f);
+            AttachShuttle("SisterENA_LiveShuttle_Arrive", startWp: 1, phaseSec: 1.0f);
 
-            // Standing waiting commuters + hi-vis luggage/parcel loader neatly on platform beside Bay 1!
-            WireCommutersAndLoader(root, zone, hubIdx, platformX: -4.2f, bayZ: 18.5f, count: 6, matParcel, spawnPedestrian, tintLoaderVest);
+            // Standing waiting commuters, Station Manager + regional parcels, Bus Washer, talking pairs & strollers!
+            WireCommutersAndLoader(root, zone, hubIdx, hub.tier, flagship: true, platformX: -4.2f, bayZ: 18.5f, count: 6, spawnPedestrian);
 
             // GIGANTIC 41m-wide flared, subdivided, elevation-conforming IN & OUT slip-lanes flush to highway edge!
             BuildCustomTerminalSlipLane(root, "SlipLane_IN",  20.6f, 48.0f, -47.5f, -18.5f, -55.0f, -14.0f, matTarmac);
@@ -639,7 +652,7 @@ namespace KenyaStreetSim.Editor
                 Sign("BayLbl_2", root, "BAY 2\nENA COACH", new Vector3(-2.85f, 0.49f, -11.0f), new Vector2(3.6f, 1.1f), 2.0f, Color.white, Quaternion.Euler(90f, -90f, 0f));
             }
 
-            WireCommutersAndLoader(root, zone, hubIdx, platformX: -4.4f, bayZ: 10.5f, count: 4, matParcel, spawnPedestrian, tintLoaderVest);
+            WireCommutersAndLoader(root, zone, hubIdx, hub.tier, flagship: false, platformX: -4.4f, bayZ: 10.5f, count: 4, spawnPedestrian);
 
             // Continuous gigantic 76m-wide flared drive-through apron flush to the highway edge!
             BuildCustomTerminalSlipLane(root, "SlipLane_Apron", 13.8f, 44.0f, -31.5f, 31.5f, -38.0f, 38.0f, matTarmac);
@@ -713,16 +726,25 @@ namespace KenyaStreetSim.Editor
         }
 
         private static void WireCommutersAndLoader(
-            Transform root, BusStageZone zone, int hubIdx, float platformX, float bayZ, int count,
-            Material matParcel,
-            Func<Transform, string, Vector3, float, int, KenyaPedestrianAI> spawnPedestrian,
-            Action<Transform> tintLoaderVest)
+            Transform root, BusStageZone zone, int hubIdx, KenyaNetworkData.TownTier tier, bool flagship,
+            float platformX, float bayZ, int count,
+            Func<Transform, string, Vector3, float, int, KenyaPedestrianAI> spawnPedestrian)
         {
             if (spawnPedestrian == null) return;
+            var urpLit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            var matMgrNavy   = MakeMat("ENA_Mgr_Navy",    urpLit, new Color(0.08f, 0.14f, 0.30f, 1f), 0.22f, 0.04f);
+            var matMgrPants  = MakeMat("ENA_Mgr_Pants",   urpLit, new Color(0.10f, 0.11f, 0.14f, 1f), 0.18f, 0.02f);
+            var matClipBoard = MakeMat("ENA_Mgr_Board",   urpLit, new Color(0.32f, 0.20f, 0.10f, 1f), 0.26f, 0.02f);
+            var matPaper     = MakeMat("ENA_Mgr_Paper",   urpLit, new Color(0.95f, 0.96f, 0.94f, 1f), 0.14f, 0.00f);
+            var matWashCyan  = MakeMat("ENA_Washer_Cyan", urpLit, new Color(0.06f, 0.56f, 0.80f, 1f), 0.24f, 0.02f);
+            var matFoamWhite = MakeMat("ENA_Wash_Foam",   urpLit, new Color(0.96f, 0.98f, 1.00f, 1f), 0.32f, 0.00f);
+
             var list = new KenyaPedestrianAI[count];
             for (int c = 0; c < count; c++)
             {
-                float zOff = Mathf.Lerp(-6.0f, 6.0f, count > 1 ? c / (float)(count - 1) : 0.5f);
+                float zOff = Mathf.Lerp(-6.0f, 6.2f, count > 1 ? c / (float)(count - 1) : 0.5f);
+                // Leave a clean pocket around Station Manager (zOff ~ 1.4)
+                if (Mathf.Abs(zOff - 1.2f) < 1.1f) zOff += (zOff >= 1.2f ? 1.3f : -1.3f);
                 var ped = spawnPedestrian(root, $"StationPax_{hubIdx}_{c}", new Vector3(platformX, 0.47f, bayZ + zOff), 90f, hubIdx * 13 + c);
                 ped.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
                 ped.stageIndex = hubIdx;
@@ -730,13 +752,134 @@ namespace KenyaStreetSim.Editor
             }
             zone.waitingCommuters = list;
 
-            var loader = spawnPedestrian(root, $"StationLoader_{hubIdx}", new Vector3(platformX + 0.55f, 0.47f, bayZ + 4.8f), 90f, hubIdx * 19 + 3);
-            loader.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
-            zone.luggageHelper = loader.transform;
-            tintLoaderVest?.Invoke(loader.transform);
+            // 1. Station Manager (navy uniform, clipboard, opaque double-sided badge, stepped cleanly back from curb & lifted bay door!)
+            var manager = spawnPedestrian(root, $"StationManager_{hubIdx}", new Vector3(platformX - 0.10f, 0.47f, bayZ + 1.4f), 90f, hubIdx * 19 + 3);
+            manager.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+            TintCharacterUniform(manager.transform, matMgrNavy, matMgrPants);
+            var mgrTag = manager.gameObject.AddComponent<EnaStationManagerTag>();
+            mgrTag.stage = zone;
+            zone.stationManager = mgrTag;
+            zone.luggageHelper = manager.transform;
 
-            var pBox = Box($"BayParcel_{hubIdx}", root, new Vector3(platformX + 0.1f, 0.69f, bayZ + 3.9f), new Vector3(0.56f, 0.42f, 0.48f), matParcel, collider: false);
-            zone.parcelProp = pBox.transform;
+            var clip = new GameObject("ManagerClipboard").transform;
+            clip.SetParent(manager.transform, false);
+            clip.localPosition = new Vector3(0.24f, 1.12f, 0.30f);
+            clip.localRotation = Quaternion.Euler(42f, -14f, 0f);
+            var cb = Box("Board", clip, Vector3.zero, new Vector3(0.22f, 0.30f, 0.02f), matClipBoard, collider: false);
+            cb.isStatic = false;
+            var cp = Box("Paper", clip, new Vector3(0f, 0f, -0.014f), new Vector3(0.18f, 0.25f, 0.008f), matPaper, collider: false);
+            cp.isStatic = false;
+
+            var badgeBg = Box("StationMgrLbl_Bg", manager.transform, new Vector3(0f, 2.08f, 0f), new Vector3(1.68f, 0.26f, 0.028f), matMgrNavy, collider: false);
+            badgeBg.isStatic = false;
+            Sign("StationMgrLbl_F", manager.transform, "STATION MANAGER", new Vector3(0f, 2.08f,  0.020f), new Vector2(1.62f, 0.24f), 1.25f, new Color(1f, 0.88f, 0.24f), Quaternion.Euler(0f, 180f, 0f));
+            Sign("StationMgrLbl_B", manager.transform, "STATION MANAGER", new Vector3(0f, 2.08f, -0.020f), new Vector2(1.62f, 0.24f), 1.25f, new Color(1f, 0.88f, 0.24f), Quaternion.identity);
+
+            // 2. Authentic Regional Kenyan Parcel Pile + carryable suitcase & signature regional parcel!
+            var catalog = KenyaRegionalParcelCatalog.GetHubCatalog(hubIdx);
+            var pile = new GameObject($"RegionalParcelPile_{hubIdx}").transform;
+            pile.SetParent(root, false);
+            pile.localPosition = new Vector3(platformX - 0.35f, 0.47f, bayZ - 0.55f);
+            Vector2[] pileOffsets = { new(0f, 0f), new(-0.55f, 0.52f), new(0.08f, -0.68f), new(-0.62f, -0.28f), new(-0.22f, 0.96f) };
+            for (int i = 0; i < catalog.Length && i < pileOffsets.Length; i++)
+            {
+                var prop = KenyaRegionalParcelCatalog.BuildCargoProp(catalog[i].kind, pile, $"RegCargo_{i}_{catalog[i].kind}", scale: 0.96f);
+                prop.transform.localPosition = new Vector3(pileOffsets[i].x, 0f, pileOffsets[i].y);
+                prop.transform.localRotation = Quaternion.Euler(0f, (hubIdx * 29 + i * 47) % 360, 0f);
+            }
+            zone.regionalParcelPile = pile;
+
+            var suit = KenyaRegionalParcelCatalog.BuildCargoProp(KenyaRegionalParcelCatalog.CargoKind.Suitcase, root, $"BaySuitcase_{hubIdx}", scale: 0.90f);
+            suit.transform.localPosition = new Vector3(platformX + 0.14f, 0.47f, bayZ + 2.45f);
+            suit.transform.localRotation = Quaternion.Euler(0f, 18f, 0f);
+            zone.luggageProp = suit.transform;
+
+            var heroKind = catalog.Length > 0 ? catalog[0].kind : KenyaRegionalParcelCatalog.CargoKind.CourierCarton;
+            var pHero = KenyaRegionalParcelCatalog.BuildCargoProp(heroKind, root, $"BayParcel_{hubIdx}", scale: 0.92f);
+            pHero.transform.localPosition = new Vector3(platformX + 0.14f, 0.47f, bayZ + 0.70f);
+            zone.parcelProp = pHero.transform;
+
+            // 3. Major/Flagship/Regional Station Bus Washer (cyan coveralls + soapy bucket right ahead of BAY 1 curb!)
+            bool isMajor = flagship || tier == KenyaNetworkData.TownTier.MajorCity || tier == KenyaNetworkData.TownTier.RegionalHub;
+            if (isMajor)
+            {
+                var washer = spawnPedestrian(root, $"BusWasher_{hubIdx}", new Vector3(-2.15f, 0.10f, bayZ + 10.1f), 125f, hubIdx * 23 + 7);
+                washer.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;
+                TintCharacterUniform(washer.transform, matWashCyan, matWashCyan);
+                var wAi = washer.gameObject.AddComponent<EnaStationWasherAI>();
+                wAi.pedAi = washer;
+                wAi.homeLocalPos = washer.transform.localPosition;
+                wAi.homeLocalRot = washer.transform.localRotation;
+                zone.busWasher = wAi;
+
+                var bucket = new GameObject($"WashBucket_{hubIdx}").transform;
+                bucket.SetParent(root, false);
+                bucket.localPosition = new Vector3(-2.68f, 0.10f, bayZ + 10.55f);
+                var bk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                bk.name = "BucketBody";
+                Object.DestroyImmediate(bk.GetComponent<Collider>());
+                bk.transform.SetParent(bucket, false);
+                bk.transform.localPosition = new Vector3(0f, 0.18f, 0f);
+                bk.transform.localScale = new Vector3(0.36f, 0.18f, 0.36f);
+                var bkr = bk.GetComponent<Renderer>(); bkr.sharedMaterial = matWashCyan; bkr.shadowCastingMode = ShadowCastingMode.Off;
+                var fm = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                fm.name = "BucketFoam";
+                Object.DestroyImmediate(fm.GetComponent<Collider>());
+                fm.transform.SetParent(bucket, false);
+                fm.transform.localPosition = new Vector3(0f, 0.36f, 0f);
+                fm.transform.localScale = new Vector3(0.32f, 0.03f, 0.32f);
+                var fmr = fm.GetComponent<Renderer>(); fmr.sharedMaterial = matFoamWhite; fmr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            // 4. Living Station Crowd: Talking pairs + arriving/departing strollers strictly on raised platform (clear of bus lane!)
+            float talkX = flagship ? -6.1f : -5.15f;
+            float[] talkZs = flagship ? new[] { -2.5f, 10.5f } : (isMajor ? new[] { -1.8f } : Array.Empty<float>());
+            for (int p = 0; p < talkZs.Length; p++)
+            {
+                var tA = spawnPedestrian(root, $"StationTalker_{hubIdx}_{p}A", new Vector3(talkX, 0.47f, talkZs[p] - 0.52f), 0f, hubIdx * 41 + p * 2);
+                var tB = spawnPedestrian(root, $"StationTalker_{hubIdx}_{p}B", new Vector3(talkX, 0.47f, talkZs[p] + 0.52f), 180f, hubIdx * 41 + p * 2 + 1);
+                tA.mode = KenyaPedestrianAI.BehaviorMode.StationTalking;
+                tB.mode = KenyaPedestrianAI.BehaviorMode.StationTalking;
+            }
+
+            float strollX = flagship ? -5.35f : -4.90f;
+            (float z0, float z1)[] strollSegs = flagship
+                ? new[] { (-30.0f, -8.0f), (-4.0f, 15.0f), (12.0f, 33.0f) }
+                : (isMajor ? new[] { (-18.0f, -1.0f), (2.0f, 19.0f) } : new[] { (-14.0f, 14.0f) });
+            for (int s = 0; s < strollSegs.Length; s++)
+            {
+                float zMid = Mathf.Lerp(strollSegs[s].z0, strollSegs[s].z1, 0.25f + (s % 2) * 0.4f);
+                var st = spawnPedestrian(root, $"StationStroller_{hubIdx}_{s}", new Vector3(strollX, 0.47f, zMid), 0f, hubIdx * 53 + s);
+                st.mode = KenyaPedestrianAI.BehaviorMode.StationStroller;
+                st.walkSpeed = 1.25f + (s % 3) * 0.14f;
+                st.pointA = root.TransformPoint(new Vector3(strollX, 0.47f, strollSegs[s].z0));
+                st.pointB = root.TransformPoint(new Vector3(strollX, 0.47f, strollSegs[s].z1));
+            }
+        }
+
+        private static void TintCharacterUniform(Transform charRoot, Material matTop, Material matBottom)
+        {
+            foreach (var r in charRoot.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                string rn = r.name.ToLowerInvariant();
+                var mats = r.sharedMaterials;
+                bool changed = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == null) continue;
+                    string mn = mats[m].name.ToLowerInvariant();
+                    if (mn.Contains("skin") || mn.Contains("hair") || mn.Contains("eye") || mn.Contains("teeth")) continue;
+                    if (mn.Contains("cloth") || mn.Contains("shirt") || mn.Contains("jacket") || mn.Contains("pant") ||
+                        mn.Contains("trouser") || mn.Contains("suit") || mn.Contains("vest") || mn.Contains("bot") || mn.Contains("top"))
+                    {
+                        bool isLeg = rn.Contains("leg") || rn.Contains("pant") || mn.Contains("bot") || mn.Contains("pant") || mn.Contains("trouser");
+                        mats[m] = isLeg ? matBottom : matTop;
+                        changed = true;
+                    }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
         }
 
         private static void BuildGateArch(Transform root, string name, float x, float z, float clearWidth, string label, Material matBeam, Material matSteel)

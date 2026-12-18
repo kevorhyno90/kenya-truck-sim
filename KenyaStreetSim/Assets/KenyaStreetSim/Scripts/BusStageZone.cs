@@ -37,6 +37,21 @@ namespace KenyaStreetSim
         public Transform luggageHelper;
         public Transform luggageProp;
         public Transform parcelProp;
+        public EnaStationWasherAI busWasher;
+        public EnaStationManagerTag stationManager;
+        public Transform regionalParcelPile;
+
+        public KenyaRegionalParcelCatalog.ParcelManifest ActiveManifest { get; private set; }
+        public int LastAlightedCount => Mathf.Max(1, plannedAlightCount);
+
+        public void MarkManifestCollectedFromManager(KenyaRegionalParcelCatalog.ParcelManifest man)
+        {
+            ActiveManifest = man;
+            if (man != null) man.paidToParcelAccount = true;
+            parcelLoaded = true;
+            if (parcelProp != null) parcelProp.gameObject.SetActive(false);
+            if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(false);
+        }
 
         public bool IsCompleted { get; private set; }
         public bool IsCurrentActive { get; private set; }
@@ -57,6 +72,47 @@ namespace KenyaStreetSim
         {
             AllStages.Clear();
             ActiveInsideStage = null;
+        }
+
+        /// <summary>Clears cached ActiveInsideStage across all stations (called on teleport / job switch so GPS never reads a stale terminal!).</summary>
+        public static void ClearActiveInsideStage()
+        {
+            ActiveInsideStage = null;
+            for (int i = 0; i < AllStages.Count; i++)
+            {
+                if (AllStages[i] != null)
+                {
+                    AllStages[i].PlayerInside = false;
+                    AllStages[i].IsAlignedInAssignedBay = false;
+                }
+            }
+        }
+
+        public bool IsWorldPointInsideApron(Vector2 worldXZ)
+        {
+            Vector3 loc = transform.InverseTransformPoint(new Vector3(worldXZ.x, transform.position.y, worldXZ.y));
+            return Mathf.Abs(loc.x) <= 24.5f && Mathf.Abs(loc.z) <= 50.0f;
+        }
+
+        public static BusStageZone FindNearestStage(Vector2 worldXZ, float maxRadius, bool requireInsideApron = false)
+        {
+            BusStageZone best = null;
+            float bestSq = maxRadius * maxRadius;
+            for (int i = 0; i < AllStages.Count; i++)
+            {
+                var st = AllStages[i];
+                if (st == null) continue;
+                Vector3 p = st.transform.position;
+                float dx = worldXZ.x - p.x;
+                float dz = worldXZ.y - p.z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 <= bestSq && (!requireInsideApron || st.IsWorldPointInsideApron(worldXZ)))
+                {
+                    bestSq = d2;
+                    best = st;
+                }
+            }
+            return best;
         }
 
         /// <summary>Zero-allocation XZ check used by highway Lane-Keep Assist so steering yields smoothly near every station.</summary>
@@ -98,6 +154,7 @@ namespace KenyaStreetSim
         private bool luggageLoaded;
         private bool parcelLoaded;
         private bool handRaiseAnnounced;
+        private bool finalPayoutTriggered;
         private float doorPromptCooldown;
         private float helperAnimT;
         private KenyaPedestrianAI helperPedAi;
@@ -217,6 +274,8 @@ namespace KenyaStreetSim
             IsCurrentActive = active;
             BoardingProgress = 0f;
             PlayerInside = false;
+            IsAlignedInAssignedBay = false;
+            if (ActiveInsideStage == this) ActiveInsideStage = null;
             WaitingForDoorOpen = false;
             ReadyForDoorClose = false;
             boardingStarted = false;
@@ -224,16 +283,21 @@ namespace KenyaStreetSim
             luggageLoaded = false;
             parcelLoaded = false;
             handRaiseAnnounced = false;
+            finalPayoutTriggered = false;
+            ActiveManifest = null;
             LoaderRaisedHand = false;
             helperAnimT = 0f;
             alreadyAlighted = 0;
 
             if (beaconVisual != null) beaconVisual.localScale = beaconBaseScale;
+            if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(true);
             if (luggageHelper != null)
             {
                 luggageHelper.localPosition = helperHomeLocal;
                 luggageHelper.localRotation = helperHomeRot;
                 helperPedAi?.SetLoaderState(false, false, false, false);
+                var clip = luggageHelper.Find("ManagerClipboard");
+                if (clip != null) clip.gameObject.SetActive(true);
             }
             if (luggageProp != null)
             {
@@ -352,6 +416,9 @@ namespace KenyaStreetSim
             UpdateBayGuideColors();
 
             float pSpeed = GetPlayerSpeedKmh(vehicle);
+            if (PlayerInside && IsAlignedInAssignedBay && pSpeed < 2.0f && busWasher != null)
+                busWasher.BeginWash(playerTr, force: false, chargeFee: false);
+
             var doorSys = vehicle != null ? vehicle.GetComponent<KenyaVehicleDoorAndWipers>() : null;
             bool doorOpen = IsPlayerDoorOpen(doorSys);
             bool luggageOpen = IsPlayerLuggageOpen(doorSys);
@@ -462,15 +529,36 @@ namespace KenyaStreetSim
                 alightSpawnTimer = 0.25f;
                 helperAnimT = 0f;
                 luggageLoaded = false;
-                parcelLoaded = false;
                 handRaiseAnnounced = false;
+                finalPayoutTriggered = false;
                 LoaderRaisedHand = false;
 
+                var eco = EnaCoachUpgradeAndEconomy.Instance;
+                if (!isFinalTerminal)
+                {
+                    if (eco != null && eco.CurrentManifest != null && eco.CurrentManifest.originHub == stageIndex)
+                        ActiveManifest = eco.CurrentManifest;
+                    else
+                    {
+                        int seedOff = eco != null ? eco.TotalJobsCompleted : 0;
+                        ActiveManifest = KenyaRegionalParcelCatalog.GenerateManifest(stageIndex, seedOff);
+                        eco?.SetCurrentManifest(ActiveManifest);
+                    }
+                    parcelLoaded = ActiveManifest != null && ActiveManifest.paidToParcelAccount;
+                }
+                else
+                {
+                    parcelLoaded = false;
+                }
+
+                string parcelNote = (!isFinalTerminal && ActiveManifest != null)
+                    ? $" • STATION MANAGER: {ActiveManifest.shortSummary}"
+                    : "";
                 string statusMsg = isFinalTerminal
-                    ? $"FINAL TERMINAL {stageName.ToUpperInvariant()}: ALL {plannedAlightCount} PASSENGERS ALIGHTING TO COMPLETE JOURNEY!"
+                    ? $"FINAL TERMINAL {stageName.ToUpperInvariant()}: ALL {plannedAlightCount} PASSENGERS ALIGHTING!"
                     : (plannedAlightCount > 0
-                        ? $"{stageName.ToUpperInvariant()}: {plannedAlightCount} PAX ALIGHTING • FILLING {plannedBoardCount} EMPTY SEATS!"
-                        : $"{stageName.ToUpperInvariant()}: FILLING {plannedBoardCount} EMPTY SEATS + LOADING BAGS & PARCELS!");
+                        ? $"{stageName.ToUpperInvariant()}: {plannedAlightCount} PAX ALIGHTING • FILLING {plannedBoardCount} SEATS!"
+                        : $"{stageName.ToUpperInvariant()}: BOARDING {plannedBoardCount} PAX{parcelNote}");
                 ShowStagePrompt(statusMsg);
             }
 
@@ -482,7 +570,8 @@ namespace KenyaStreetSim
             else if (doorPromptCooldown <= 0f)
             {
                 doorPromptCooldown = 3.2f;
-                ShowStagePrompt("OPEN LUGGAGE BAY [Y]!", "Loader is waiting with suitcases & courier parcels!");
+                string pSum = ActiveManifest != null ? ActiveManifest.shortSummary : "regional parcels & suitcases";
+                ShowStagePrompt("OPEN LUGGAGE BAY [Y]!", $"STATION MANAGER waiting to load: {pSum}");
             }
 
             if (plannedAlightCount > 0 && alreadyAlighted < plannedAlightCount && BoardingProgress < 0.70f)
@@ -494,7 +583,7 @@ namespace KenyaStreetSim
                     alreadyAlighted++;
                     EnaCoachPassengerCrew.Instance?.AlightOnePassenger();
                     Vector3 doorPt = GetCoachDoorWorldPoint(playerTr, doorSys);
-                    Vector3 platformDest = transform.TransformPoint(new Vector3(-2.6f, 0.42f, Random.Range(-7.5f, 7.5f)));
+                    Vector3 platformDest = transform.TransformPoint(new Vector3(-4.8f, 0.48f, assignedBayLocalCenter.z + Random.Range(-7.0f, 7.0f)));
                     if (cabin != null)
                     {
                         cabin.DecrementOnboardOne();
@@ -503,13 +592,13 @@ namespace KenyaStreetSim
                     }
                     else if (waitingCommuters != null && waitingCommuters.Length > 0)
                     {
-                        // Reuse a waiting commuter to step out from the open door onto the terminal platform!
+                        // Reuse a waiting commuter to step out from the open door onto the terminal platform (without re-counting as boarding!)
                         var walker = waitingCommuters[(alreadyAlighted - 1) % waitingCommuters.Length];
                         if (walker != null)
                         {
                             walker.gameObject.SetActive(true);
                             walker.transform.position = doorPt;
-                            walker.BeginBoardingToDoor(platformDest);
+                            walker.BeginWalkingToPoint(platformDest, countAsBoarding: false);
                         }
                     }
                 }
@@ -535,6 +624,7 @@ namespace KenyaStreetSim
                 {
                     EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
                     EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
+                    if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(true);
                 }
                 else if (EnaCoachPassengerCrew.Instance != null)
                 {
@@ -563,6 +653,14 @@ namespace KenyaStreetSim
                 ReadyForDoorClose = true;
                 doorPromptCooldown = 0f;
                 KenyaStreetAudio.Instance?.PlayPickupBlip();
+                // At final destination, credit payout & open Trip Receipt the instant passengers finish getting off!
+                if (isFinalTerminal && !finalPayoutTriggered)
+                {
+                    finalPayoutTriggered = true;
+                    ReadyForDoorClose = false;
+                    helperPedAi?.SetLoaderState(false, false, false, false);
+                    CompleteBoarding();
+                }
             }
         }
 
@@ -589,7 +687,7 @@ namespace KenyaStreetSim
             Vector3 bayWorld = GetCoachLuggageBayWorldPoint(playerTr, doorSys);
             Vector3 bayLocal = transform.InverseTransformPoint(bayWorld);
             bayLocal.y = helperHomeLocal.y;
-            Vector3 bayStopLocal = bayLocal + (helperHomeLocal - bayLocal).normalized * 0.92f;
+            Vector3 bayStopLocal = bayLocal + (helperHomeLocal - bayLocal).normalized * 1.45f;
             bayStopLocal.y = helperHomeLocal.y;
             Vector3 parcelPickLocal = parcelProp != null
                 ? new Vector3(parcelHomeLocal.x + 0.35f, helperHomeLocal.y, parcelHomeLocal.z)
@@ -614,7 +712,7 @@ namespace KenyaStreetSim
                     EnaCoachPassengerCrew.Instance?.AddStowedCargoVisual(isParcel: false);
                     vehicle?.PulseBoardingSpring(0.45f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
-                    ShowStagePrompt("SUITCASES STOWED IN LUGGAGE BAY", "Loader fetching courier parcels...");
+                    ShowStagePrompt("SUITCASES STOWED IN LUGGAGE BAY", "STATION MANAGER fetching regional parcels...");
                 }
                 float f = (helperAnimT - 0.28f) / 0.16f;
                 MoveHelper(bayStopLocal, parcelPickLocal, f, carrying: false);
@@ -635,13 +733,33 @@ namespace KenyaStreetSim
                 {
                     parcelLoaded = true;
                     if (parcelProp != null) parcelProp.gameObject.SetActive(false);
+                    if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(false);
                     doorSys?.AddLoadedCargoItem(isParcel: true);
                     doorSys?.AddLoadedCargoItem(isParcel: true);
-                    EnaCoachPassengerCrew.Instance?.AddStowedCargoVisual(isParcel: true);
-                    EnaCoachPassengerCrew.Instance?.AddStowedCargoVisual(isParcel: true);
+                    var crew = EnaCoachPassengerCrew.Instance;
+                    if (ActiveManifest != null && ActiveManifest.lines.Count > 0)
+                    {
+                        if (crew != null)
+                        {
+                            for (int i = 0; i < ActiveManifest.lines.Count; i++)
+                                crew.AddRegionalCargoVisual(ActiveManifest.lines[i].item.kind);
+                        }
+                        if (!ActiveManifest.paidToParcelAccount)
+                        {
+                            ActiveManifest.paidToParcelAccount = true;
+                            EnaCoachUpgradeAndEconomy.Instance?.CreditParcelAccount(
+                                ActiveManifest.totalFeeKes, ActiveManifest.totalItems,
+                                ActiveManifest.originName, ActiveManifest.shortSummary);
+                        }
+                    }
+                    else
+                    {
+                        crew?.AddStowedCargoVisual(isParcel: true);
+                        crew?.AddStowedCargoVisual(isParcel: true);
+                        ShowStagePrompt("COURIER PARCELS STOWED!", "STATION MANAGER secured parcels inside under-floor bay!");
+                    }
                     vehicle?.PulseBoardingSpring(0.50f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
-                    ShowStagePrompt("COURIER PARCELS STOWED!", "All luggage secured inside under-floor bay!");
                 }
                 float f = (helperAnimT - 0.72f) / 0.14f;
                 Vector3 signalSpot = Vector3.Lerp(bayStopLocal, helperHomeLocal, 0.65f);
@@ -663,7 +781,7 @@ namespace KenyaStreetSim
                 {
                     handRaiseAnnounced = true;
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
-                    ShowStagePrompt("ALL CLEAR — BAGS & PARCELS LOADED!", "Close Door [O] & Luggage Bay [Y]!");
+                    ShowStagePrompt("ALL CLEAR — BAGS & PARCELS LOADED!", "STATION MANAGER signals go — close Door [O] & Bay [Y]!");
                 }
             }
         }
@@ -677,6 +795,8 @@ namespace KenyaStreetSim
             if (dir.sqrMagnitude > 0.005f)
                 luggageHelper.localRotation = Quaternion.Slerp(luggageHelper.localRotation, Quaternion.LookRotation(dir.normalized, Vector3.up), Time.deltaTime * 10f);
             helperPedAi?.SetLoaderState(active: true, walking: true, carrying: carrying, raiseHandAllClear: false);
+            var clip = luggageHelper != null ? luggageHelper.Find("ManagerClipboard") : null;
+            if (clip != null && clip.gameObject.activeSelf) clip.gameObject.SetActive(false);
         }
 
         public void CompleteBoarding()
@@ -687,7 +807,7 @@ namespace KenyaStreetSim
             BoardingProgress = 1f;
             UpdateVisualTint();
 
-            if (waitingCommuters != null)
+            if (!finalPayoutTriggered && waitingCommuters != null)
             {
                 for (int i = 0; i < waitingCommuters.Length; i++)
                     if (waitingCommuters[i] != null) waitingCommuters[i].TriggerBoardCelebration();

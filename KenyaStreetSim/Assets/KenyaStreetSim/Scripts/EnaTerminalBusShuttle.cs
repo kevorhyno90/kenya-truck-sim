@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 #pragma warning disable IDE0130
@@ -7,15 +8,20 @@ namespace KenyaStreetSim
     /// <summary>
     /// Lightweight terminal yard shuttle controller for live arriving/departing sister ENA Coach buses
     /// inside each of the 6 flagship ETS2-style mega-terminals (Nairobi, Mombasa, Kisii, Migori, Kisumu, Busia).
-    /// Smoothly glides forward along its drive-through lane with spinning wheels, yields to the player's
-    /// coach within 19 m, and sleeps with zero CPU cost when the player is &gt; 170 m away.
+    /// Smoothly glides in through GateIN, pauses at staging, and departs through GateOUT with spinning wheels,
+    /// yields strictly to hazards ahead (player coach 19 m, walking driver 12 m, sibling shuttle 19 m),
+    /// conforms to road elevation outside the terminal slab, and sleeps when the player is &gt; 170 m away.
     /// </summary>
     public sealed class EnaTerminalBusShuttle : MonoBehaviour
     {
+        public static readonly List<EnaTerminalBusShuttle> All = new(16);
+
         public Vector3[] localWaypoints;
-        public float cruiseSpeedMs = 3.8f;
+        public float cruiseSpeedMs = 4.2f;
         public float bayPauseSeconds = 12.0f;
         public float phaseOffsetSeconds = 0f;
+        public int bayPauseWaypointIndex = 1;
+        public int startWaypointIndex = 0;
         public bool oneWayLoop = false;
         public Transform[] wheelVisuals;
         public float wheelRadius = 0.52f;
@@ -25,6 +31,14 @@ namespace KenyaStreetSim
         private float currentSpeed;
         private bool initialized;
         private bool waitingToRespawn;
+        private Renderer[] cachedRenderers;
+        private bool renderersVisible = true;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => All.Clear();
+
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() { All.Remove(this); }
 
         private void Start()
         {
@@ -33,13 +47,53 @@ namespace KenyaStreetSim
                 enabled = false;
                 return;
             }
-            transform.localPosition = localWaypoints[0];
-            Vector3 dir = localWaypoints[1] - localWaypoints[0];
+            cachedRenderers = GetComponentsInChildren<Renderer>(true);
+            int sIdx = Mathf.Clamp(startWaypointIndex, 0, localWaypoints.Length - 1);
+            int nIdx = (sIdx + 1) % localWaypoints.Length;
+            transform.localPosition = localWaypoints[sIdx];
+            Vector3 dir = localWaypoints[nIdx] - localWaypoints[sIdx];
             dir.y = 0f;
             if (dir.sqrMagnitude > 0.01f) transform.localRotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
-            wpIdx = 1;
+            wpIdx = nIdx;
             pauseTimer = Mathf.Max(0.5f, phaseOffsetSeconds);
+            ConformToRoadHeight();
             initialized = true;
+        }
+
+        private void SetVisible(bool vis)
+        {
+            if (renderersVisible == vis || cachedRenderers == null) return;
+            renderersVisible = vis;
+            for (int i = 0; i < cachedRenderers.Length; i++)
+                if (cachedRenderers[i] != null) cachedRenderers[i].enabled = vis;
+        }
+
+        private void ConformToRoadHeight()
+        {
+            Vector3 lp = transform.localPosition;
+            if (lp.x > 21.5f)
+            {
+                Vector3 wp = transform.parent.TransformPoint(lp);
+                float roadY = KenyaNetworkData.GetElevationAt(wp.x, wp.z) + 0.04f;
+                wp.y = Mathf.Lerp(wp.y, roadY, 0.35f);
+                transform.localPosition = transform.parent.InverseTransformPoint(wp);
+            }
+            else if (Mathf.Abs(lp.y - 0.10f) > 0.005f)
+            {
+                lp.y = Mathf.MoveTowards(lp.y, 0.10f, 0.08f);
+                transform.localPosition = lp;
+            }
+        }
+
+        private bool ShouldYieldTo(Vector3 otherWorldPos, Vector3 fwdWorld, float forwardDist, float laneHalfWidth)
+        {
+            Vector3 d = otherWorldPos - transform.position;
+            d.y = 0f;
+            Vector3 rightWorld = Vector3.Cross(Vector3.up, fwdWorld);
+            float along = Vector3.Dot(d, fwdWorld);
+            float lat = Mathf.Abs(Vector3.Dot(d, rightWorld));
+            // Exact lane corridor test: stops for hazards actually ahead in our lane, never freezes for a bus parked parallel 13m away in BAY 1!
+            return along > -3.0f && along < forwardDist && lat < laneHalfWidth;
         }
 
         private void Update()
@@ -48,17 +102,42 @@ namespace KenyaStreetSim
 
             var bridge = EnaCoachKenyaMapBridge.Instance;
             Transform playerTr = (bridge != null && bridge.bus != null) ? bridge.bus.transform : null;
+            Vector3 fwdW = transform.forward; fwdW.y = 0f;
+            if (fwdW.sqrMagnitude > 0.001f) fwdW.Normalize(); else fwdW = Vector3.forward;
+
             if (playerTr != null)
             {
                 Vector3 d = playerTr.position - transform.position;
                 d.y = 0f;
-                float d2 = d.sqrMagnitude;
-                if (d2 > 170f * 170f) return; // Zero CPU sleep far from terminal
-                if (d2 < 19.0f * 19.0f)
+                if (d.sqrMagnitude > 185f * 185f) return; // Zero CPU sleep far from terminal
+                if (!waitingToRespawn && ShouldYieldTo(playerTr.position, fwdW, 19.0f, 3.8f))
                 {
                     currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 8f * Time.deltaTime);
                     SpinWheels(currentSpeed * Time.deltaTime);
-                    return; // Politely yield to player coach inside yard!
+                    return; // Yield to player coach if crossing our path (never freezes when parked parallel in BAY 1!)
+                }
+            }
+
+            if (!waitingToRespawn && EnaDriverWalkController.IsOnFootStatic &&
+                ShouldYieldTo(EnaDriverWalkController.DriverWorldPosStatic, fwdW, 12.0f, 2.8f))
+            {
+                currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 9f * Time.deltaTime);
+                SpinWheels(currentSpeed * Time.deltaTime);
+                return;
+            }
+
+            if (!waitingToRespawn)
+            {
+                for (int i = 0; i < All.Count; i++)
+                {
+                    var other = All[i];
+                    if (other == null || other == this || other.waitingToRespawn) continue;
+                    if (ShouldYieldTo(other.transform.position, fwdW, 19.0f, 3.8f))
+                    {
+                        currentSpeed = Mathf.MoveTowards(currentSpeed, 0f, 8f * Time.deltaTime);
+                        SpinWheels(currentSpeed * Time.deltaTime);
+                        return;
+                    }
                 }
             }
 
@@ -74,15 +153,21 @@ namespace KenyaStreetSim
             if (waitingToRespawn)
             {
                 Vector3 spawnWorld = transform.parent.TransformPoint(localWaypoints[0]);
-                if (playerTr == null || (playerTr.position - spawnWorld).sqrMagnitude > 24f * 24f)
+                bool clear = playerTr == null || (playerTr.position - spawnWorld).sqrMagnitude > 24f * 24f;
+                for (int i = 0; clear && i < All.Count; i++)
+                    if (All[i] != null && All[i] != this && (All[i].transform.position - spawnWorld).sqrMagnitude <= 22f * 22f)
+                        clear = false;
+                if (clear)
                 {
                     transform.localPosition = localWaypoints[0];
                     Vector3 d0 = localWaypoints[1] - localWaypoints[0];
                     d0.y = 0f;
                     if (d0.sqrMagnitude > 0.01f) transform.localRotation = Quaternion.LookRotation(d0.normalized, Vector3.up);
                     wpIdx = 1;
-                    pauseTimer = 3.0f;
+                    pauseTimer = 2.0f;
                     waitingToRespawn = false;
+                    ConformToRoadHeight();
+                    SetVisible(true);
                 }
                 return;
             }
@@ -91,26 +176,27 @@ namespace KenyaStreetSim
             Vector3 to = target - transform.localPosition;
             to.y = 0f;
             float dist = to.magnitude;
-            if (dist < 0.75f)
+            if (dist < 1.1f)
             {
                 if (oneWayLoop && wpIdx == localWaypoints.Length - 1)
                 {
-                    pauseTimer = 4.5f;
+                    pauseTimer = 4.0f;
                     waitingToRespawn = true;
+                    SetVisible(false);
                     return;
                 }
+                if (wpIdx == bayPauseWaypointIndex) pauseTimer = bayPauseSeconds; // Board/alight staging pause
                 wpIdx = (wpIdx + 1) % localWaypoints.Length;
-                if (wpIdx == 1) pauseTimer = bayPauseSeconds; // Board/alight pause at staging bay
-                else if (wpIdx == 2) pauseTimer = 3.5f;       // Brief check before rolling to exit
                 return;
             }
 
-            float wantSpeed = dist < 6.0f ? Mathf.Lerp(1.4f, cruiseSpeedMs, dist / 6.0f) : cruiseSpeedMs;
+            float wantSpeed = dist < 6.0f && wpIdx == bayPauseWaypointIndex ? Mathf.Lerp(1.2f, cruiseSpeedMs, dist / 6.0f) : cruiseSpeedMs;
             currentSpeed = Mathf.MoveTowards(currentSpeed, wantSpeed, 2.6f * dt);
             float step = currentSpeed * dt;
             transform.localPosition += to.normalized * step;
             Quaternion wantRot = Quaternion.LookRotation(to.normalized, Vector3.up);
-            transform.localRotation = Quaternion.Slerp(transform.localRotation, wantRot, dt * 3.2f);
+            transform.localRotation = Quaternion.Slerp(transform.localRotation, wantRot, dt * 3.0f);
+            ConformToRoadHeight();
             SpinWheels(step);
         }
 

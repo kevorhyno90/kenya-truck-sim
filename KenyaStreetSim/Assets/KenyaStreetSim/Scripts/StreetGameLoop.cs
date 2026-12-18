@@ -72,6 +72,7 @@ namespace KenyaStreetSim
 
         private int lastNotifiedApproachStageIdx = -1;
 
+        public const string PrefBusAccountKes = "ENA_BusAccountKes";
         public int CurrentStageIndex { get; private set; }
         public int CompletedStageCount { get; private set; }
         public int TotalKesEarned { get; private set; } = 50000; // Owner-operator wallet (player already owns ENA Coach!)
@@ -101,6 +102,13 @@ namespace KenyaStreetSim
             }
             Instance = this;
             Time.timeScale = 1f;
+            TotalKesEarned = PlayerPrefs.GetInt(PrefBusAccountKes, 50000);
+        }
+
+        private void SaveBusAccount()
+        {
+            PlayerPrefs.SetInt(PrefBusAccountKes, TotalKesEarned);
+            PlayerPrefs.Save();
         }
 
         private void OnDestroy()
@@ -334,6 +342,7 @@ namespace KenyaStreetSim
         /// <summary>Builds & selects a custom Kenyan bus route from ANY chosen start town to ANY end destination town!</summary>
         public void SelectCustomTownRoute(int startHubIdx, int endHubIdx, bool moveToStartIfRunning = false)
         {
+            BusStageZone.ClearActiveInsideStage();
             var custom = KenyaRouteCatalog.BuildCustomRoute(startHubIdx, endHubIdx);
             ActiveRouteIndex = KenyaRouteCatalog.CustomRouteId;
             CurrentRouteStopStep = 0;
@@ -440,7 +449,7 @@ namespace KenyaStreetSim
         {
             if (State != RunState.Ready) return;
 
-            if (TotalKesEarned < 50000) TotalKesEarned = 50000;
+            if (!PlayerPrefs.HasKey(PrefBusAccountKes) && TotalKesEarned < 50000) TotalKesEarned = 50000;
             PassengersBoarded = 0;
             CompletedStageCount = 0;
             CurrentRouteStopStep = 0;
@@ -498,6 +507,7 @@ namespace KenyaStreetSim
         {
             if (amount <= 0) return;
             TotalKesEarned += amount;
+            SaveBusAccount();
             hud?.SpawnFloatingText($"+KES {amount:N0}  •  {reason}", Palette.UiAccentGreen);
         }
 
@@ -506,6 +516,7 @@ namespace KenyaStreetSim
             if (amount <= 0) return true;
             if (TotalKesEarned < amount) return false;
             TotalKesEarned -= amount;
+            SaveBusAccount();
             return true;
         }
 
@@ -643,19 +654,6 @@ namespace KenyaStreetSim
             if (State != RunState.Running) return;
 
             CompletedStageCount++;
-            TotalKesEarned += stage.rewardKes;
-            if (stage != null)
-            {
-                int jobBonus = KenyaEts2JobBoard.CompleteActiveJobIfMatching(stage.stageIndex);
-                if (jobBonus > 0)
-                {
-                    TotalKesEarned += jobBonus;
-                    EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner(
-                        $"JOB COMPLETE!  +KES {jobBonus:N0}",
-                        $"Arrived safely at {stage.stageName} • Open [M] or JOBS [F9] for your next dispatch!",
-                        6.0f);
-                }
-            }
             // Police Patrol increments secured checkpoints (+1); Bus boards passengers (+N); Isuzu delivers parcels (+N)
             PassengersBoarded += (ActiveJobRole == KenyaStreetVehicle.VehicleJobRole.PolicePatrol) ? 1 : stage.passengerCount;
 
@@ -673,11 +671,14 @@ namespace KenyaStreetSim
             if (stages != null && route.stopHubIndices != null && route.stopHubIndices.Length > 0)
             {
                 int finalHub = route.stopHubIndices[route.stopHubIndices.Length - 1];
-                if (EnaCoachKenyaMapBridge.IsActiveMapBridge && stage != null && stage.stageIndex != finalHub &&
-                    finalHub >= 0 && finalHub < stages.Length && stages[finalHub] != null)
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge && stage != null)
                 {
-                    nextIdx = finalHub;
-                    CurrentRouteStopStep = route.stopHubIndices.Length - 1;
+                    // Express direct pickup -> final destination: once finalHub alights, leave nextIdx = -1 to trigger instant payout & Receipt!
+                    if (stage.stageIndex != finalHub && finalHub >= 0 && finalHub < stages.Length && stages[finalHub] != null)
+                    {
+                        nextIdx = finalHub;
+                        CurrentRouteStopStep = route.stopHubIndices.Length - 1;
+                    }
                 }
                 else
                 {
@@ -694,31 +695,83 @@ namespace KenyaStreetSim
                 }
             }
 
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge)
+            {
+                if (nextIdx >= 0)
+                {
+                    // Origin departure: fare & job bonus are paid on arrival when passengers alight (parcels already credited to PARCEL A/C!)
+                    CurrentStageIndex = nextIdx;
+                    stages[CurrentStageIndex].SetStageState(active: true, completed: false);
+                    EnaDashScreensRenderer.ActiveNavigator?.ForceRebuild();
+                    string destNm = (nextIdx < KenyaNetworkData.Hubs.Length) ? KenyaNetworkData.Hubs[nextIdx].name.ToUpperInvariant() : stages[nextIdx].stageName.ToUpperInvariant();
+                    EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner(
+                        $"ALL ABOARD! NEXT STOP: {destNm}",
+                        "Follow the BLUE GPS route • Fare & job bonus paid to BUS A/C on arrival!",
+                        5.2f);
+                }
+                else
+                {
+                    // Final destination arrival: passengers just stepped off -> credit full itemized payout to BUS A/C & open Receipt!
+                    bool hadJob = KenyaEts2JobBoard.HasActiveJob;
+                    var prevJob = KenyaEts2JobBoard.ActiveJob;
+                    int jobBonus = stage != null ? KenyaEts2JobBoard.CompleteActiveJobIfMatching(stage.stageIndex) : 0;
+                    if (jobBonus == 0) jobBonus = route.bonusKes;
+                    int passengerFare = (stage != null ? stage.rewardKes : 1500) + 2200;
+                    int safetyBonus = Mathf.RoundToInt(SafetyRating * 12f);
+                    var busRef = EnaCoachKenyaMapBridge.Instance?.bus;
+                    int cleanBonus = (busRef != null && busRef.CleanlinessPercent >= 75f) ? 600 : 0;
+                    int totalBus = passengerFare + jobBonus + safetyBonus + cleanBonus;
+
+                    TotalKesEarned += totalBus;
+                    SaveBusAccount();
+                    CurrentStageIndex = -1;
+
+                    string lastTown = stage != null ? stage.stageName.ToUpperInvariant() : "FINAL TERMINAL";
+                    var eco = EnaCoachUpgradeAndEconomy.Instance;
+                    var man = eco != null ? eco.CurrentManifest : null;
+                    if (eco != null)
+                    {
+                        eco.ShowJobCompleteReceipt(new EnaCoachUpgradeAndEconomy.JobReceipt
+                        {
+                            jobCode = hadJob ? prevJob.code : "EXPRESS",
+                            routeTitle = hadJob ? prevJob.title : route.shortName,
+                            arrivalTown = lastTown,
+                            passengersDropped = hadJob ? prevJob.passengers : (stage != null ? stage.LastAlightedCount : 36),
+                            passengerFareKes = passengerFare,
+                            jobBonusKes = jobBonus,
+                            parcelCount = man != null ? man.totalItems : 0,
+                            parcelSummary = man != null ? man.shortSummary : "No regional parcels loaded",
+                            parcelPaidKes = (man != null && man.paidToParcelAccount) ? man.totalFeeKes : 0,
+                            safetyBonusKes = safetyBonus,
+                            cleanBonusKes = cleanBonus,
+                            totalBusCreditedKes = totalBus,
+                        });
+                    }
+                    EnaCoachKenyaMapBridge.Instance?.ShowDiscoveryBanner(
+                        $"ARRIVED {lastTown} • +KES {totalBus:N0} PAID!",
+                        "Credited to BUS A/C • Choose your next job [F9] or transfer PARCEL A/C!",
+                        6.5f);
+                }
+                return;
+            }
+
+            // Legacy non-bridge mode
+            TotalKesEarned += stage.rewardKes;
+            if (stage != null)
+                TotalKesEarned += KenyaEts2JobBoard.CompleteActiveJobIfMatching(stage.stageIndex);
             if (nextIdx >= 0)
             {
                 CurrentStageIndex = nextIdx;
                 stages[CurrentStageIndex].SetStageState(active: true, completed: false);
-                if (EnaCoachKenyaMapBridge.Instance != null)
-                {
-                    string destNm = (nextIdx < KenyaNetworkData.Hubs.Length) ? KenyaNetworkData.Hubs[nextIdx].name.ToUpperInvariant() : stages[nextIdx].stageName.ToUpperInvariant();
-                    EnaCoachKenyaMapBridge.Instance.ShowDiscoveryBanner($"ALL ABOARD! NEXT STOP: {destNm}", "Follow the BLUE route on GPS to drop off passengers!", 5.0f);
-                }
             }
             else
             {
                 TotalKesEarned += route.bonusKes;
                 string lastTown = stage != null ? stage.stageName.ToUpperInvariant() : "FINAL TERMINAL";
-                if (EnaCoachKenyaMapBridge.Instance != null)
-                {
-                    EnaCoachKenyaMapBridge.Instance.ShowDiscoveryBanner($"JOURNEY COMPLETE AT {lastTown}!", $"+KES {route.bonusKes:N0} EARNED • OPEN [M] MAP TO PICK NEXT ROUTE!", 7.0f);
-                    CurrentStageIndex = -1;
-                }
-                else
-                {
-                    EndReason = $"JOURNEY COMPLETE AT {lastTown}! (+KES {route.bonusKes:N0} BONUS)";
-                    TriggerWin();
-                }
+                EndReason = $"JOURNEY COMPLETE AT {lastTown}! (+KES {route.bonusKes:N0} BONUS)";
+                TriggerWin();
             }
+            SaveBusAccount();
         }
 
         public void RegisterSafetyPenalty(int amount, string reason, float shakeStrength = 0.6f)

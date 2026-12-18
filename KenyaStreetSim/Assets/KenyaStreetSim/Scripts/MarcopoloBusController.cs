@@ -55,6 +55,7 @@ namespace KenyaStreetSim
         [HideInInspector] public float scriptThrottleOverride = 0f;
         [HideInInspector] public float scriptSteerOverride = 0f;
         [HideInInspector] public bool scriptBrakeOverride = false;
+        [HideInInspector] public bool playerOnFoot = false;
 
         [Header("8x2 Wheel Colliders (4 Front Steer, 4 Rear Drive)")]
         public WheelCollider wc_FL1;
@@ -121,7 +122,15 @@ namespace KenyaStreetSim
         private float airPressureBar = 8.4f;
         private float fuelPercent = 88.5f;
         private float conditionPercent = 100f;
+        private float dirtPercent = 18f; // Slight road dust on start so station Bus Washer visibly comes out to scrub!
         private float odometerKm = 1428.4f;
+        private float fuelBurnMult = 1f;
+        private float wearMult = 1f;
+        private float dirtMult = 1f;
+        private float torqueUpgradeMult = 1f;
+        private float maxSpeedUpgrade = 104f;
+        private float antiRollUpgrade = 7800f;
+        private float lastCollisionDamageTime = -5f;
         private float engineOffPromptCooldown = 0f;
         private string gearLabel = "P";
         // Authentic Scania K440iB / GRSO895R 12-Speed Opticruise heavy-coach gearbox (D1..D12 / M1..M12, brisk hill-climbing torque!)
@@ -154,16 +163,41 @@ namespace KenyaStreetSim
         public float AirPressureBar => airPressureBar;
         public float FuelPercent => fuelPercent;
         public float ConditionPercent => conditionPercent;
+        public float DirtPercent => dirtPercent;
+        public float CleanlinessPercent => 100f - dirtPercent;
         public float CurrentRoadGradePercent => Mathf.Clamp(transform.forward.y, -0.35f, 0.35f) * 100f;
         public float OdometerKm => odometerKm;
 
         public void RefuelPercent(float deltaPct) => fuelPercent = Mathf.Clamp(fuelPercent + Mathf.Max(0f, deltaPct), 0f, 100f);
+        public void WashBus(float amount = 100f) => dirtPercent = Mathf.Clamp(dirtPercent - Mathf.Max(0f, amount), 0f, 100f);
+        public void AddDirt(float amount) => dirtPercent = Mathf.Clamp(dirtPercent + Mathf.Max(0f, amount), 0f, 100f);
+        public void RepairCondition(float amount = 100f) => conditionPercent = Mathf.Clamp(conditionPercent + Mathf.Max(0f, amount), 0f, 100f);
+        public void SetFuelPercent(float v) => fuelPercent = Mathf.Clamp(v, 0f, 100f);
+        public void SetConditionPercent(float v) => conditionPercent = Mathf.Clamp(v, 0f, 100f);
+        public void SetLuggageOpen(bool open) => luggageOpen = open;
+
+        public void ApplyUpgradeModifiers(bool stage2Engine, bool twinTank, bool reinforcedChassis, bool ceramicCoat)
+        {
+            torqueUpgradeMult = stage2Engine ? 1.18f : 1.0f;
+            maxSpeedUpgrade = stage2Engine ? 112f : 104f;
+            fuelBurnMult = twinTank ? 0.65f : 1.0f;
+            wearMult = reinforcedChassis ? 0.55f : 1.0f;
+            antiRollUpgrade = reinforcedChassis ? 11800f : 7800f;
+            dirtMult = ceramicCoat ? 0.35f : 1.0f;
+            if (ets2CoachPhysicsMode)
+            {
+                motorTorque = 3600f * torqueUpgradeMult;
+                maxSpeedKmh = maxSpeedUpgrade;
+                antiRollStiffness = antiRollUpgrade;
+            }
+        }
 
         public void PerformFullGarageService()
         {
             conditionPercent = 100f;
             fuelPercent = 100f;
             airPressureBar = 9.0f;
+            dirtPercent = 0f;
         }
 
         public void SetParkedInStationEngineOff()
@@ -319,11 +353,11 @@ namespace KenyaStreetSim
             }
             if (ets2CoachPhysicsMode)
             {
-                antiRollStiffness = 7800f;
+                antiRollStiffness = antiRollUpgrade;
                 // Powerful Scania K440iB DC13 440hp 2,300 Nm Marcopolo G7: strong & brisk on Kenyan escarpment climbs,
-                // smooth progressive acceleration across 12 Opticruise gears, governed top speed 104 km/h!
-                motorTorque = 3600f;
-                maxSpeedKmh = 104f;
+                // smooth progressive acceleration across 12 Opticruise gears, governed top speed 104 km/h (112 w/ Stage 2)!
+                motorTorque = 3600f * torqueUpgradeMult;
+                maxSpeedKmh = maxSpeedUpgrade;
                 maxSteerAngle = 46f;
                 highSpeedSteerAngle = 12.5f;
             }
@@ -497,6 +531,11 @@ namespace KenyaStreetSim
                 engineRpm = Mathf.Lerp(engineRpm, 340f, Time.deltaTime * 6f);
                 if (crankTimer <= 0f) { isCranking = false; engineRunning = true; engineRpm = 720f; }
             }
+            if (playerOnFoot || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic)
+            {
+                GetComponent<VolvoBusAudioDriver>()?.SetHornHeld(false);
+                return;
+            }
             if (KeyDown(KeyCode.U)) ToggleEngineIgnition();
             if (KeyDown(KeyCode.PageUp) || (!EnaCoachKenyaMapBridge.IsActiveMapBridge && KeyDown(KeyCode.M))) ShiftGearUp();
             if (KeyDown(KeyCode.PageDown) || (!EnaCoachKenyaMapBridge.IsActiveMapBridge && KeyDown(KeyCode.N))) ShiftGearDown();
@@ -535,9 +574,10 @@ namespace KenyaStreetSim
 
         void HandleDriving()
         {
-            float rawInput = Mathf.Abs(scriptThrottleOverride) > 0.01f ? scriptThrottleOverride : ReadThrottle();
-            float rawSteer = Mathf.Abs(scriptSteerOverride) > 0.01f ? Mathf.Clamp(scriptSteerOverride, -1f, 1f) : ReadSteer();
-            bool spaceBrake = scriptBrakeOverride || BrakeHeld();
+            bool locked = playerOnFoot || EnaCoachUpgradeAndEconomy.AnyModalOpenStatic;
+            float rawInput = locked ? 0f : (Mathf.Abs(scriptThrottleOverride) > 0.01f ? scriptThrottleOverride : ReadThrottle());
+            float rawSteer = locked ? 0f : (Mathf.Abs(scriptSteerOverride) > 0.01f ? Mathf.Clamp(scriptSteerOverride, -1f, 1f) : ReadSteer());
+            bool spaceBrake = !locked && (scriptBrakeOverride || BrakeHeld());
             float fdt = Time.fixedDeltaTime;
 
             float rawFuel = rawInput > 0f ? rawInput : 0f;
@@ -1051,9 +1091,21 @@ namespace KenyaStreetSim
                 float kmStep = (speedKmh / 3600f) * dt;
                 odometerKm += kmStep;
                 float gradeFuelMult = 1f + Mathf.Clamp(transform.forward.y * 5f, -0.3f, 0.9f);
-                fuelPercent = Mathf.Max(2f, fuelPercent - kmStep * 0.42f * gradeFuelMult);
-                conditionPercent = Mathf.Max(15f, conditionPercent - kmStep * 0.025f);
+                fuelPercent = Mathf.Max(2f, fuelPercent - kmStep * 0.42f * gradeFuelMult * fuelBurnMult);
+                conditionPercent = Mathf.Max(15f, conditionPercent - kmStep * 0.025f * wearMult);
+                dirtPercent = Mathf.Clamp(dirtPercent + kmStep * 1.15f * dirtMult, 0f, 100f);
             }
+        }
+
+        private void OnCollisionEnter(Collision col)
+        {
+            if (!ets2CoachPhysicsMode || col == null || Time.time - lastCollisionDamageTime < 1.0f) return;
+            float imp = col.relativeVelocity.magnitude;
+            if (imp <= 6.5f) return;
+            if (col.contactCount > 0 && col.GetContact(0).normal.y > 0.65f) return; // Ignore road/ground bumps
+            lastCollisionDamageTime = Time.time;
+            float dmg = Mathf.Clamp((imp - 6.5f) * 1.2f * wearMult, 0.5f, 8f);
+            conditionPercent = Mathf.Max(12f, conditionPercent - dmg);
         }
 
         private static void ApplyBrake(WheelCollider wc, float brake)
