@@ -568,8 +568,9 @@ namespace KenyaStreetSim
                 for (int s = 0; s < ringSegs; s++)
                 {
                     int sn = (s + 1) % ringSegs;
-                    tris.Add(r0 + s); tris.Add(r1 + s); tris.Add(r0 + sn);
-                    tris.Add(r0 + sn); tris.Add(r1 + s); tris.Add(r1 + sn);
+                    // Outward-facing winding (Cross(b-a, c-a) points away from the tube axis) so the arm renders solid from outside.
+                    tris.Add(r0 + s); tris.Add(r0 + sn); tris.Add(r1 + s);
+                    tris.Add(r0 + sn); tris.Add(r1 + sn); tris.Add(r1 + s);
                 }
             }
             int cStart = rings * ringSegs, cEnd = cStart + 1;
@@ -612,8 +613,9 @@ namespace KenyaStreetSim
                 for (int s = 0; s < ringSegs; s++)
                 {
                     int sn = (s + 1) % ringSegs;
-                    tris.Add(r0 + s); tris.Add(r0 + sn); tris.Add(r1 + s);
-                    tris.Add(r0 + sn); tris.Add(r1 + sn); tris.Add(r1 + s);
+                    // Outward-facing winding so the teardrop shell renders solid (was inverted -> looked like a hollow ring).
+                    tris.Add(r0 + s); tris.Add(r1 + s); tris.Add(r0 + sn);
+                    tris.Add(r0 + sn); tris.Add(r1 + s); tris.Add(r1 + sn);
                 }
             }
             int cBot = rings * ringSegs, cTop = cBot + 1;
