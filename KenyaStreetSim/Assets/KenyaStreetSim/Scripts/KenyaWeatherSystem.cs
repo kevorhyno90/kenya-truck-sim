@@ -66,7 +66,7 @@ namespace KenyaStreetSim
         private Color clearFogColor = new Color(0.76f, 0.84f, 0.92f, 1f);
         private bool probeRefreshedForRain;
 
-        // Cockpit Windshield Raindrops & Wiper-Clear Sweep System
+        // Cockpit Windshield Raindrops & Twin-Pantograph Wiper-Clear Sweep System
         private struct WindshieldDrop
         {
             public float x01;
@@ -75,11 +75,13 @@ namespace KenyaStreetSim
             public float speedY;
             public float alpha;
             public float streakLen;
+            public bool wiped;
         }
         private WindshieldDrop[] windshieldDrops;
         private Texture2D dropDotTex;
         private float wiperClearFlash01;
         private float prevWiperSin;
+        private float wiperSweepNorm01; // 0 = parked low along cowl, 1 = swept across glass!
 
         private void Awake()
         {
@@ -393,15 +395,25 @@ namespace KenyaStreetSim
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
             fwd.Normalize();
 
-            // Slender translucent rain streaks with realistic speed wind-slant
+            // Slender translucent rain streaks with realistic speed wind-slant — strictly pushed AHEAD/OUTSIDE the coach cabin
+            // when in Cockpit mode so raindrops NEVER fall through the roof or appear inside the bus!
             if (rainParticles != null && rainAnchor != null)
             {
-                rainAnchor.position = anchorCenter + fwd * 14f + Vector3.up * 21f;
+                bool inCab = false;
+                if (bridge != null && bridge.rig != null)
+                    inCab = bridge.rig.cameraMode == 0 && !bridge.rig.IsBoardingCameraActive && !EnaDriverWalkController.IsOnFootStatic;
+                else
+                {
+                    var activeCam = loop != null ? loop.streetCamera : RealWorld.KenyaRealWorldDriveController.ActiveCameraStatic;
+                    inCab = activeCam != null && activeCam.CurrentMode == KenyaStreetCamera.CameraMode.CockpitRHD;
+                }
+                float fwdOffset = inCab ? 25f : 14f; // Starts strictly beyond the coach front windshield (nose ~+7m, halfZ=21m -> 25-21 = +4m clearance outside glass!)
+                rainAnchor.position = anchorCenter + fwd * fwdOffset + Vector3.up * 21f;
                 float windTilt = Mathf.Clamp(speedKmh * 0.28f, 0f, 24f);
                 rainAnchor.rotation = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(96f + windTilt, 0f, 0f);
 
                 var em = rainParticles.emission;
-                em.rateOverTime = RainIntensity * 1950f;
+                em.rateOverTime = RainIntensity * (inCab ? 2250f : 1950f);
             }
 
             // Elevation-accurate wet tarmac raindrop splashes around the vehicle (works across Rift Valley highlands!)
@@ -479,18 +491,19 @@ namespace KenyaStreetSim
 
         private void InitWindshieldDrops()
         {
-            const int count = 135;
+            const int count = 175;
             windshieldDrops = new WindshieldDrop[count];
             for (int i = 0; i < count; i++)
             {
                 windshieldDrops[i] = new WindshieldDrop
                 {
-                    x01 = Random.Range(0.03f, 0.97f),
-                    y01 = Random.Range(0.02f, 0.66f),
-                    sizePx = Random.Range(8f, 18f),
-                    speedY = Random.Range(0.035f, 0.15f),
-                    alpha = Random.Range(0.38f, 0.78f),
-                    streakLen = Random.Range(1.5f, 3.6f)
+                    x01 = Random.Range(0.08f, 0.92f),
+                    y01 = Random.Range(0.18f, 0.68f),
+                    sizePx = Random.Range(9f, 21f),
+                    speedY = Random.Range(0.028f, 0.14f),
+                    alpha = Random.Range(0.42f, 0.85f),
+                    streakLen = Random.Range(1.3f, 3.8f),
+                    wiped = false
                 };
             }
             // High-clarity glossy raindrop bead texture with crisp refractive lower crescent + upper specular highlight!
@@ -549,33 +562,52 @@ namespace KenyaStreetSim
             }
             wiperClearFlash01 = Mathf.MoveTowards(wiperClearFlash01, 0f, Time.deltaTime * 2.2f);
 
-            float speedSlide = 1f + Mathf.Clamp01(speedKmh / 90f) * 2.4f;
+            wiperSweepNorm01 = wipersOn ? (0.5f - 0.5f * Mathf.Cos(wPhase)) : 0f;
+            float speedSlide = 1f + Mathf.Clamp01(speedKmh / 90f) * 2.2f;
             float dt = Time.deltaTime;
+            // Exact twin-fan wiper blade pivot coordinates matching the coach's butterfly pantograph wipers (Left & Right halves!)
+            const float pivLX = 0.28f, pivRX = 0.72f, pivY = 0.72f, bladeLen = 0.52f;
+            float bladeAngL = Mathf.Lerp(-68f, 4f, wiperSweepNorm01) * Mathf.Deg2Rad;
+            float bladeAngR = Mathf.Lerp(68f, -4f, wiperSweepNorm01) * Mathf.Deg2Rad;
+            Vector2 dirL = new(Mathf.Sin(bladeAngL), -Mathf.Cos(bladeAngL));
+            Vector2 dirR = new(Mathf.Sin(bladeAngR), -Mathf.Cos(bladeAngR));
+
             for (int i = 0; i < windshieldDrops.Length; i++)
             {
                 var d = windshieldDrops[i];
-                d.y01 += d.speedY * speedSlide * dt;
-                // Gravity + wind shear pushes drops gently outward at highway speed
-                d.x01 += (d.x01 - 0.5f) * 0.06f * Mathf.Clamp01(speedKmh / 100f) * dt;
+                // At high speed airflow lifts light beads softly upward/outward; while slow/stopped gravity pulls them down!
+                float flowDir = speedKmh > 42f ? -0.45f : 1.0f;
+                d.y01 += d.speedY * speedSlide * flowDir * dt;
+                d.x01 += (d.x01 - 0.5f) * 0.08f * Mathf.Clamp01(speedKmh / 95f) * dt;
 
-                // Wipe droplets clean inside the physical wiper blade arc when wipers are active!
-                if (wipersOn && d.y01 > 0.08f && d.y01 < 0.60f)
+                // Wipe droplets crystal-clear directly along BOTH swept physical blade arms (real ETS2 fan-arc clear!)
+                if (wipersOn && d.y01 >= 0.16f && d.y01 <= 0.70f)
                 {
-                    float distFromBladeL = Mathf.Abs(d.x01 - (0.30f + Mathf.Sin(wPhase) * 0.24f));
-                    float distFromBladeR = Mathf.Abs(d.x01 - (0.72f + Mathf.Sin(wPhase) * 0.22f));
-                    if (distFromBladeL < 0.065f || distFromBladeR < 0.065f)
+                    Vector2 p = new(d.x01, d.y01);
+                    Vector2 vL = p - new Vector2(pivLX, pivY);
+                    float projL = Mathf.Clamp(Vector2.Dot(vL, dirL), 0.06f, bladeLen);
+                    float distL = Vector2.Distance(vL, dirL * projL);
+
+                    Vector2 vR = p - new Vector2(pivRX, pivY);
+                    float projR = Mathf.Clamp(Vector2.Dot(vR, dirR), 0.06f, bladeLen);
+                    float distR = Vector2.Distance(vR, dirR * projR);
+
+                    if (distL < 0.045f || distR < 0.045f)
                     {
-                        d.alpha = 0.01f;
+                        d.alpha = 0.0f;
+                        d.wiped = true;
                     }
                 }
-                // New raindrops steadily accumulate across the windscreen
-                d.alpha = Mathf.MoveTowards(d.alpha, 0.80f * RainIntensity, dt * (wipersOn ? 0.18f : 0.34f));
+                // Fresh rain steadily re-beads across the glass (faster outside wiper arcs!)
+                d.alpha = Mathf.MoveTowards(d.alpha, 0.86f * RainIntensity, dt * (d.wiped ? 0.14f : 0.36f));
+                if (d.alpha > 0.25f) d.wiped = false;
 
-                if (d.y01 > 0.66f || d.x01 < 0.02f || d.x01 > 0.98f)
+                if (d.y01 > 0.70f || d.y01 < 0.16f || d.x01 < 0.06f || d.x01 > 0.94f)
                 {
-                    d.x01 = Random.Range(0.03f, 0.97f);
-                    d.y01 = Random.Range(0.02f, 0.36f);
-                    d.alpha = Random.Range(0.36f, 0.76f) * RainIntensity;
+                    d.x01 = Random.Range(0.08f, 0.92f);
+                    d.y01 = speedKmh > 42f ? Random.Range(0.42f, 0.68f) : Random.Range(0.18f, 0.44f);
+                    d.alpha = Random.Range(0.32f, 0.78f) * RainIntensity;
+                    d.wiped = false;
                 }
                 windshieldDrops[i] = d;
             }
@@ -607,9 +639,11 @@ namespace KenyaStreetSim
             for (int i = 0; i < windshieldDrops.Length; i++)
             {
                 var d = windshieldDrops[i];
+                // Mask strictly to visible front windshield pane (never bleed over dark upper sunstrip or lower dashboard!)
+                if (d.y01 < 0.16f || d.y01 > 0.69f || d.x01 < 0.07f || d.x01 > 0.93f) continue;
                 float a = d.alpha * RainIntensity;
                 if (a < 0.03f) continue;
-                GUI.color = new Color(0.90f, 0.96f, 1.0f, a);
+                GUI.color = new Color(0.88f, 0.95f, 1.0f, a);
                 float px = d.x01 * w;
                 float py = d.y01 * h;
                 float sz = d.sizePx * (h / 720f);

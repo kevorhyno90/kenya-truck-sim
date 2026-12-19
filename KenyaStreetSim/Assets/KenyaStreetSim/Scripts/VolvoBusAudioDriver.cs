@@ -58,11 +58,14 @@ namespace KenyaStreetSim
         private AudioLowPassFilter reverseLp;
 
         // Dedicated one-shot sources
+        private AudioSource starterSrc;
+        private AudioLowPassFilter starterLp;
         private AudioSource sfxSrc;
         private AudioSource relaySrc;
         private AudioSource hornSrc;
         private AudioSource hornLayerSrc;
         private AudioSource switchSrc;
+        private readonly System.Collections.Generic.List<AudioClip> runtimeClips = new();
 
         // Authentic Scania K440iB / ModShop Marcopolo G7 one-shot clips
         private AudioClip clipStartInt, clipStartExt;
@@ -102,6 +105,7 @@ namespace KenyaStreetSim
         private float smoothedLoad01;
         private float turboBoost01;
         private float startupDuckTimer;
+        private float radioStartupHoldTimer;
         private float shutdownSpoolTimer;
         private float airDryerTimer = 24f;
         private float lastAirBrakeTime = -5f;
@@ -110,14 +114,19 @@ namespace KenyaStreetSim
         /// <summary>True when authentic Scania K440iB / ModShop Marcopolo G7 ETS2 audio pack is active.</summary>
         public bool UsingRealScaniaG7Pack => usingRealG7CoachPack;
 
+        /// <summary>True while cranking or letting the engine fire-up catch settle before bringing cabin stereo in.</summary>
+        public bool IsStartupAudioActive => radioStartupHoldTimer > 0f || (bus != null && bus.IsCranking);
+
         private void Awake()
         {
             if (bus == null) bus = GetComponent<MarcopoloBusController>();
             if (g7Rig == null) g7Rig = GetComponent<EnaCoachG7RigController>();
             if (camController == null) camController = FindAnyObjectByType<MarcopoloTestDriveCamera>();
 
-            AudioClip cIdleInt = LoadClip("G7_Idle_Int") ?? LoadClip("G7_Engine_Idle");
-            AudioClip cIdleExt = LoadClip("G7_Idle_Ext") ?? cIdleInt;
+            // G7_Engine_Idle is the genuine 15.85s full-spectrum Scania DC13 idle (G7_Idle_Int is a hollow sub-bass-only drone
+            // that reads nearly silent on laptop speakers — keep it only as a subtle low-pass bass bed under exhaustIntBands!).
+            AudioClip cIdleInt = NormalizeClip(LoadClip("G7_Engine_Idle") ?? LoadClip("G7_Idle_Int"), 0.150f, 0.82f, 2.5f);
+            AudioClip cIdleExt = NormalizeClip(LoadClip("G7_Idle_Ext") ?? cIdleInt, 0.155f, 0.84f, 1.35f);
             usingRealG7CoachPack = cIdleInt != null;
 
             if (usingRealG7CoachPack)
@@ -144,16 +153,15 @@ namespace KenyaStreetSim
                     (2000f, "G7_Load_2000"),
                 }, targetRms: 0.14f, defaultCutoff: 7500f);
 
-                // 3. 6-Band Genuine Scania UNLOADED (Off-Throttle / Coasting / Overrun) Bank
+                // 3. Genuine Scania UNLOADED (Off-Throttle / Coasting / Overrun) Bank (starts at 950 RPM to avoid phasing with G7_Engine_Idle!)
                 unloadedBands = BuildBands("G7_Unload", new (float rpm, string res)[]
                 {
-                    ( 700f, "G7_Unload_1"),
                     ( 950f, "G7_Unload_2"),
                     (1200f, "G7_Unload_3"),
                     (1450f, "G7_Unload_4"),
                     (1700f, "G7_Unload_5"),
                     (2000f, "G7_Unload_6"),
-                }, targetRms: 0.13f, defaultCutoff: 6500f);
+                }, targetRms: 0.14f, defaultCutoff: 7000f);
 
                 // 4. Genuine ModShop Scania Multi-Band Rear Exhaust (Interior + Exterior)
                 exhaustIntBands = BuildBands("G7_ExhInt", new (float rpm, string res)[]
@@ -183,10 +191,12 @@ namespace KenyaStreetSim
                 reverseSrc      = MakeLoop("G7_ReverseAlarm",   LoadClip("G7_Reverse_Alarm"), out reverseLp, 3500f);
 
                 // 6. Real One-Shots (Interior + Exterior Start/Stop, 6 Opticruise shifts, 3 Cuicas, K440 Dryer, Chime, Dual Horns)
-                clipStartInt         = LoadClip("G7_Start_Int") ?? LoadClip("G7_Engine_Start");
-                clipStartExt         = LoadClip("G7_Start_Ext") ?? clipStartInt;
-                clipStopInt          = LoadClip("G7_Stop_Int") ?? LoadClip("G7_Engine_Stop");
-                clipStopExt          = LoadClip("G7_Stop_Ext") ?? clipStopInt;
+                // Note: G7_Start_Int is a repeating 4x horn/beep clip and G7_Stop_Int is a clipped hiss/rattle in the source pack,
+                // so use the genuine Scania diesel crank/catch G7_Engine_Start and clean shutdown G7_Engine_Stop!
+                clipStartInt         = NormalizeClip(LoadClip("G7_Engine_Start") ?? LoadClip("G7_Start_Ext"), 0.115f, 0.88f, 2.0f);
+                clipStartExt         = NormalizeClip(LoadClip("G7_Start_Ext") ?? clipStartInt, 0.125f, 0.88f, 1.65f);
+                clipStopInt          = NormalizeClip(LoadClip("G7_Engine_Stop") ?? LoadClip("G7_Stop_Ext"), 0.115f, 0.86f, 1.75f);
+                clipStopExt          = NormalizeClip(LoadClip("G7_Stop_Ext") ?? clipStopInt, 0.120f, 0.86f, 2.5f);
                 clipExhaustBrakeStop = LoadClip("G7_ExhaustBrake_Stop");
                 clipAirDryer         = LoadClip("G7_AirDryer_Real") ?? LoadClip("G7_AirDryer_Purge");
                 clipParkOn           = LoadClip("G7_ParkBrake_On");
@@ -196,7 +206,7 @@ namespace KenyaStreetSim
                 clipHornModshop      = LoadClip("G7_Horn_Modshop");
                 clipHornDualAir      = Resources.Load<AudioClip>("Audio/Volvo_Horn_DualAir");
                 clipHornPararira     = Resources.Load<AudioClip>("Audio/Volvo_Horn_ParariraSweet");
-                clipScaniaChime      = LoadClip("G7_Scania_Chime");
+                clipScaniaChime      = NormalizeClip(LoadClip("G7_Scania_Chime"), 0.140f, 0.72f, 4.0f);
                 clipTick             = LoadClip("G7_Indicator_Tick");
                 clipTock             = LoadClip("G7_Indicator_Tock");
                 clipSwitchLights     = LoadClip("G7_Switch_Lights");
@@ -215,6 +225,9 @@ namespace KenyaStreetSim
                     LoadClip("G7_Opticruise_Shift4"), LoadClip("G7_Opticruise_Shift5"), LoadClip("G7_Opticruise_Shift6"));
             }
 
+            starterSrc   = MakeOneShot("CoachStarterOneShot");
+            starterLp    = starterSrc.gameObject.AddComponent<AudioLowPassFilter>();
+            starterLp.cutoffFrequency = 4200f;
             sfxSrc       = MakeOneShot("CoachSfxOneShot");
             relaySrc     = MakeOneShot("CoachRelayOneShot");
             hornSrc      = MakeOneShot("CoachHornMain");
@@ -230,6 +243,47 @@ namespace KenyaStreetSim
                 prevLightStage    = bus.LightStage;
                 prevRetarderStage = bus.RetarderStage;
                 lastGear          = bus.GearLabel;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            for (int i = 0; i < runtimeClips.Count; i++)
+                if (runtimeClips[i] != null) Destroy(runtimeClips[i]);
+            runtimeClips.Clear();
+        }
+
+        private AudioClip NormalizeClip(AudioClip src, float targetRms, float maxPeak, float maxGain)
+        {
+            if (src == null || src.samples <= 0 || src.loadType != AudioClipLoadType.DecompressOnLoad) return src;
+            try
+            {
+                int total = src.samples * src.channels;
+                var buf = new float[total];
+                if (!src.GetData(buf, 0)) return src;
+                double sumSq = 0.0;
+                float peak = 0f;
+                for (int i = 0; i < total; i++)
+                {
+                    float v = buf[i];
+                    sumSq += v * v;
+                    float a = v < 0f ? -v : v;
+                    if (a > peak) peak = a;
+                }
+                float rms = Mathf.Sqrt((float)(sumSq / total));
+                if (rms < 0.004f || peak < 0.01f) return src;
+                float gain = Mathf.Min(targetRms / rms, maxPeak / peak, maxGain);
+                if (gain <= 1.05f) return src;
+                for (int i = 0; i < total; i++)
+                    buf[i] = Mathf.Clamp(buf[i] * gain, -0.96f, 0.96f);
+                var copy = AudioClip.Create(src.name + "_Norm", src.samples, src.channels, src.frequency, false);
+                copy.SetData(buf, 0);
+                runtimeClips.Add(copy);
+                return copy;
+            }
+            catch
+            {
+                return src;
             }
         }
 
@@ -250,7 +304,7 @@ namespace KenyaStreetSim
             var list = new System.Collections.Generic.List<RpmBand>(defs.Length);
             for (int i = 0; i < defs.Length; i++)
             {
-                AudioClip clip = LoadClip(defs[i].res);
+                AudioClip clip = NormalizeClip(LoadClip(defs[i].res), targetRms, 0.84f, 2.0f);
                 if (clip == null) continue;
                 var src = MakeLoop($"{prefix}_{defs[i].rpm:F0}", clip, out var lp, defaultCutoff);
                 list.Add(new RpmBand
@@ -455,19 +509,44 @@ namespace KenyaStreetSim
             prevRetarderStage = bus.RetarderStage;
             lastGear = bus.GearLabel;
             shutdownSpoolTimer = 0f;
+            startupDuckTimer = 0f;
+            radioStartupHoldTimer = 0f;
+            if (starterSrc != null && starterSrc.isPlaying) starterSrc.Stop();
+        }
+
+        private float GetWindowOpen01()
+        {
+            if (bus == null) return 0f;
+            return g7Rig != null
+                ? Mathf.Clamp01(g7Rig.DriverWindowOpenAmount + (g7Rig.driverDoorOpen ? 1f : 0f) + (bus.DoorOpen ? 0.65f : 0f))
+                : 0f;
         }
 
         public void PlayStarterCrank()
         {
             shutdownSpoolTimer = 0f;
-            AudioClip startClip = IsInCabin() ? clipStartInt : clipStartExt;
-            if (sfxSrc != null && startClip != null)
+            bool inCab = IsInCabin();
+            AudioClip startClip = inCab ? clipStartInt : clipStartExt;
+            if (starterSrc != null && startClip != null)
             {
-                startupDuckTimer = Mathf.Clamp(startClip.length * 0.85f, 1.8f, 2.8f);
-                sfxSrc.pitch = 1.0f;
-                sfxSrc.PlayOneShot(startClip, 0.92f * masterVolume);
+                if (starterLp != null)
+                    starterLp.cutoffFrequency = inCab ? Mathf.Lerp(3800f, 13000f, GetWindowOpen01()) : 18500f;
+                startupDuckTimer = inCab ? 1.80f : 2.65f;
+                radioStartupHoldTimer = 3.25f;
+                starterSrc.Stop();
+                starterSrc.clip = startClip;
+                starterSrc.pitch = 1.0f;
+                starterSrc.volume = Mathf.Clamp01((inCab ? 0.92f : 1.00f) * masterVolume);
+                starterSrc.Play();
             }
-            if (switchSrc != null && clipScaniaChime != null && IsInCabin())
+            else if (sfxSrc != null && startClip != null)
+            {
+                startupDuckTimer = inCab ? 1.80f : 2.65f;
+                radioStartupHoldTimer = 3.25f;
+                sfxSrc.pitch = 1.0f;
+                sfxSrc.PlayOneShot(startClip, (inCab ? 0.92f : 1.00f) * masterVolume);
+            }
+            if (switchSrc != null && clipScaniaChime != null && inCab)
             {
                 switchSrc.pitch = 1.0f;
                 switchSrc.PlayOneShot(clipScaniaChime, 0.36f * masterVolume);
@@ -486,7 +565,7 @@ namespace KenyaStreetSim
         private bool IsInCabin()
         {
             return g7Rig != null
-                ? (g7Rig.cameraMode == 0 || g7Rig.cameraMode == 8)
+                ? ((g7Rig.cameraMode == 0 && !g7Rig.IsBoardingCameraActive) || g7Rig.cameraMode == 8)
                 : (camController != null && camController.mode == 1);
         }
 
@@ -496,13 +575,18 @@ namespace KenyaStreetSim
             float dt = Time.deltaTime;
             UpdateSustainedHorn(dt);
             if (startupDuckTimer > 0f) startupDuckTimer = Mathf.Max(0f, startupDuckTimer - dt);
+            if (radioStartupHoldTimer > 0f) radioStartupHoldTimer = Mathf.Max(0f, radioStartupHoldTimer - dt);
             if (shutdownSpoolTimer > 0f) shutdownSpoolTimer = Mathf.Max(0f, shutdownSpoolTimer - dt);
-            float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(2.2f, 0.25f, startupDuckTimer) : 1f;
+            float startMask = startupDuckTimer > 0f ? Mathf.InverseLerp(1.60f, 0.15f, startupDuckTimer) : 1f;
 
             bool inCabin = IsInCabin();
-            float windowOpen01 = g7Rig != null
-                ? Mathf.Clamp01(g7Rig.DriverWindowOpenAmount + (g7Rig.driverDoorOpen ? 1f : 0f) + (bus.DoorOpen ? 0.65f : 0f))
-                : 0f;
+            float windowOpen01 = GetWindowOpen01();
+            if (starterSrc != null && starterSrc.isPlaying)
+            {
+                if (starterLp != null)
+                    starterLp.cutoffFrequency = Mathf.Lerp(starterLp.cutoffFrequency, inCabin ? Mathf.Lerp(3800f, 13000f, windowOpen01) : 18500f, dt * 10f);
+                starterSrc.volume = Mathf.Clamp01((inCabin ? 0.92f : 1.00f) * masterVolume);
+            }
 
             // 1. Cockpit switches & Scania blinker relay (works even with ignition off!)
             HandleCockpitSwitchesAndRelay(inCabin);
@@ -544,12 +628,14 @@ namespace KenyaStreetSim
             {
                 if (!bus.EngineRunning && !bus.IsCranking)
                 {
+                    if (starterSrc != null && starterSrc.isPlaying) starterSrc.Stop();
+                    radioStartupHoldTimer = 0f;
                     shutdownSpoolTimer = 0.85f;
                     AudioClip stopClip = inCabin ? clipStopInt : clipStopExt;
                     if (sfxSrc != null && stopClip != null)
                     {
                         sfxSrc.pitch = 1.0f;
-                        sfxSrc.PlayOneShot(stopClip, 0.88f * masterVolume);
+                        sfxSrc.PlayOneShot(stopClip, (inCabin ? 0.84f : 0.94f) * masterVolume);
                     }
                 }
                 prevEngineRunning = bus.EngineRunning;
@@ -634,43 +720,46 @@ namespace KenyaStreetSim
             float startMask, bool inCabin, float windowOpen01, float dt)
         {
             // Insulated luxury Marcopolo G7 cabin acoustics: while parked & idling inside at a station, the real Scania DC13
-            // is clearly & warmly audible (~48% of exterior loudness, never drowned out by radio, opening up cleanly outside or with window [F4]!).
+            // is warmly & unmistakably audible inside (~50% of exterior RMS, keeping crisp diesel pulse on laptop speakers,
+            // and opening up cleanly when you step outside or slide open the driver window [F4]!).
             float parked01 = (1f - Mathf.InverseLerp(0.8f, 6.0f, speed)) * (1f - Mathf.Clamp01(throttle * 3.0f));
             float extBlend = inCabin ? (windowOpen01 * 0.55f) : 1.0f;
             float intBlend = 1f - extBlend;
-            float driveCutoffHz = 3600f + smoothedLoad01 * 1800f;
-            float closedCutoffHz = Mathf.Lerp(driveCutoffHz, 1280f, parked01);
+            float driveCutoffHz = 4400f + smoothedLoad01 * 2200f;
+            float closedCutoffHz = Mathf.Lerp(driveCutoffHz, 2650f, parked01);
             float cutoffHz = inCabin
-                ? Mathf.Lerp(closedCutoffHz, 11500f, windowOpen01)
+                ? Mathf.Lerp(closedCutoffHz, 12500f, windowOpen01)
                 : 18500f;
 
-            // Smoothly balance cabin engine volume when Capital FM / Kenyan FM radio is playing so both sound crisp!
-            bool radioPlaying = inCabin && KenyaBusMusicPlayer.Instance != null && KenyaBusMusicPlayer.Instance.IsPlaying;
-            float radioDuck = radioPlaying ? Mathf.Lerp(0.60f, 0.80f, parked01) : 1.0f;
-            float parkedCabMult = inCabin ? Mathf.Lerp(1.0f, Mathf.Lerp(0.62f, 0.88f, windowOpen01), parked01) : 1.0f;
-            float masterEng = (inCabin ? Mathf.Lerp(0.76f, 0.92f, windowOpen01) : 0.98f) * parkedCabMult * startMask * masterVolume * radioDuck;
+            // Gently balance cabin engine when Capital FM / Kenyan FM radio is playing without hiding the diesel!
+            bool radioPlaying = inCabin && KenyaBusMusicPlayer.Instance != null && KenyaBusMusicPlayer.Instance.IsPlaying && !IsStartupAudioActive;
+            float radioDuck = radioPlaying ? Mathf.Lerp(0.84f, 0.90f, parked01) : 1.0f;
+            float parkedCabMult = inCabin ? Mathf.Lerp(1.0f, Mathf.Lerp(0.68f, 0.90f, windowOpen01), parked01) : 1.0f;
+            float masterEng = (inCabin ? Mathf.Lerp(0.88f, 0.98f, windowOpen01) : 1.00f) * parkedCabMult * startMask * masterVolume * radioDuck;
 
-            // 1. Genuine Scania Idle crossfade (650..880 RPM -> hands off seamlessly to 800..2000 RPM banks!)
-            float idleMask = 1f - Mathf.InverseLerp(720f, 920f, engineRpm);
-            float runMask  = Mathf.InverseLerp(690f, 890f, engineRpm);
-            float idlePitch = Mathf.Clamp(engineRpm / 680f, 0.88f, 1.24f);
-            float idleBaseVol = idleMask * 0.72f * masterEng * Mathf.Lerp(1.0f, 0.78f, smoothedLoad01);
-            UpdateSource(idleIntSrc, idlePitch, idleBaseVol * intBlend * idleIntComp, dt);
-            UpdateSource(idleExtSrc, idlePitch, idleBaseVol * extBlend * idleExtComp, dt);
+            // 1. Genuine Scania Idle crossfade (650..1020 RPM -> hands off seamlessly to 800..2000 RPM banks with zero phasing!)
+            float idleMask = 1f - Mathf.InverseLerp(760f, 1020f, engineRpm);
+            float runMask  = Mathf.InverseLerp(720f, 940f, engineRpm);
+            float idlePitch = Mathf.Clamp(engineRpm / 680f, 0.88f, 1.32f);
+            float idleGain = inCabin ? 0.84f : 0.94f;
+            float idleBaseVol = idleMask * idleGain * masterEng * Mathf.Lerp(1.0f, 0.78f, smoothedLoad01);
+            UpdateSource(idleIntSrc, idlePitch, Mathf.Clamp01(idleBaseVol * intBlend * idleIntComp), dt);
+            UpdateSource(idleExtSrc, idlePitch, Mathf.Clamp01(idleBaseVol * extBlend * idleExtComp), dt);
             if (idleIntLp != null) idleIntLp.cutoffFrequency = cutoffHz;
             if (idleExtLp != null) idleExtLp.cutoffFrequency = 18500f;
 
             // 2. Dual-Bank Engine Crossfade: LOADED (on-gas DC13 roar) vs UNLOADED (coasting / overrun hum)
-            float loadedGain   = runMask * Mathf.Lerp(0.24f, 0.92f, smoothedLoad01) * masterEng;
-            float unloadedGain = runMask * Mathf.Lerp(0.68f, 0.16f, smoothedLoad01) * masterEng;
+            float loadedGain   = runMask * Mathf.Lerp(0.28f, 0.96f, smoothedLoad01) * masterEng;
+            float unloadedGain = runMask * Mathf.Lerp(0.70f, 0.18f, smoothedLoad01) * masterEng;
             DriveBandArray(loadedBands,   engineRpm, loadedGain,   cutoffHz, dt);
             DriveBandArray(unloadedBands, engineRpm, unloadedGain, cutoffHz * 0.92f, dt);
 
-            // 3. Genuine 3-Band ModShop Scania Rear Exhaust (deep muscular bark under throttle load; quiet rear rumble when parked inside!)
-            float exhDrive = Mathf.Clamp01(0.18f + smoothedLoad01 * 0.82f) * (bus.IsBraking ? 0.20f : 1f);
-            float exhIntVol = exhDrive * intBlend * 0.48f * masterEng * Mathf.Lerp(1.0f, 0.42f, parked01);
-            float exhExtVol = exhDrive * extBlend * 0.68f * masterEng;
-            DriveBandArray(exhaustIntBands, engineRpm, exhIntVol, cutoffHz, dt);
+            // 3. Genuine 3-Band ModShop Scania Rear Exhaust (deep warm sub-bass floor rumble at idle; muscular bark under load!)
+            float exhDrive = Mathf.Clamp01(0.26f + smoothedLoad01 * 0.74f) * (bus.IsBraking ? 0.20f : 1f);
+            float exhIntVol = exhDrive * intBlend * 0.52f * masterEng * Mathf.Lerp(1.0f, 0.85f, parked01);
+            float exhExtVol = exhDrive * extBlend * 0.72f * masterEng;
+            float exhIntCutoff = Mathf.Lerp(cutoffHz, 380f, parked01 * (1f - windowOpen01));
+            DriveBandArray(exhaustIntBands, engineRpm, exhIntVol, exhIntCutoff, dt);
             DriveBandArray(exhaustExtBands, engineRpm, exhExtVol, 18500f, dt);
 
             // 4. Clean Scania VGT Turbocharger Whistle (smooth musical spool, zero distortion!)
@@ -804,7 +893,7 @@ namespace KenyaStreetSim
             }
             if (acSrc != null && acSrc.clip != null)
             {
-                float acVol = engineOn ? (inCabin ? (speed < 3f ? 0.025f : 0.07f) : 0.02f) : 0f;
+                float acVol = engineOn ? (inCabin ? (speed < 3f ? 0.014f : 0.055f) : 0.015f) : 0f;
                 UpdateSource(acSrc, 1.0f, acVol * masterVolume, dt);
             }
         }

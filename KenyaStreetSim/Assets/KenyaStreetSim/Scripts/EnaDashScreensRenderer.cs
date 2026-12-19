@@ -62,6 +62,8 @@ namespace KenyaStreetSim
         private int displayStationIdx = 0;
         private bool radioAutoStartPending = true;
         private bool lastPowerOn = true;
+        private int lastIndState;
+        private bool lastBlinkPhase;
         private float gpsZoomMult = 1.0f; // 0.50 (tight) .. 4.5 (wide overview)
         private float nextGpsRedraw;
         private float nextRadioRedraw;
@@ -230,7 +232,12 @@ namespace KenyaStreetSim
                 eqPhase += 0.55f;
                 RedrawRadio();
             }
-            if (texCluster != null && (powerChanged || ((rig == null || rig.cameraMode == 0) && now >= nextClusterRedraw)))
+            int indNow = bus != null ? bus.IndicatorState : 0;
+            bool blinkNow = bus != null && bus.BlinkPhaseOn;
+            bool indChanged = indNow != lastIndState || blinkNow != lastBlinkPhase;
+            lastIndState = indNow;
+            lastBlinkPhase = blinkNow;
+            if (texCluster != null && (powerChanged || indChanged || ((rig == null || rig.cameraMode == 0) && now >= nextClusterRedraw)))
             {
                 nextClusterRedraw = now + 0.065f; // Crisp ~15 Hz modern digital TFT speedometer & RPM updates!
                 RedrawCluster();
@@ -416,6 +423,66 @@ namespace KenyaStreetSim
                         DrawText(gpsBuf, GpsW, GpsH, Trunc(jp.label, 12), hp.x + 7, hp.y - 3, 1, new Color32(232, 242, 255, 255));
                     }
                 }
+            }
+
+            // Live Roadside POIs on GPS Map (#15): Petrol Stations (F), Garages (G), Hotels/Eateries (H) & River Bridges (~)!
+            float nearFuelM = float.MaxValue, nearGarM = float.MaxValue, nearHotelM = float.MaxValue;
+            if (!inNairobiOsm)
+            {
+                Vector2 busXZ = new(pPos.x, pPos.z);
+                for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+                {
+                    if (!KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 rc, out _, out _, out _)) continue;
+                    Vector2Int rp = ToPx(new Vector2(rc.x, rc.z));
+                    if (rp.x < 8 || rp.x > GpsW - 8 || rp.y < botFtrH + 8 || rp.y > GpsH - topHdrH - 8) continue;
+                    DrawDisc(gpsBuf, GpsW, GpsH, rp.x, rp.y, 5, new Color32(16, 44, 68, 255));
+                    DrawText(gpsBuf, GpsW, GpsH, "~", rp.x - 2, rp.y - 3, 1, new Color32(72, 224, 255, 255));
+                }
+                for (int f = 0; f < KenyaFuelStationZone.All.Count; f++)
+                {
+                    var fs = KenyaFuelStationZone.All[f];
+                    if (fs == null) continue;
+                    Vector2 fxz = new(fs.transform.position.x, fs.transform.position.z);
+                    float d = Vector2.Distance(busXZ, fxz);
+                    if (d < nearFuelM) nearFuelM = d;
+                    Vector2Int fp = ToPx(fxz);
+                    if (fp.x < 8 || fp.x > GpsW - 8 || fp.y < botFtrH + 8 || fp.y > GpsH - topHdrH - 8) continue;
+                    FillRect(gpsBuf, GpsW, GpsH, fp.x - 5, fp.y - 5, 11, 11, new Color32(236, 78, 32, 255));
+                    DrawText(gpsBuf, GpsW, GpsH, "F", fp.x - 2, fp.y - 3, 1, white);
+                }
+                for (int g = 0; g < KenyaServiceGarageZone.All.Count; g++)
+                {
+                    var gz = KenyaServiceGarageZone.All[g];
+                    if (gz == null) continue;
+                    Vector2 gxz = new(gz.transform.position.x, gz.transform.position.z);
+                    float d = Vector2.Distance(busXZ, gxz);
+                    if (d < nearGarM) nearGarM = d;
+                    Vector2Int gp = ToPx(gxz);
+                    if (gp.x < 8 || gp.x > GpsW - 8 || gp.y < botFtrH + 8 || gp.y > GpsH - topHdrH - 8) continue;
+                    FillRect(gpsBuf, GpsW, GpsH, gp.x - 5, gp.y - 5, 11, 11, new Color32(18, 178, 92, 255));
+                    DrawText(gpsBuf, GpsW, GpsH, "G", gp.x - 2, gp.y - 3, 1, white);
+                }
+                for (int m = 0; m < KenyaMealStopZone.All.Count; m++)
+                {
+                    var ms = KenyaMealStopZone.All[m];
+                    if (ms == null) continue;
+                    Vector2 mxz = new(ms.transform.position.x, ms.transform.position.z);
+                    float d = Vector2.Distance(busXZ, mxz);
+                    if (d < nearHotelM) nearHotelM = d;
+                    Vector2Int mp = ToPx(mxz);
+                    if (mp.x < 8 || mp.x > GpsW - 8 || mp.y < botFtrH + 8 || mp.y > GpsH - topHdrH - 8) continue;
+                    FillRect(gpsBuf, GpsW, GpsH, mp.x - 5, mp.y - 5, 11, 11, new Color32(232, 168, 24, 255));
+                    DrawText(gpsBuf, GpsW, GpsH, "H", mp.x - 2, mp.y - 3, 1, headerBg);
+                }
+                // Slim translucent POI legend strip right above footer
+                FillRect(gpsBuf, GpsW, GpsH, 0, botFtrH + 1, GpsW, 13, new Color32(8, 15, 24, 225));
+                string fStr = nearFuelM < 9900f ? $"F:{nearFuelM / 1000f:0.0}K" : "F:--";
+                string gStr = nearGarM < 9900f ? $"G:{nearGarM / 1000f:0.0}K" : "G:--";
+                string hStr = nearHotelM < 9900f ? $"H:{nearHotelM / 1000f:0.0}K" : "H:--";
+                DrawText(gpsBuf, GpsW, GpsH, fStr, 8, botFtrH + 4, 1, new Color32(255, 138, 92, 255));
+                DrawText(gpsBuf, GpsW, GpsH, gStr, 108, botFtrH + 4, 1, new Color32(72, 245, 148, 255));
+                DrawText(gpsBuf, GpsW, GpsH, hStr, 208, botFtrH + 4, 1, new Color32(255, 212, 84, 255));
+                DrawText(gpsBuf, GpsW, GpsH, "~:RIVER", 306, botFtrH + 4, 1, new Color32(92, 224, 255, 255));
             }
 
             // Crisp BOLD BRIGHT GREEN PLAYER BUS ARROW pointing UP in heading-up view!
@@ -811,11 +878,13 @@ namespace KenyaStreetSim
             string spdStr = Mathf.RoundToInt(speedKmh).ToString();
             Color32 spdTxtCol = speedKmh >= 105f ? red : (speedKmh >= 90f ? amber : white);
             DrawSevenSegCentered(clustBuf, ClustW, ClustH, spdStr, lCx, gCy - 18, 22, 40, 4, spdTxtCol);
-            DrawTextCentered(clustBuf, ClustW, ClustH, "KM/H", lCx, gCy - 34, 2, cyan);
+            // Crisp high-contrast bold KM/H badge so unit is unmistakably readable from the driver seat (never blurs like MPH!)
+            DrawTextCentered(clustBuf, ClustW, ClustH, "KM/H", lCx, gCy - 36, 2, cyan);
+            DrawTextCentered(clustBuf, ClustW, ClustH, "KM/H", lCx + 1, gCy - 36, 2, cyan);
             if (bus != null && bus.CruiseControlOn)
-                DrawTextCentered(clustBuf, ClustW, ClustH, $"CC {bus.CruiseTargetKmh:0}", lCx, 20, 1, green);
+                DrawTextCentered(clustBuf, ClustW, ClustH, $"CC {bus.CruiseTargetKmh:0} KM/H", lCx, 20, 1, green);
             else
-                DrawTextCentered(clustBuf, ClustW, ClustH, "SPEED", lCx, 20, 1, muted);
+                DrawTextCentered(clustBuf, ClustW, ClustH, "SPEED KM/H", lCx, 20, 1, muted);
 
             // HUGE crisp 7-segment digital RPM readout
             string rpmStr = Mathf.RoundToInt(rpm).ToString();
@@ -833,13 +902,40 @@ namespace KenyaStreetSim
             FillRect(clustBuf, ClustW, ClustH, 190, 168, 132, 2, cyan);
             FillRect(clustBuf, ClustW, ClustH, 190, 14, 132, 2, border);
 
-            // Turn signal arrows at top corners of MID
+            // BIG unmistakable ETS2/Scania turn-signal arrows (top of cluster flanking gauges + MID corners!)
             bool blink = bus != null && bus.BlinkPhaseOn;
+            bool hazActive = bus != null && bus.HazardsActive;
             bool sigL = bus != null && bus.LeftIndicatorActive && blink;
             bool sigR = bus != null && bus.RightIndicatorActive && blink;
-            DrawTriangle(clustBuf, ClustW, ClustH, 198, 154, 212, 162, 212, 146, sigL ? green : dimSeg);
-            DrawTriangle(clustBuf, ClustW, ClustH, 314, 154, 300, 162, 300, 146, sigR ? green : dimSeg);
-            DrawTextCentered(clustBuf, ClustW, ClustH, "ENA G7", ClustW / 2, 150, 1, orange);
+            bool hazBlink = hazActive && blink;
+            var brightGreen = new Color32(48, 255, 118, 255);
+            var haloGreen = new Color32(14, 112, 48, 255);
+            var offArrow = new Color32(20, 32, 44, 255);
+
+            // Large glowing LEFT arrow (tucked cleanly clear of speed arc, x=148..186, y=148..172)
+            if (sigL) FillRect(clustBuf, ClustW, ClustH, 146, 148, 41, 24, haloGreen);
+            DrawTriangle(clustBuf, ClustW, ClustH, 150, 160, 168, 170, 168, 150, sigL ? brightGreen : offArrow);
+            FillRect(clustBuf, ClustW, ClustH, 167, 155, 16, 10, sigL ? brightGreen : offArrow);
+
+            // Large glowing RIGHT arrow (tucked cleanly clear of RPM arc, x=326..364, y=148..172)
+            if (sigR) FillRect(clustBuf, ClustW, ClustH, 325, 148, 41, 24, haloGreen);
+            DrawTriangle(clustBuf, ClustW, ClustH, 362, 160, 344, 170, 344, 150, sigR ? brightGreen : offArrow);
+            FillRect(clustBuf, ClustW, ClustH, 329, 155, 16, 10, sigR ? brightGreen : offArrow);
+
+            // MID top header: pulsing red HAZARD bar when [Z] is active, otherwise ENA G7 + inner arrows
+            if (hazActive)
+            {
+                FillRect(clustBuf, ClustW, ClustH, 194, 145, 124, 21, hazBlink ? red : new Color32(72, 16, 14, 255));
+                DrawTriangle(clustBuf, ClustW, ClustH, 208, 162, 200, 149, 216, 149, white);
+                DrawTriangle(clustBuf, ClustW, ClustH, 304, 162, 296, 149, 312, 149, white);
+                DrawTextCentered(clustBuf, ClustW, ClustH, "HAZARD", ClustW / 2, 149, 2, white);
+            }
+            else
+            {
+                DrawTriangle(clustBuf, ClustW, ClustH, 197, 155, 214, 164, 214, 146, sigL ? brightGreen : dimSeg);
+                DrawTriangle(clustBuf, ClustW, ClustH, 315, 155, 298, 164, 298, 146, sigR ? brightGreen : dimSeg);
+                DrawTextCentered(clustBuf, ClustW, ClustH, "ENA G7", ClustW / 2, 150, 1, orange);
+            }
 
             // Telltale badges strip (PARK / BEAM / DECO / (P) / RET)
             bool headOn = bus != null && bus.HeadlightsOn;

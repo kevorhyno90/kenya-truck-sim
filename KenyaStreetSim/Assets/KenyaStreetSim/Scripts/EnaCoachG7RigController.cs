@@ -117,6 +117,13 @@ namespace KenyaStreetSim
         private float chaseSmoothY;
         private bool chaseHeadingInit;
 
+        // Subtle physical ignition-crank shudder, fire-up catch rock, shutoff rock & parked-only idle micro-hum (zero vibration while moving!)
+        private bool engineFeelInit;
+        private bool prevFeelRunning;
+        private Vector3 prevFeelPos;
+        private float engineCatchImpulse;
+        private float engineStopImpulse;
+
         // Live RenderTexture Mirrors (Left/Right Wing + Interior Rear-View Passenger Mirror) + Zero-Camera ETS2 GPS/Radio!
         private RenderTexture rtMirrorL;
         private RenderTexture rtMirrorR;
@@ -171,6 +178,13 @@ namespace KenyaStreetSim
         private readonly List<Material> thirdBrakeMats = new();
         private readonly List<Material> reverseLightMats = new();
         private readonly List<Material> dashHazardMats = new();
+        private Renderer dashHazardGlowRend;
+        private Material dashHazardGlowMat;
+        private Transform bobbleHeadPivot;
+        private float bobblePitch;
+        private float bobblePitchVel;
+        private float bobbleRoll;
+        private float bobbleRollVel;
         private readonly List<(Material mat, Color baseCol, Color emitCol, bool hasEmit)> dashBacklightMats = new();
         private bool dashBacklightInit;
         private bool lastDashPowerOn;
@@ -428,6 +442,8 @@ namespace KenyaStreetSim
             if (GetComponent<EnaCoachUpgradeAndEconomy>() == null) gameObject.AddComponent<EnaCoachUpgradeAndEconomy>();
             if (GetComponent<EnaCoachJourneyDirector>() == null) gameObject.AddComponent<EnaCoachJourneyDirector>();
             if (GetComponent<EnaDriverWalkController>() == null) gameObject.AddComponent<EnaDriverWalkController>();
+            if (EnaCoachKenyaMapBridge.IsActiveMapBridge && GetComponent<KenyaRiverAndEdgeSafety>() == null)
+                gameObject.AddComponent<KenyaRiverAndEdgeSafety>();
             var manifest = GetComponent<EnaCoachPassengerManifest>() ?? gameObject.AddComponent<EnaCoachPassengerManifest>();
             if (GetComponent<EnaCoachCabinTvAndSettings>() == null) gameObject.AddComponent<EnaCoachCabinTvAndSettings>();
             if (EnaCoachKenyaMapBridge.IsActiveMapBridge && manifest.Tickets.Count == 0 && StreetGameLoop.Instance != null)
@@ -1361,7 +1377,17 @@ namespace KenyaStreetSim
             dashScreens = GetComponent<EnaDashScreensRenderer>() ?? gameObject.AddComponent<EnaDashScreensRenderer>();
             dashScreens.Initialize(bus, this, gpsTarget, radioScreen, clusterTarget);
 
-            // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS BOUND DIRECTLY TO BUILT-IN 3D COBRA MIRROR GLASS MESHES!
+            Shader urpLitDash = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            EnaCoachCockpitPropsAndUniform.BuildDashboardFinishAndAccessories(
+                transform, urpLitDash, unlitShader,
+                out dashHazardGlowRend, out dashHazardGlowMat, out bobbleHeadPivot);
+
+            // 2B. Photo-accurate Marcopolo G7 Left Cobra Mirror, Front V-Grille/Scania Emblem/Headlamps/Fogs/Placard & Executive Window Tint!
+            Vector3 drvEyeRef = cockpitCameraAnchor != null ? cockpitCameraAnchor.localPosition : new Vector3(0.409f, 1.995f, 4.757f);
+            var mirrorAnchors = EnaCoachFrontAndMirrorUpgrade.Apply(transform, urpLitDash, unlitShader, drvEyeRef);
+            EnaCoachFrontAndMirrorUpgrade.UpdateDestinationPlacard(KenyaEts2JobBoard.CurrentDestinationName);
+
+            // 3. LIVE LEFT & RIGHT SIDE MIRROR CAMERAS BOUND DIRECTLY TO BUILT-IN / REBUILT 3D COBRA MIRROR GLASS MESHES!
             //    Crisp 320x640, horizon-level pitch (2.0/2.4 deg instead of staring at ground!), 220m far view & wide 52/56 deg FOV!
             rtMirrorR = new RenderTexture(320, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorR", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
             rtMirrorL = new RenderTexture(320, 640, 16, RenderTextureFormat.ARGB32) { name = "RT_MirrorL", filterMode = FilterMode.Bilinear, antiAliasing = 1, anisoLevel = 2 };
@@ -1376,13 +1402,15 @@ namespace KenyaStreetSim
                 : new Vector3(1.52f, 2.16f, 5.88f);
             Vector3 mirLBase = rendL != null
                 ? transform.InverseTransformPoint(rendL.bounds.center)
-                : new Vector3(-1.28f, 2.20f, 7.26f);
-            // Position cleanly outside BOTH coach flanks (+-1.64m) & slightly rearward of mirror arm so body never blocks rear view!
+                : new Vector3(-1.96f, 2.18f, 6.29f);
+            // Position cleanly outside BOTH coach flanks (left cobra arm now extends cleanly to X=-1.96!) so body never blocks rear view!
             Vector3 camPosR = new(Mathf.Max(mirRBase.x + 0.14f,  1.64f), mirRBase.y + 0.04f, mirRBase.z - 0.24f);
-            Vector3 camPosL = new(Mathf.Min(mirLBase.x - 0.18f, -1.64f), mirLBase.y + 0.04f, Mathf.Min(mirLBase.z - 0.30f, 6.65f));
+            Vector3 camPosL = mirrorAnchors.rebuiltLeftMirror
+                ? mirrorAnchors.leftCamLocalPos
+                : new Vector3(Mathf.Min(mirLBase.x - 0.18f, -1.64f), mirLBase.y + 0.04f, Mathf.Min(mirLBase.z - 0.30f, 6.65f));
 
             camMirrorR = CreateMirrorCamera("LiveMirrorCam_R", camPosR, Quaternion.Euler(1.8f, 175.8f, 0f), rtMirrorR, 52f, 135f);
-            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(2.4f, 187.0f, 0f), rtMirrorL, 56f, 135f);
+            camMirrorL = CreateMirrorCamera("LiveMirrorCam_L", camPosL, Quaternion.Euler(2.0f, 185.5f, 0f), rtMirrorL, 54f, 135f);
 
             Shader mirrorUnlit = Shader.Find("Universal Render Pipeline/Unlit") ?? unlitShader;
             BindLiveMirrorMesh(mirGlassR, rtMirrorR, mirrorUnlit);
@@ -1649,6 +1677,17 @@ namespace KenyaStreetSim
             SetLightEnabledList(rightTurnLights, rightSig);
             SetLampMatList(dashHazardMats, new Color(1.0f, 0.08f, 0.04f), !powerOn ? 0.0f : (hazBlink ? 6.5f : (parkOn ? 1.2f : 0.1f)),
                 hazBlink ? new Color(1.0f, 0.14f, 0.06f) : (!powerOn ? new Color(0.10f, 0.03f, 0.03f) : new Color(0.45f, 0.04f, 0.02f)));
+            if (dashHazardGlowRend != null && dashHazardGlowMat != null)
+            {
+                bool showOverlay = powerOn && hazActive;
+                if (dashHazardGlowRend.enabled != showOverlay) dashHazardGlowRend.enabled = showOverlay;
+                if (showOverlay)
+                {
+                    Color hc = hazBlink ? new Color(1.0f, 0.96f, 0.92f, 1f) : new Color(0.32f, 0.08f, 0.06f, 1f);
+                    if (dashHazardGlowMat.HasProperty("_BaseColor")) dashHazardGlowMat.SetColor("_BaseColor", hc);
+                    dashHazardGlowMat.color = hc;
+                }
+            }
 
             // 2. SIDE DECO LIGHTS (controlled ONLY by DECO [G], AND ALL of them flash together during Hazard [Z] or Side Signal [Q/E]!)
             bool leftSideLit  = hazActive ? blink : (leftIndActive  ? blink : sideLightsOn);
@@ -1812,6 +1851,15 @@ namespace KenyaStreetSim
                 lkaKey = kb.f8Key.wasPressedThisFrame;
                 jobsKey = kb.f9Key.wasPressedThisFrame;
                 weatherKey = kb.f10Key.wasPressedThisFrame;
+                if (kb.f12Key.wasPressedThisFrame)
+                {
+                    var eco = EnaCoachUpgradeAndEconomy.Instance;
+                    if (eco != null)
+                    {
+                        if (eco.IsGarageOpen) eco.CloseAllModals();
+                        else eco.OpenGarage(KenyaServiceGarageZone.ActivePlayerGarage);
+                    }
+                }
                 lookToggleKey = kb.tabKey.wasPressedThisFrame;
                 escDisengageKey = kb.escapeKey.wasPressedThisFrame;
                 drvDoorKey = kb.fKey.wasPressedThisFrame;
@@ -1964,7 +2012,14 @@ namespace KenyaStreetSim
             {
                 float targetWheelDeg = bus.Ets2Mode ? bus.VisualSteerWheelDeg : (bus.SmoothedSteer * 540f);
                 smoothWheelAngle = Mathf.Lerp(smoothWheelAngle, targetWheelDeg, 1f - Mathf.Exp(-18f * dt));
-                steeringWheelPivot.localRotation = steerBaseRot * Quaternion.Euler(0f, smoothWheelAngle, 0f);
+                float wheelTremor = 0f;
+                if (bus.IsCranking)
+                    wheelTremor = Mathf.Sin(Time.time * 24f) * 0.45f;
+                else if (engineCatchImpulse > 0.001f)
+                    wheelTremor = Mathf.Sin(Time.time * 18f) * 0.65f * engineCatchImpulse;
+                else if (engineStopImpulse > 0.001f)
+                    wheelTremor = Mathf.Sin(Time.time * 16f) * 0.35f * engineStopImpulse;
+                steeringWheelPivot.localRotation = steerBaseRot * Quaternion.Euler(0f, smoothWheelAngle + wheelTremor, 0f);
             }
 
             // 2. Live 3D Crimson Speedometer (0..140 km/h) & RPM (0..3000) calibrated clockwise (+122 deg = 0 -> -122 deg = max)
@@ -2267,6 +2322,62 @@ namespace KenyaStreetSim
             }
             boardingCamBlend = Mathf.MoveTowards(boardingCamBlend, boardingCamActive ? 1f : 0f, dt * 3.0f);
 
+            // Track engine ignition transitions for authentic diesel crank/catch/shutdown cabin feel (ignore teleports!)
+            if (bus != null)
+            {
+                bool runNow = bus.EngineRunning;
+                bool teleported = engineFeelInit && (transform.position - prevFeelPos).sqrMagnitude > 25f;
+                if (engineFeelInit && !teleported)
+                {
+                    if (runNow && !prevFeelRunning) engineCatchImpulse = 1f;
+                    else if (!runNow && prevFeelRunning && !bus.IsCranking) engineStopImpulse = 0.8f;
+                }
+                engineFeelInit = true;
+                prevFeelRunning = runNow;
+                prevFeelPos = transform.position;
+                if (engineCatchImpulse > 0f) engineCatchImpulse = Mathf.MoveTowards(engineCatchImpulse, 0f, dt * 1.85f);
+                if (engineStopImpulse > 0f) engineStopImpulse = Mathf.MoveTowards(engineStopImpulse, 0f, dt * 2.4f);
+
+                // Underdamped 2-axis harmonic spring physics for the Simba dashboard bobblehead doll!
+                if (bobbleHeadPivot != null && dt > 0.0001f && cameraMode == 0)
+                {
+                    float sDt = Mathf.Min(dt, 0.04f);
+                    float tB = Time.time;
+                    float tgtPitch = -filteredFwdAccel * 3.0f - filteredVertVel * 4.2f;
+                    float tgtRoll = filteredLatAccel * 3.4f;
+                    if (bus.IsCranking)
+                    {
+                        tgtPitch += Mathf.Sin(tB * 29f) * 14f;
+                        tgtRoll += Mathf.Sin(tB * 23f) * 10f;
+                    }
+                    else if (runNow)
+                    {
+                        float idleW = 1f - Mathf.InverseLerp(2f, 10f, bus.CurrentSpeedKmh);
+                        tgtPitch += Mathf.Sin(tB * 5.2f) * (2.6f * idleW);
+                        tgtRoll += Mathf.Sin(tB * 3.7f) * (1.8f * idleW);
+                    }
+                    if (engineCatchImpulse > 0.001f)
+                    {
+                        float imp = engineCatchImpulse * engineCatchImpulse;
+                        tgtPitch += 18f * imp;
+                        tgtRoll += Mathf.Sin(tB * 19f) * 12f * imp;
+                    }
+                    if (engineStopImpulse > 0.001f)
+                    {
+                        float imp = engineStopImpulse * engineStopImpulse;
+                        tgtPitch += Mathf.Sin(tB * 16f) * 10f * imp;
+                        tgtRoll -= 9f * imp;
+                    }
+                    const float stiffness = 56f;
+                    const float damping = 4.0f;
+                    bobblePitchVel += ((tgtPitch - bobblePitch) * stiffness - bobblePitchVel * damping) * sDt;
+                    bobbleRollVel += ((tgtRoll - bobbleRoll) * stiffness - bobbleRollVel * damping) * sDt;
+                    bobblePitch = Mathf.Clamp(bobblePitch + bobblePitchVel * sDt, -24f, 24f);
+                    bobbleRoll = Mathf.Clamp(bobbleRoll + bobbleRollVel * sDt, -20f, 20f);
+                    bobbleHeadPivot.localRotation = Quaternion.Euler(bobblePitch, bobbleRoll * 0.25f, -bobbleRoll);
+                }
+            }
+
             float lookMult = EnaCoachCabinTvAndSettings.Instance != null ? EnaCoachCabinTvAndSettings.Instance.LookSensitivity : 1.0f;
             if (cameraMode == 0 && cockpitCameraAnchor != null)
             {
@@ -2341,10 +2452,36 @@ namespace KenyaStreetSim
                 headLeanLocalOffset = Vector3.Lerp(headLeanLocalOffset, targetLean, leanAlpha);
                 glanceFovBoost = Mathf.Lerp(glanceFovBoost, 10f * Mathf.Max(tR, tL), leanAlpha);
 
-                Vector3 airOffset = transform.up * seatBounceY;
+                // Plush brief ignition-crank & catch rock ONLY (rock-steady 0.000 shake while idling at station or driving!)
+                float engY = 0f, engPitch = 0f, engRoll = 0f;
+                if (bus != null)
+                {
+                    float tNow = Time.time;
+                    if (bus.IsCranking)
+                    {
+                        engY += Mathf.Sin(tNow * 24f) * 0.0016f;
+                        engRoll += Mathf.Sin(tNow * 24f + 1.0f) * 0.14f;
+                        engPitch += Mathf.Cos(tNow * 24f) * 0.07f;
+                    }
+                    if (engineCatchImpulse > 0.001f)
+                    {
+                        float imp = engineCatchImpulse * engineCatchImpulse;
+                        engY += Mathf.Sin(tNow * 18f) * 0.0022f * imp;
+                        engRoll += Mathf.Sin(tNow * 17f) * 0.28f * imp;
+                        engPitch -= 0.14f * imp;
+                    }
+                    if (engineStopImpulse > 0.001f)
+                    {
+                        float imp = engineStopImpulse * engineStopImpulse;
+                        engY += Mathf.Sin(tNow * 15f) * 0.0012f * imp;
+                        engRoll += Mathf.Sin(tNow * 15f) * 0.18f * imp;
+                    }
+                }
+
+                Vector3 airOffset = transform.up * (seatBounceY + engY);
                 mainCam.transform.position = cockpitCameraAnchor.position + transform.TransformVector(headLeanLocalOffset) + airOffset;
                 mainCam.transform.rotation = cockpitCameraAnchor.rotation
-                    * Quaternion.Euler(lookPitch + seatPitchNod, lookYaw + steerLookYaw, seatRollLean);
+                    * Quaternion.Euler(lookPitch + seatPitchNod + engPitch, lookYaw + steerLookYaw, seatRollLean + engRoll);
                 mainCam.fieldOfView = Mathf.Clamp(GetBaseCameraFov() + fovZoomOffset + glanceFovBoost, 24f, 106f);
             }
             else if (cameraMode == 1)
@@ -2616,6 +2753,29 @@ namespace KenyaStreetSim
 
             EnsureStyles();
 
+            // Automatic ETS2-style smoked upper sun visor shield when driver stares directly into a low bright sun (#11)
+            if (cameraMode == 0 && !boardingCamActive && !playerOnFoot && mainCam != null)
+            {
+                Light sunL = KenyaTimeOfDay.Instance != null && KenyaTimeOfDay.Instance.sunLight != null
+                    ? KenyaTimeOfDay.Instance.sunLight : sceneSunLight;
+                if (sunL != null && sunL.enabled && sunL.intensity > 0.45f)
+                {
+                    Vector3 toSun = -sunL.transform.forward;
+                    float align = Vector3.Dot(mainCam.transform.forward, toSun);
+                    float lowSun01 = 1f - Mathf.InverseLerp(8f, 34f, sunL.transform.eulerAngles.x);
+                    if (align > 0.62f && lowSun01 > 0.05f)
+                    {
+                        float glareShield = Mathf.Clamp01((align - 0.62f) / 0.36f) * lowSun01 * 0.42f;
+                        Color prev = GUI.color;
+                        GUI.color = new Color(0.08f, 0.09f, 0.12f, glareShield);
+                        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height * 0.34f), Texture2D.whiteTexture);
+                        GUI.color = new Color(0.12f, 0.10f, 0.08f, glareShield * 0.35f);
+                        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+                        GUI.color = prev;
+                    }
+                }
+            }
+
             // ETS2 [F2] Live Left & Right Side Wing Mirror Overlays (shown in Cockpit view!)
             if (cameraMode == 0 && showEts2MirrorHud)
             {
@@ -2669,8 +2829,11 @@ namespace KenyaStreetSim
                 float rw = 326f, rh = 168f;
                 float rx = Screen.width - rw - 12f;
                 float ry = Screen.height - rh - (showControlBar ? 38f : 12f);
-                string sigL = (bus.LeftIndicatorActive && bus.BlinkPhaseOn) ? "<color=#36FF6E><b>◄</b></color>" : "<color=#465060>◄</color>";
-                string sigR = (bus.RightIndicatorActive && bus.BlinkPhaseOn) ? "<color=#36FF6E><b>►</b></color>" : "<color=#465060>►</color>";
+                string sigL = (bus.LeftIndicatorActive && bus.BlinkPhaseOn) ? "<size=19><color=#36FF6E><b>◄</b></color></size>" : "<size=15><color=#465060>◄</color></size>";
+                string sigR = (bus.RightIndicatorActive && bus.BlinkPhaseOn) ? "<size=19><color=#36FF6E><b>►</b></color></size>" : "<size=15><color=#465060>►</color></size>";
+                string hazTag = bus.HazardsActive
+                    ? (bus.BlinkPhaseOn ? "  <color=#FF3B30><b>▲ HAZARD</b></color>" : "  <color=#7A201A><b>▲ HAZARD</b></color>")
+                    : "";
                 string ccTag = bus.CruiseControlOn ? $"  <color=#42FF7A>CC {bus.CruiseTargetKmh:0}</color>" : "";
                 string retTag = bus.RetarderStage > 0 ? $"  <color=#FF9922>RET-{bus.RetarderStage}</color>" : "";
                 string brkTag = bus.BrakeLightsActive ? "  <color=#FF4433><b>BRK</b></color>" : "";
@@ -2700,8 +2863,8 @@ namespace KenyaStreetSim
                 }
                 bool powerOn = bus.IsElectricalPowerOn;
                 string speedRow = powerOn
-                    ? $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=11>km/h</size>   " +
-                      $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{brkTag}{prkTag}{engTag}\n" +
+                    ? $"{sigL}   <size=20><color=#38E0FF><b>{bus.CurrentSpeedKmh:0}</b></color></size> <size=13><color=#B8F2FF><b>KM/H</b></color></size>   " +
+                      $"<size=17><color=#FFD24A><b>{bus.GearLabel}</b></color></size>   {sigR}{hazTag}{brkTag}{prkTag}{engTag}\n" +
                       $"<size=10>RPM: <b>{bus.EngineRpm:0}</b>{ccTag}{retTag} | Air: <b>{bus.AirPressureBar:0.0}</b> | Cond: <b>{bus.ConditionPercent:0}%</b>{paxLine}\n\n" +
                       $"Fuel: <b>{bus.FuelPercent:0}%</b> | Mood: <color={moodCol}><b>{mood:0}%</b></color> | Odo: <b>{bus.OdometerKm:0.0} km</b>\n"
                     : $"<size=15><color=#FF6050><b>BUS OFF — PRESS [U] TO START</b></color></size>{prkTag}\n" +
@@ -2822,10 +2985,9 @@ namespace KenyaStreetSim
                     var stW = EnaStationWasherAI.FindNearest(bus.transform.position, 42f);
                     Btn("WSH", 34f, (stW != null && stW.IsBusy) ? btnOnStyle : btnOffStyle, RequestToggleStationWash);
                     var actGar = KenyaServiceGarageZone.ActivePlayerGarage;
-                    Btn("GAR", 34f, actGar != null ? btnOnStyle : btnOffStyle, () =>
+                    Btn("GAR[F12]", 52f, actGar != null ? btnOnStyle : btnOffStyle, () =>
                     {
-                        if (actGar != null) EnaCoachUpgradeAndEconomy.Instance?.OpenGarage(actGar);
-                        else EnaCoachUpgradeAndEconomy.Instance?.RouteToNearestGarage();
+                        EnaCoachUpgradeAndEconomy.Instance?.OpenGarage(actGar);
                     });
                     var pManBar = EnaCoachPassengerManifest.Instance;
                     Btn("PAX", 32f, (pManBar != null && pManBar.IsManifestOpen) ? btnOnStyle : btnOffStyle, () =>

@@ -72,6 +72,8 @@ namespace KenyaStreetSim
 
         // Active instance state
         public readonly List<Vector2> ActivePolylineXZ = new(512);
+        /// <summary>Increments every time ActivePolylineXZ is rebuilt (route, stop, detour, or reroute) so road closures stay 100% synced.</summary>
+        public int PolylineRevision { get; private set; }
         private readonly List<PolyMeta> polyMeta = new(512);
         private readonly List<float> polyCumDist = new(512);
         public NavState Current { get; private set; }
@@ -461,6 +463,7 @@ namespace KenyaStreetSim
                 cachedCustomRev = customRev;
                 cachedDestHub = destHub;
                 cachedStartedInTerminal = inTerm;
+                PolylineRevision++;
             }
 
             string origName = KenyaNetworkData.Hubs[Mathf.Clamp(origHub, 0, KenyaNetworkData.Hubs.Length - 1)].name.ToUpperInvariant();

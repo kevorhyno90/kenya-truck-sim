@@ -137,6 +137,22 @@ namespace KenyaStreetSim.NairobiHub
                 UpdateSectorAndExitGateways();
             }
 
+            // Safety recovery guard (#12): prevent falling beneath 1:1 OSM Nairobi roads or terrain!
+            if (bus != null && bus.transform.position.y < -4.5f && layout != null && layout.jumpPresets.Count > 0)
+            {
+                Vector3 p = bus.transform.position;
+                int best = 0; float bd2 = float.MaxValue;
+                for (int i = 0; i < layout.jumpPresets.Count; i++)
+                {
+                    float d2 = (p.x - layout.jumpPresets[i].position.x) * (p.x - layout.jumpPresets[i].position.x)
+                             + (p.z - layout.jumpPresets[i].position.z) * (p.z - layout.jumpPresets[i].position.z);
+                    if (d2 < bd2) { bd2 = d2; best = i; }
+                }
+                var jp = layout.jumpPresets[best];
+                TeleportToNairobiPose(jp.position, jp.yawDeg, jp.isElevated);
+                ShowBanner("NAIROBI ROAD SAFETY RESCUE", $"Returned cleanly onto {jp.label}", 3.2f);
+            }
+
 #if ENABLE_INPUT_SYSTEM
             var kb = Keyboard.current;
             if (kb != null)

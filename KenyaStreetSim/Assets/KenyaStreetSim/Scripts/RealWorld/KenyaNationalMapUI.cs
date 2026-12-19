@@ -741,7 +741,7 @@ namespace KenyaStreetSim.RealWorld
             routeSummaryText.text =
                 $"<b>{ActiveRoute.originLabel}  →  {ActiveRoute.destinationLabel}</b>\n" +
                 $"Real Distance: <b>{ActiveRoute.realDistanceKm:F1} km</b>  (Real ETA: {hrs}h {mins:00}m)\n" +
-                $"1:20 World Drive: <b>{ActiveRoute.worldDistanceM / 1000f:F2} km</b>  (~{gameDriveMin:F0} min @ 80 kph)\n" +
+                $"1:20 World Drive: <b>{ActiveRoute.worldDistanceM / 1000f:F2} km</b>  (~{gameDriveMin:F0} min @ 80 km/h)\n" +
                 $"Highways: <color=#5CE8FF>{corridors}</color>";
         }
 

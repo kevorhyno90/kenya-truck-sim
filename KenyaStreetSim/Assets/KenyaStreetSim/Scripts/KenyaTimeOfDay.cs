@@ -181,11 +181,11 @@ namespace KenyaStreetSim
                 c = Color.Lerp(c, Color.white, lightningBoost * 0.85f);
                 sunLight.color = c;
 
-                float baseInt = Mathf.Lerp(0.28f, 2.35f, dayFactor) + duskGlow * 0.72f;
+                float baseInt = Mathf.Lerp(0.28f, 2.05f, dayFactor) + duskGlow * 0.42f;
                 baseInt *= Mathf.Lerp(1.0f, 0.64f, rainDim);
-                sunLight.intensity = baseInt + lightningBoost * 2.4f;
+                sunLight.intensity = baseInt + lightningBoost * 2.1f;
 
-                float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(14f, sunElevDeg * 0.78f);
+                float pitch = (nightFactor > 0.7f) ? 46f : Mathf.Max(22f, sunElevDeg * 0.78f);
                 float yaw = Mathf.Lerp(-78f, 78f, Mathf.Clamp01(sunPhase));
                 sunLight.transform.rotation = Quaternion.Euler(pitch, yaw, 0f);
             }

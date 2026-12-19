@@ -61,6 +61,11 @@ namespace KenyaStreetSim
         private float washerScrubPhase;
         private float strollPauseTimer;
         private bool walkingCountsAsBoarding = true;
+        private bool climbingBusStairs;
+        private float stairClimbT;
+        private Vector3 stairStartWorld;
+        private float personCadenceMult = 1.0f;
+        private float personArmAsym = 1.0f;
 
         // Cached bone rest local rotations so Blender/glTF rigs animate cleanly regardless of bone roll
         private Quaternion restTorso, restHead;
@@ -75,7 +80,15 @@ namespace KenyaStreetSim
             initialHomeRot = transform.rotation;
             walkCyclePhase = Random.Range(0f, Mathf.PI * 2f);
             idlePhase = Random.Range(0f, Mathf.PI * 2f);
+            personCadenceMult = Random.Range(0.84f, 1.18f);
+            personArmAsym = Random.Range(0.76f, 1.24f);
             cachedSmr = GetComponentInChildren<SkinnedMeshRenderer>(true);
+            // Upgrade regular station & street humans with authentic Kenyan Kitenge / Dera / Denim / Khaki styles!
+            bool isUniformed = name.Contains("Manager") || name.Contains("Washer") || name.Contains("Police") || name.Contains("Driver") || name.Contains("Security");
+            if (!isUniformed && !name.Contains("Uniform"))
+            {
+                EnaKenyaHumanRealism.ApplyKenyanStyle(gameObject, Mathf.Abs(name.GetHashCode()), isDriver: false, keepUniform: false);
+            }
             if (bodyPivot != null)
             {
                 baseBodyY = bodyPivot.localPosition.y;
@@ -252,17 +265,50 @@ namespace KenyaStreetSim
                 return;
             }
 
-            // Waiting 3D Kenyan passenger actively walking right through the open bus door!
+            // Waiting 3D Kenyan passenger actively walking to the open bus door AND climbing visibly UP the red-carpeted stairs into the cabin!
             if (walkingToDoor)
             {
+                if (climbingBusStairs)
+                {
+                    stairClimbT += Time.deltaTime * 0.85f;
+                    var busTr = EnaCoachKenyaMapBridge.Instance?.bus != null ? EnaCoachKenyaMapBridge.Instance.bus.transform : null;
+                    if (busTr != null)
+                    {
+                        // Climb smoothly inside open left entry stairwell from tarmac step -> upper red carpet aisle!
+                        Vector3 insideStepTop = busTr.TransformPoint(new Vector3(-0.72f, 1.56f, 4.92f));
+                        float s = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(stairClimbT));
+                        Vector3 p = Vector3.Lerp(stairStartWorld, insideStepTop, s);
+                        // Discrete 4-step natural foot lift curve
+                        p.y += Mathf.Abs(Mathf.Sin(s * Mathf.PI * 4f)) * 0.045f;
+                        transform.position = p;
+                        Vector3 inDir = insideStepTop - stairStartWorld; inDir.y = 0f;
+                        if (inDir.sqrMagnitude > 0.01f)
+                            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(inDir.normalized, Vector3.up), Time.deltaTime * 10f);
+                    }
+                    AnimateWalk();
+                    if (stairClimbT >= 1.0f)
+                    {
+                        climbingBusStairs = false;
+                        walkingToDoor = false;
+                        boarded = true;
+                        gameObject.SetActive(false);
+                        KenyaStreetAudio.Instance?.PlayPickupBlip();
+                        EnaCoachPassengerCrew.Instance?.BoardOnePassenger();
+                        var activeBus = StreetGameLoop.Instance?.ActiveVehicle;
+                        var cabin = activeBus != null ? activeBus.GetComponent<KenyaBusPassengerCabin>() : null;
+                        cabin?.IncrementOnboardOne();
+                    }
+                    return;
+                }
+
                 Vector3 toDoor = doorTargetPos - transform.position;
                 toDoor.y = 0f;
                 float dDoor = toDoor.magnitude;
-                if (dDoor < 0.85f)
+                if (dDoor < 0.72f)
                 {
-                    walkingToDoor = false;
                     if (!walkingCountsAsBoarding)
                     {
+                        walkingToDoor = false;
                         Vector3 landed = transform.position;
                         landed.y = doorTargetPos.y;
                         transform.position = landed;
@@ -270,19 +316,15 @@ namespace KenyaStreetSim
                         AnimateIdle(instant: false);
                         return;
                     }
-                    boarded = true;
-                    gameObject.SetActive(false);
-                    KenyaStreetAudio.Instance?.PlayPickupBlip();
-                    // Live seat-by-seat BUSSID visual fill inside the bus cabin!
-                    EnaCoachPassengerCrew.Instance?.BoardOnePassenger();
-                    var activeBus = StreetGameLoop.Instance?.ActiveVehicle;
-                    var cabin = activeBus != null ? activeBus.GetComponent<KenyaBusPassengerCabin>() : null;
-                    cabin?.IncrementOnboardOne();
+                    // Enter stairwell climb phase instead of disappearing outside the door!
+                    climbingBusStairs = true;
+                    stairClimbT = 0f;
+                    stairStartWorld = transform.position;
                     return;
                 }
                 Vector3 stepDir = toDoor.normalized;
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(stepDir, Vector3.up), Time.deltaTime * 10f);
-                Vector3 nextPos = transform.position + stepDir * (Mathf.Max(1.55f, walkSpeed * 1.18f) * Time.deltaTime);
+                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(stepDir, Vector3.up), Time.deltaTime * 9f);
+                Vector3 nextPos = transform.position + stepDir * (Mathf.Max(1.45f, walkSpeed * personCadenceMult * 1.12f) * Time.deltaTime);
                 float remXZ = Vector2.Distance(new Vector2(nextPos.x, nextPos.z), new Vector2(doorTargetPos.x, doorTargetPos.z));
                 float tY = Mathf.SmoothStep(0f, 1f, 1f - Mathf.Clamp01(remXZ / Mathf.Max(0.25f, walkStartDistXZ)));
                 nextPos.y = Mathf.Lerp(walkStartY, doorTargetPos.y, tY);
@@ -406,25 +448,26 @@ namespace KenyaStreetSim
 
         private void AnimateWalk()
         {
-            walkCyclePhase += Time.deltaTime * walkSpeed * 5.0f;
+            walkCyclePhase += Time.deltaTime * walkSpeed * 4.8f * personCadenceMult;
             float s = Mathf.Sin(walkCyclePhase);
-            float swing = s * 30f;
-            float bob = Mathf.Abs(s) * 0.04f;
+            float c = Mathf.Cos(walkCyclePhase * 0.5f);
+            float swing = s * 28f;
+            float bob = Mathf.Abs(s) * 0.036f;
 
             if (useSkeletalRig)
             {
-                float kneeL = Mathf.Max(0f, -s) * 32f;
-                float kneeR = Mathf.Max(0f,  s) * 32f;
-                float torsoYaw = s * 4.5f;
+                float kneeL = Mathf.Max(0f, -s) * 34f;
+                float kneeR = Mathf.Max(0f,  s) * 34f;
+                float torsoYaw = s * 5.2f;
 
-                ApplyWorldBoneDelta(torsoBone, restTorso, 0f, 3f, torsoYaw);
-                ApplyWorldBoneDelta(headBone, restHead, 0f, 0f, -torsoYaw * 0.6f);
+                ApplyWorldBoneDelta(torsoBone, restTorso, s * 1.4f, 3.5f, torsoYaw);
+                ApplyWorldBoneDelta(headBone, restHead, c * 1.6f, 0f, -torsoYaw * 0.55f + c * 4.2f);
 
-                // Drop T-pose arms down naturally along sides (+79 / -79 deg around forward), then swing forward/back
-                ApplyWorldBoneDelta(leftArm, restArmL,  79f, -swing * 0.62f, 0f);
-                ApplyWorldBoneDelta(rightArm, restArmR, -79f,  swing * 0.62f, 0f);
-                ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -18f - Mathf.Max(0f, -s) * 14f, 0f);
-                ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -18f - Mathf.Max(0f,  s) * 14f, 0f);
+                // Drop T-pose arms naturally along sides with organic per-person asymmetric swing
+                ApplyWorldBoneDelta(leftArm, restArmL,  79f, -swing * 0.58f * personArmAsym, 0f);
+                ApplyWorldBoneDelta(rightArm, restArmR, -79f,  swing * 0.62f * (2f - personArmAsym), 0f);
+                ApplyWorldBoneDelta(leftForeArm, restForeL, 0f, -20f - Mathf.Max(0f, -s) * 16f, 0f);
+                ApplyWorldBoneDelta(rightForeArm, restForeR, 0f, -20f - Mathf.Max(0f,  s) * 16f, 0f);
 
                 ApplyWorldBoneDelta(leftLeg, restLegL,  0f,  swing, 0f);
                 ApplyWorldBoneDelta(rightLeg, restLegR, 0f, -swing, 0f);

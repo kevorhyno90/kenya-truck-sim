@@ -114,10 +114,32 @@ namespace KenyaStreetSim
             }
         }
 
+        private bool apronBoundsCached;
+        private float apronHalfX = 21.0f;
+        private float apronHalfZ = 45.0f;
+
+        private void EnsureApronBoundsCached()
+        {
+            if (apronBoundsCached) return;
+            apronBoundsCached = true;
+            foreach (var t in GetComponentsInChildren<Transform>(true))
+            {
+                if (t != null && t.name == "GateOUT")
+                {
+                    Vector3 g = transform.InverseTransformPoint(t.position);
+                    apronHalfX = Mathf.Max(10.0f, Mathf.Abs(g.x));
+                    apronHalfZ = Mathf.Max(18.0f, Mathf.Abs(g.z) + 12.0f);
+                    return;
+                }
+            }
+        }
+
         public bool IsWorldPointInsideApron(Vector2 worldXZ)
         {
+            EnsureApronBoundsCached();
             Vector3 loc = transform.InverseTransformPoint(new Vector3(worldXZ.x, transform.position.y, worldXZ.y));
-            return Mathf.Abs(loc.x) <= 24.5f && Mathf.Abs(loc.z) <= 50.0f;
+            // Strictly bounded by the physical GateOUT arch line (+apronHalfX) so passing highway traffic/player outside the fence is never treated as inside!
+            return loc.x >= -(apronHalfX + 4.0f) && loc.x <= (apronHalfX - 0.5f) && Mathf.Abs(loc.z) <= apronHalfZ;
         }
 
         public static BusStageZone FindNearestStage(Vector2 worldXZ, float maxRadius, bool requireInsideApron = false)
@@ -165,6 +187,14 @@ namespace KenyaStreetSim
         private void OnDisable()
         {
             AllStages.Remove(this);
+            PlayerInside = false;
+            IsAlignedInAssignedBay = false;
+            if (ActiveInsideStage == this) ActiveInsideStage = null;
+        }
+
+        private void OnDestroy()
+        {
+            AllStages.Remove(this);
             if (ActiveInsideStage == this) ActiveInsideStage = null;
         }
 
@@ -193,6 +223,10 @@ namespace KenyaStreetSim
         private int plannedBoardCount;
         private int alreadyAlighted;
         private float alightSpawnTimer;
+        private Transform parcelTrolleyRoot;
+        private Transform[] trolleyStackItems;
+        private bool approachSideAnnounced;
+        private int stowedStepCount;
 
         private MaterialPropertyBlock padMpb;
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -337,6 +371,9 @@ namespace KenyaStreetSim
             LoaderRaisedHand = false;
             helperAnimT = 0f;
             alreadyAlighted = 0;
+            approachSideAnnounced = false;
+            stowedStepCount = 0;
+            SetTrolleyVisible(false, 4);
 
             if (beaconVisual != null) beaconVisual.localScale = beaconBaseScale;
             if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(true);
@@ -452,33 +489,52 @@ namespace KenyaStreetSim
             }
 
             if (doorPromptCooldown > 0f) doorPromptCooldown -= Time.deltaTime;
-            if (IsCompleted) return;
-            if (StreetGameLoop.Instance == null || StreetGameLoop.Instance.State != StreetGameLoop.RunState.Running) return;
+            if (StreetGameLoop.Instance == null || StreetGameLoop.Instance.State != StreetGameLoop.RunState.Running)
+            {
+                if (PlayerInside) { PlayerInside = false; IsAlignedInAssignedBay = false; if (ActiveInsideStage == this) ActiveInsideStage = null; }
+                return;
+            }
 
             var vehicle = StreetGameLoop.Instance.ActiveVehicle;
             var playerTr = GetPlayerTransform(vehicle);
             if (playerTr == null) return;
 
             // Fast distance skip when far from this station (> 180m) so 47 stations cost < 0.01 ms/frame!
+            // NOTE: Runs even when IsCompleted == true so exiting a completed station always clears PlayerInside & ActiveInsideStage!
             Vector3 wDelta = playerTr.position - transform.position;
-            if (wDelta.x * wDelta.x + wDelta.z * wDelta.z > 180f * 180f)
+            float distSq = wDelta.x * wDelta.x + wDelta.z * wDelta.z;
+            if (distSq > 180f * 180f)
             {
                 if (PlayerInside) { PlayerInside = false; IsAlignedInAssignedBay = false; if (ActiveInsideStage == this) ActiveInsideStage = null; }
+                approachSideAnnounced = false;
                 return;
+            }
+            // Opposite-side station entry warning (#13) so driver merges safely instead of making sudden turns!
+            if (IsCurrentActive && !IsCompleted && !PlayerInside && !approachSideAnnounced && distSq < 155f * 155f && distSq > 48f * 48f)
+            {
+                approachSideAnnounced = true;
+                float sideDot = Vector3.Dot(playerTr.right, transform.position - playerTr.position);
+                string sideHint = sideDot >= 0f
+                    ? $"► {stageName.ToUpperInvariant()} ON RIGHT — INDICATE [E] & CROSS SAFELY!"
+                    : $"◄ {stageName.ToUpperInvariant()} ON LEFT — INDICATE [Q] INTO SERVICE LANE!";
+                ShowStagePrompt(sideHint, "Pull slowly into the glowing neon-green BAY 1 slot");
             }
 
             Vector3 localDelta = transform.InverseTransformPoint(playerTr.position);
+            EnsureApronBoundsCached();
+            bool inStationApron = localDelta.x >= -(apronHalfX + 4.0f) && localDelta.x <= (apronHalfX - 0.5f) && Mathf.Abs(localDelta.z) <= apronHalfZ;
+            PlayerInside = inStationApron;
+            if (PlayerInside) ActiveInsideStage = this;
+            else if (ActiveInsideStage == this) ActiveInsideStage = null;
+
+            if (IsCompleted) return;
+
             Vector3 bayDelta = localDelta - assignedBayLocalCenter;
             lastBayDistSq = bayDelta.x * bayDelta.x + bayDelta.z * bayDelta.z;
-            // Broad station apron detection covering full open-front flagship & standard compounds + generous Bay 1 alignment check!
-            bool inStationApron = Mathf.Abs(localDelta.x) <= 24.5f && Mathf.Abs(localDelta.z) <= 50.0f;
             float angleErr = Mathf.Min(
                 Vector3.Angle(transform.forward, playerTr.forward),
                 Vector3.Angle(-transform.forward, playerTr.forward));
             IsAlignedInAssignedBay = Mathf.Abs(bayDelta.x) <= 3.85f && Mathf.Abs(bayDelta.z) <= 7.8f && angleErr <= 38f;
-            PlayerInside = inStationApron;
-            if (PlayerInside) ActiveInsideStage = this;
-            else if (ActiveInsideStage == this) ActiveInsideStage = null;
             UpdateBayGuideColors();
 
             float pSpeed = GetPlayerSpeedKmh(vehicle);
@@ -512,7 +568,7 @@ namespace KenyaStreetSim
                 return;
             }
 
-            // ETS2 Assigned Bay Enforcement: guide driver straight into the glowing NEON-GREEN Bay 1 parking slot!
+            // ETS2 Assigned Bay Enforcement: generous spacing & reverse-ready guide into your glowing NEON-GREEN Bay 1 slot!
             if (!IsAlignedInAssignedBay && !boardingStarted && !ReadyForDoorClose)
             {
                 WaitingForDoorOpen = false;
@@ -700,7 +756,9 @@ namespace KenyaStreetSim
                     Vector3 doorLoc = transform.InverseTransformPoint(doorPt);
                     doorLoc.y = 0.22f; // Bottom coach step right above apron tarmac (0.10) so feet NEVER hover!
                     doorPt = transform.TransformPoint(doorLoc);
-                    Vector3 platformDest = transform.TransformPoint(new Vector3(-4.8f, 0.47f, assignedBayLocalCenter.z + Random.Range(-7.0f, 7.0f)));
+                    Vector3 platformDest = isFinalNow
+                        ? transform.TransformPoint(new Vector3(-11.8f, 0.47f, assignedBayLocalCenter.z + Random.Range(-11.0f, 11.0f))) // Walk all the way away into terminal hall!
+                        : transform.TransformPoint(new Vector3(-6.2f, 0.47f, assignedBayLocalCenter.z + Random.Range(-7.5f, 7.5f)));
                     if (cabin != null)
                     {
                         cabin.DecrementOnboardOne();
@@ -819,6 +877,8 @@ namespace KenyaStreetSim
                 if (helperAnimT >= 0.72f && !parcelLoaded)
                 {
                     parcelLoaded = true;
+                    stowedStepCount = 4;
+                    SetTrolleyVisible(true, 0);
                     if (parcelProp != null) parcelProp.gameObject.SetActive(false);
                     if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(false);
                     MarkActiveManifestLoadedAndVisualized();
@@ -852,6 +912,7 @@ namespace KenyaStreetSim
                 if (!luggageLoaded)
                 {
                     luggageLoaded = true;
+                    stowedStepCount = 2;
                     if (luggageProp != null) luggageProp.gameObject.SetActive(false);
                     doorSys?.AddLoadedCargoItem(isParcel: false);
                     doorSys?.AddLoadedCargoItem(isParcel: false);
@@ -879,6 +940,8 @@ namespace KenyaStreetSim
                 if (!parcelLoaded)
                 {
                     parcelLoaded = true;
+                    stowedStepCount = 4;
+                    SetTrolleyVisible(true, 0);
                     if (parcelProp != null) parcelProp.gameObject.SetActive(false);
                     if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(false);
                     doorSys?.AddLoadedCargoItem(isParcel: true);
@@ -1048,6 +1111,83 @@ namespace KenyaStreetSim
             helperPedAi?.SetLoaderState(active: true, walking: true, carrying: carrying, raiseHandAllClear: false);
             var clip = luggageHelper != null ? luggageHelper.Find("ManagerClipboard") : null;
             if (clip != null && clip.gameObject.activeSelf) clip.gameObject.SetActive(false);
+
+            // Roll real steel EPH flatbed push-trolley right in front of the Station Manager (#6)!
+            EnsureParcelTrolley();
+            if (parcelTrolleyRoot != null)
+            {
+                int remStack = Mathf.Clamp(4 - stowedStepCount, 0, 4);
+                SetTrolleyVisible(true, carrying ? remStack : Mathf.Max(0, remStack));
+                parcelTrolleyRoot.localPosition = pos + luggageHelper.localRotation * new Vector3(0f, 0f, 0.92f);
+                parcelTrolleyRoot.localRotation = luggageHelper.localRotation;
+            }
+        }
+
+        private void EnsureParcelTrolley()
+        {
+            if (parcelTrolleyRoot != null) return;
+            var root = new GameObject("EPH_Steel_ParcelTrolley").transform;
+            root.SetParent(transform, false);
+            Shader lit = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Material M(Color c, float sm, float mt)
+            {
+                var m = new Material(lit);
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", sm);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", mt);
+                return m;
+            }
+            var mDeck = M(new(0.08f, 0.22f, 0.44f), 0.35f, 0.45f);
+            var mOrange = M(new(0.95f, 0.36f, 0.05f), 0.42f, 0.15f);
+            var mSteel = M(new(0.78f, 0.80f, 0.84f), 0.82f, 0.85f);
+            var mTire = M(new(0.08f, 0.08f, 0.09f), 0.18f, 0.0f);
+            var mBox = M(new(0.74f, 0.54f, 0.30f), 0.14f, 0.0f);
+            var mSuit1 = M(new(0.14f, 0.24f, 0.42f), 0.32f, 0.08f);
+            var mSuit2 = M(new(0.58f, 0.16f, 0.18f), 0.34f, 0.08f);
+
+            GameObject Box(string nm, Vector3 lp, Vector3 sc, Material m)
+            {
+                var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                g.name = nm;
+                Destroy(g.GetComponent<Collider>());
+                g.transform.SetParent(root, false);
+                g.transform.localPosition = lp;
+                g.transform.localScale = sc;
+                var r = g.GetComponent<MeshRenderer>();
+                r.sharedMaterial = m;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                return g;
+            }
+            Box("Deck", new(0f, 0.19f, 0f), new(0.68f, 0.06f, 1.05f), mDeck);
+            Box("BumperOrange", new(0f, 0.19f, 0.53f), new(0.70f, 0.07f, 0.04f), mOrange);
+            Box("HandleL", new(-0.29f, 0.56f, -0.49f), new(0.035f, 0.72f, 0.035f), mSteel);
+            Box("HandleR", new( 0.29f, 0.56f, -0.49f), new(0.035f, 0.72f, 0.035f), mSteel);
+            Box("HandleBar", new(0f, 0.91f, -0.49f), new(0.62f, 0.035f, 0.035f), mSteel);
+            foreach (float wx in new[] { -0.26f, 0.26f })
+                foreach (float wz in new[] { -0.38f, 0.38f })
+                    Box($"Wheel_{wx}_{wz}", new(wx, 0.09f, wz), new(0.06f, 0.18f, 0.18f), mTire);
+
+            // 4 neat stackable suitcases & taped EPH courier boxes that empty into the bus luggage bay!
+            trolleyStackItems = new[]
+            {
+                Box("TrolleyBag_0", new(-0.14f, 0.42f, -0.18f), new(0.32f, 0.38f, 0.42f), mSuit1).transform,
+                Box("TrolleyBag_1", new( 0.18f, 0.42f, -0.18f), new(0.28f, 0.38f, 0.40f), mSuit2).transform,
+                Box("TrolleyParcel_2", new(-0.08f, 0.38f, 0.26f), new(0.42f, 0.30f, 0.38f), mBox).transform,
+                Box("TrolleyParcel_3", new( 0.02f, 0.66f, 0.08f), new(0.38f, 0.26f, 0.34f), mBox).transform,
+            };
+            root.gameObject.SetActive(false);
+            parcelTrolleyRoot = root;
+        }
+
+        private void SetTrolleyVisible(bool visible, int itemCount)
+        {
+            if (parcelTrolleyRoot == null) return;
+            if (parcelTrolleyRoot.gameObject.activeSelf != visible) parcelTrolleyRoot.gameObject.SetActive(visible);
+            if (trolleyStackItems != null)
+            {
+                for (int i = 0; i < trolleyStackItems.Length; i++)
+                    if (trolleyStackItems[i] != null) trolleyStackItems[i].gameObject.SetActive(visible && i < itemCount);
+            }
         }
 
         public void CompleteBoarding()
@@ -1056,6 +1196,7 @@ namespace KenyaStreetSim
             IsCompleted = true;
             IsCurrentActive = false;
             BoardingProgress = 1f;
+            SetTrolleyVisible(false, 0);
             UpdateVisualTint();
 
             if (!finalPayoutTriggered && waitingCommuters != null)

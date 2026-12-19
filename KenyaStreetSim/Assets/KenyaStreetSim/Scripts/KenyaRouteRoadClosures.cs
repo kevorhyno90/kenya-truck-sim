@@ -19,6 +19,8 @@ namespace KenyaStreetSim
         private struct BranchBarrier
         {
             public int highwayIndex;
+            public Vector2 xz;
+            public float halfW;
             public GameObject root;
             public Renderer holoRenderer;
         }
@@ -29,6 +31,8 @@ namespace KenyaStreetSim
         private Texture2D chevronTex;
         private int lastAppliedRoute = int.MinValue;
         private int lastCustomRev = -1;
+        private int lastPolyRev = -1;
+        private int lastStopStep = -1;
         private bool lastFreeRoam = false;
 
         private void Awake()
@@ -67,7 +71,13 @@ namespace KenyaStreetSim
             bool roamNow = EnaCoachKenyaMapBridge.IsActiveMapBridge
                 ? EnaCoachJourneyDirector.IsFreeRoamMode
                 : (loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya);
-            if (roamNow != lastFreeRoam || (loop != null && (loop.ActiveRouteIndex != lastAppliedRoute || KenyaRouteCatalog.CustomRouteRevision != lastCustomRev)))
+            var nav = EnaDashScreensRenderer.ActiveNavigator;
+            int polyRevNow = nav != null ? nav.PolylineRevision : -1;
+            int stopStepNow = loop != null ? loop.CurrentRouteStopStep : -1;
+            if (roamNow != lastFreeRoam
+                || polyRevNow != lastPolyRev
+                || stopStepNow != lastStopStep
+                || (loop != null && (loop.ActiveRouteIndex != lastAppliedRoute || KenyaRouteCatalog.CustomRouteRevision != lastCustomRev)))
             {
                 ApplyForCurrentRoute(force: false);
             }
@@ -81,18 +91,71 @@ namespace KenyaStreetSim
             bool freeRoam = EnaCoachKenyaMapBridge.IsActiveMapBridge
                 ? EnaCoachJourneyDirector.IsFreeRoamMode
                 : (loop != null && loop.ActiveMode == StreetGameLoop.GameMode.FreeRoamKenya);
-            if (!force && freeRoam == lastFreeRoam && routeIdx == lastAppliedRoute && KenyaRouteCatalog.CustomRouteRevision == lastCustomRev) return;
+            var nav = EnaDashScreensRenderer.ActiveNavigator;
+            int polyRevNow = nav != null ? nav.PolylineRevision : -1;
+            int stopStepNow = loop != null ? loop.CurrentRouteStopStep : -1;
+            if (!force && freeRoam == lastFreeRoam && routeIdx == lastAppliedRoute
+                && KenyaRouteCatalog.CustomRouteRevision == lastCustomRev
+                && polyRevNow == lastPolyRev && stopStepNow == lastStopStep) return;
             lastAppliedRoute = routeIdx;
             lastCustomRev = KenyaRouteCatalog.CustomRouteRevision;
+            lastPolyRev = polyRevNow;
+            lastStopStep = stopStepNow;
             lastFreeRoam = freeRoam;
+
+            var poly = nav != null ? nav.ActivePolylineXZ : null;
+            bool hasPoly = poly != null && poly.Count >= 2;
+            var rDef = KenyaRouteCatalog.GetRoute(routeIdx);
+            int[] stops = rDef.stopHubIndices;
 
             for (int i = 0; i < branchBarriers.Count; i++)
             {
                 var bb = branchBarriers[i];
                 if (bb.root == null) continue;
-                bool open = freeRoam || KenyaRouteCatalog.IsHighwayOnRoute(routeIdx, bb.highwayIndex);
-                bb.root.SetActive(!open);
+                float clearRadius = bb.halfW + 18.0f;
+                // Keep a barrier open whenever it lies on the route's highways, intersects the live GPS road polyline
+                // (including custom/job terminal stubs like Nairobi A2, roundabout connectors & Fuel/Garage detours!),
+                // or sits immediately beside one of the route's scheduled town stops!
+                bool open = freeRoam
+                    || KenyaRouteCatalog.IsHighwayOnRoute(routeIdx, bb.highwayIndex)
+                    || (hasPoly && IsPointNearPolylineXZ(bb.xz, poly, clearRadius))
+                    || IsPointNearAnyStopHub(bb.xz, stops, 65.0f);
+                if (bb.root.activeSelf == open) bb.root.SetActive(!open);
             }
+        }
+
+        private static bool IsPointNearPolylineXZ(Vector2 pt, List<Vector2> poly, float radius)
+        {
+            float rSq = radius * radius;
+            for (int i = 0; i < poly.Count - 1; i++)
+            {
+                Vector2 a = poly[i];
+                Vector2 b = poly[i + 1];
+                Vector2 ab = b - a;
+                float lenSq = ab.x * ab.x + ab.y * ab.y;
+                float t = lenSq > 0.0001f ? Mathf.Clamp01(((pt.x - a.x) * ab.x + (pt.y - a.y) * ab.y) / lenSq) : 0f;
+                float dx = pt.x - (a.x + ab.x * t);
+                float dy = pt.y - (a.y + ab.y * t);
+                if (dx * dx + dy * dy <= rSq) return true;
+            }
+            return false;
+        }
+
+        private static bool IsPointNearAnyStopHub(Vector2 pt, int[] stops, float radius)
+        {
+            if (stops == null || KenyaNetworkData.Hubs == null) return false;
+            float rSq = radius * radius;
+            int n = KenyaNetworkData.Hubs.Length;
+            for (int i = 0; i < stops.Length; i++)
+            {
+                int h = stops[i];
+                if (h < 0 || h >= n) continue;
+                Vector2 hx = KenyaNetworkData.Hubs[h].xz;
+                float dx = pt.x - hx.x;
+                float dy = pt.y - hx.y;
+                if (dx * dx + dy * dy <= rSq) return true;
+            }
+            return false;
         }
 
         private void CreateBarrierMaterials()
@@ -279,7 +342,7 @@ namespace KenyaStreetSim
             AddSignLabel(bGo.transform, "ROAD CLOSED  •  FOLLOW ROUTE", new Vector3(0f, 2.95f, -0.10f), Quaternion.identity);
             AddSignLabel(bGo.transform, "ROAD CLOSED  •  FOLLOW ROUTE", new Vector3(0f, 2.95f,  0.10f), Quaternion.Euler(0f, 180f, 0f));
 
-            branchBarriers.Add(new BranchBarrier { highwayIndex = highwayIndex, root = bGo, holoRenderer = wr });
+            branchBarriers.Add(new BranchBarrier { highwayIndex = highwayIndex, xz = new Vector2(p.x, p.z), halfW = halfW, root = bGo, holoRenderer = wr });
         }
 
         private void CollectStaticCityClosureBarriers()

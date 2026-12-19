@@ -444,10 +444,15 @@ namespace KenyaStreetSim
             float mh = Mathf.Min(Screen.height - 64f, 560f);
             Rect r = new((Screen.width - mw) * 0.5f, (Screen.height - mh) * 0.5f, mw, mh);
             GUI.Box(r, "", panel);
-            string gTitle = activeGarage != null ? activeGarage.garageName : "ENA COACH GARAGE & UPGRADES";
-            GUI.Label(new Rect(r.x + 16f, r.y + 10f, mw - 220f, 40f),
+            string gTitle = activeGarage != null ? activeGarage.garageName : "ENA COACH GARAGE & SETTINGS [F12]";
+            GUI.Label(new Rect(r.x + 16f, r.y + 10f, mw - 240f, 40f),
                 $"<size=16><color=#42D8FF><b>{gTitle}</b></color></size>\n<size=11><color=#C8DCF0>BUS A/C: <b>KES {busKes:N0}</b>  •  EPH PARCEL A/C: <b>KES {ParcelAccountKes:N0}</b>  •  COND: <b>{bus.ConditionPercent:0}%</b>  •  FUEL: <b>{bus.FuelPercent:0}%</b>  •  CLEAN: <b>{bus.CleanlinessPercent:0}%</b></color></size>",
                 panel);
+            if (activeGarage == null && GUI.Button(new Rect(r.x + mw - 236f, r.y + 14f, 122f, 28f), "GPS -> GARAGE", btnAmber))
+            {
+                RouteToNearestGarage();
+                CloseAllModals();
+            }
             if (GUI.Button(new Rect(r.x + mw - 108f, r.y + 14f, 92f, 28f), "CLOSE [ESC]", btnWarn)) CloseAllModals();
 
             // 2-Tab ETS2 Workshop Header (Service & Upgrades | Controls & Settings)

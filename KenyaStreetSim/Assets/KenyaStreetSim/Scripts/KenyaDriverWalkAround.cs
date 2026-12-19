@@ -299,6 +299,7 @@ namespace KenyaStreetSim
                     }
                 }
                 CacheRestPose();
+                EnaCoachCockpitPropsAndUniform.ApplyEnaCoachUniform(inst, isSeated: false);
                 AnimateSkeletalIdle();
             }
             go.SetActive(false);

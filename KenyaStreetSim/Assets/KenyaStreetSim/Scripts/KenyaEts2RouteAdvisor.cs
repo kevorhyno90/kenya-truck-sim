@@ -115,7 +115,7 @@ namespace KenyaStreetSim
                 {
                     lastWarningTime = Time.time;
                     KenyaStreetAudio.Instance?.PlayUiClick();
-                    loop.hud?.ShowToast("NTSA 80 KPH GOVERNOR ALERT! PASSENGERS: 'DEREVA POLE POLE!'");
+                    loop.hud?.ShowToast("NTSA 80 KM/H GOVERNOR ALERT! PASSENGERS: 'DEREVA POLE POLE!'");
                 }
             }
             else

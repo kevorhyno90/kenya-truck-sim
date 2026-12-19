@@ -44,6 +44,8 @@ namespace KenyaStreetSim
         private AudioSource musicSrc;
         private AudioLowPassFilter muffleFilter;
         private int currentTrackIdx = -1;
+        private MarcopoloBusController cachedG7Bus;
+        private VolvoBusAudioDriver cachedAudioDrv;
 
         public MusicGenre CurrentGenre { get; private set; } = MusicGenre.Off;
         public bool IsPlaying => CurrentGenre != MusicGenre.Off && !IsPaused && musicSrc != null && musicSrc.isPlaying;
@@ -402,8 +404,14 @@ namespace KenyaStreetSim
 
             var g7Bus = EnaCoachKenyaMapBridge.Instance != null ? EnaCoachKenyaMapBridge.Instance.bus
                       : (NairobiHub.EnaCoachNairobiHubBridge.Instance != null ? NairobiHub.EnaCoachNairobiHubBridge.Instance.bus : null);
+            if (g7Bus != cachedG7Bus)
+            {
+                cachedG7Bus = g7Bus;
+                cachedAudioDrv = g7Bus != null ? g7Bus.GetComponent<VolvoBusAudioDriver>() : null;
+            }
             bool busPowered = g7Bus == null || g7Bus.EngineRunning;
-            if (!busPowered)
+            bool startingUp = cachedAudioDrv != null && cachedAudioDrv.IsStartupAudioActive;
+            if (!busPowered || startingUp)
             {
                 musicSrc.volume = Mathf.Lerp(musicSrc.volume, 0f, Time.unscaledDeltaTime * 10f);
                 return;
@@ -433,13 +441,14 @@ namespace KenyaStreetSim
                 }
             }
 
-            // Balanced cabin mix: crisp Capital FM stereo inside while leaving room for the Scania K440 turbo-diesel!
+            // Balanced cabin mix: pleasant Capital FM stereo in the background while keeping the Scania DC13 diesel clearly audible!
+            bool busParked = g7Bus != null && g7Bus.CurrentSpeedKmh < 3.5f;
             float targetVol = running && !IsPaused
-                ? Volume01 * (insideBus ? 0.58f : 0.20f)
+                ? Volume01 * (insideBus ? (busParked ? 0.24f : 0.36f) : 0.14f)
                 : 0f;
             float targetCutoff = insideBus ? 21500f : 1450f;
 
-            musicSrc.volume = Mathf.Lerp(musicSrc.volume, targetVol, Time.unscaledDeltaTime * 5f);
+            musicSrc.volume = Mathf.Lerp(musicSrc.volume, targetVol, Time.unscaledDeltaTime * (targetVol > musicSrc.volume ? 2.2f : 6.0f));
             if (muffleFilter != null)
             {
                 muffleFilter.cutoffFrequency = Mathf.Lerp(muffleFilter.cutoffFrequency, targetCutoff, Time.unscaledDeltaTime * 6f);

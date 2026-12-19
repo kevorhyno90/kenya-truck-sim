@@ -14,12 +14,20 @@ namespace KenyaStreetSim
     /// </summary>
     public class KenyaMealStopZone : MonoBehaviour
     {
+        public static readonly List<KenyaMealStopZone> All = new(16);
+
         public string hotelName = "NAROK SAVANNA HIGHWAY HOTEL";
         public float parkRadius = 18.0f;
         public float mealDurationSeconds = 20.0f;
         public int hospitalityBonusKes = 750;
         public Transform[] greeterRightArms;
         public Transform[] greeterRoots;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticRegistry() => All.Clear();
+
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() => All.Remove(this);
 
         private enum MealPhase { Idle, Disembarking, EatingAndDrinking, Reboarding, WaitCloseDoor, Done }
         private MealPhase phase = MealPhase.Idle;

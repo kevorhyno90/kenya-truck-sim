@@ -240,13 +240,17 @@ namespace KenyaStreetSim
             {
                 loop.SelectCustomTownRoute(job.startHub, job.endHub, moveToStartIfRunning: true);
                 BusStageZone.ClearActiveInsideStage();
+                // Start EVERY new job genuinely EMPTY (0/44 passengers & 0 bay parcels) so waiting commuters & trolley parcels load visibly!
                 EnaCoachPassengerCrew.Instance?.SetVisiblePassengerCount(0);
                 EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
                 EnaCoachPassengerManifest.Instance?.CloseAll();
                 EnaCoachPassengerManifest.Instance?.GenerateForRoute(loop.ActiveRoute.stopHubIndices, $"[{job.code}] {job.title}");
-                EnaCoachPassengerManifest.Instance?.SyncVisualCabinOccupancy();
                 EnaCoachUpgradeAndEconomy.Instance?.RefreshCurrentManifestForActiveHub();
                 AssignManifestDestination(EnaCoachUpgradeAndEconomy.Instance?.CurrentManifest, job.endHub);
+                EnaCoachFrontAndMirrorUpgrade.UpdateDestinationPlacard(CurrentDestinationName);
+                var originStage = loop.ActiveStage;
+                if (originStage != null && originStage.stageIndex == job.startHub)
+                    originStage.ResetStage(active: true);
                 var bridge = EnaCoachKenyaMapBridge.Instance;
                 if (bridge != null && bridge.bus != null)
                 {

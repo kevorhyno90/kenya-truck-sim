@@ -143,6 +143,7 @@ namespace KenyaStreetSim
                     r.receiveShadows = true;
                     if (r is SkinnedMeshRenderer smr) { smr.quality = SkinQuality.Bone2; smr.updateWhenOffscreen = false; }
                 }
+                EnaCoachCockpitPropsAndUniform.ApplyEnaCoachUniform(inst, isSeated: false);
             }
             driverAnim = driverRoot.AddComponent<KenyaPedestrianAI>();
             driverAnim.mode = KenyaPedestrianAI.BehaviorMode.BusStageWaiter;

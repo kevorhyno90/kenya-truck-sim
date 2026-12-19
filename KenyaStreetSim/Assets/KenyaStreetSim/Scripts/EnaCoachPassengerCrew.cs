@@ -209,6 +209,7 @@ namespace KenyaStreetSim
                 driverObj.transform.localRotation = Quaternion.identity;
                 driverObj.transform.localScale = Vector3.one * 0.90f;
                 PrepHumanRenderers(driverObj, seed: 7, keepUniform: true, isDriver: true);
+                EnaCoachCockpitPropsAndUniform.ApplyEnaCoachUniform(driverObj, isSeated: true);
             }
 
             // 2) Load all 8 realistic pre-posed seated Kenyan passenger GLBs
@@ -221,10 +222,12 @@ namespace KenyaStreetSim
             if (paxPrefabs.Count == 0) return;
 
             // Exact 2+1 executive VIP stitched leather cushion coordinates measured directly from Coach_PassengerCabin_44Seats:
-            // Carpet floor Y=1.63, leather cushion top Y=1.92; 2 seats LEFT (-1.075, -0.600), red aisle, 1 VIP seat RIGHT (+0.700)!
+            // Carpet floor Y=1.63, leather cushion top Y=1.92; snap each passenger's lowest foot mesh solidly onto Y=1.63
+            // with relaxed -7 deg backrest recline so NOBODY ever floats in mid-air!
             var rng = new System.Random(254166);
             float[] rowZs = { 3.28f, 2.28f, 1.38f, 0.48f, -0.52f, -1.52f, -2.52f, -3.32f, -4.32f, -5.32f, -6.32f };
             float[] seatXs = { -1.075f, -0.600f, 0.700f };
+            const float floorCarpetY = 1.63f;
             int paxIdx = 0;
             for (int row = 0; row < rowZs.Length; row++)
             {
@@ -235,15 +238,30 @@ namespace KenyaStreetSim
                     var prefab = paxPrefabs[prefIdx];
                     var inst = Instantiate(prefab, crewRoot.transform, false);
                     inst.name = $"Kenya_VIP_Passenger_{paxIdx:00}";
-                    // Even (male) prefabs have Feet minY=-0.30, odd (female) have Feet minY=-0.36; offset matches feet=1.63 & hips on 1.92 cushion!
-                    float seatY = (prefIdx % 2 == 0) ? 1.91f : 1.95f;
-                    Vector3 lp = new(seatXs[col], seatY, z);
-                    Quaternion lr = Quaternion.Euler(0f, (float)(rng.NextDouble() - 0.5) * 4f, 0f);
-                    float scl = 0.86f + (float)rng.NextDouble() * 0.03f;
-                    inst.transform.localPosition = lp;
-                    inst.transform.localRotation = lr;
+                    float scl = 0.87f + (float)rng.NextDouble() * 0.03f;
                     inst.transform.localScale = Vector3.one * scl;
-                    PrepHumanRenderers(inst, seed: 100 + paxIdx * 5, keepUniform: false, isDriver: false);
+                    // Relaxed luxury coach recline (-6..-10 deg) & subtle organic window-gazing yaw
+                    float recline = -6.0f - (float)rng.NextDouble() * 4.0f;
+                    float yaw = (col == 0 ? -4f : (col == 2 ? 4f : 0f)) + (float)(rng.NextDouble() - 0.5) * 6f;
+                    Quaternion lr = Quaternion.Euler(recline, yaw, 0f);
+                    inst.transform.localRotation = lr;
+                    inst.transform.localPosition = new Vector3(seatXs[col], 1.88f, z - 0.04f);
+
+                    // Measure actual lowest foot/shoe point in bus-local space and ground it cleanly on the cabin floor/seat!
+                    float minBusY = float.PositiveInfinity;
+                    foreach (var rr in inst.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (rr == null) continue;
+                        var b = rr.bounds;
+                        Vector3 corner = transform.InverseTransformPoint(new Vector3(b.center.x, b.min.y, b.center.z));
+                        if (corner.y < minBusY) minBusY = corner.y;
+                    }
+                    float targetY = (minBusY < 100f)
+                        ? Mathf.Clamp(1.88f + (floorCarpetY - minBusY), 1.80f, 1.98f)
+                        : ((prefIdx % 2 == 0) ? 1.86f : 1.90f);
+                    Vector3 lp = new(seatXs[col], targetY, z - 0.04f);
+                    inst.transform.localPosition = lp;
+                    PrepHumanRenderers(inst, seed: 100 + paxIdx * 7, keepUniform: false, isDriver: false);
                     paxList.Add((inst.transform, lp, lr, (float)(rng.NextDouble() * Mathf.PI * 2.0)));
                     paxIdx++;
                 }
@@ -269,8 +287,9 @@ namespace KenyaStreetSim
             {
                 var p = paxList[i];
                 if (p.tr == null) continue;
-                float sway = Mathf.Sin(t * (1.8f + spd01 * 2.1f) + p.phase) * (0.9f + spd01 * 2.0f);
-                p.tr.localRotation = p.baseRot * Quaternion.Euler(sway * 0.45f, sway * 0.6f, sway * 0.8f);
+                // Gentle upper-body sway strictly clamped so feet & hips stay solidly planted on chair cushions!
+                float sway = Mathf.Sin(t * (1.25f + spd01 * 1.4f) + p.phase) * (0.28f + spd01 * 0.45f);
+                p.tr.localRotation = p.baseRot * Quaternion.Euler(sway * 0.35f, sway * 0.55f, sway * 0.30f);
             }
         }
 
@@ -290,42 +309,14 @@ namespace KenyaStreetSim
         private static void PrepHumanRenderers(GameObject go, int seed, bool keepUniform, bool isDriver = false)
         {
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
-
-            Color[] skinPool = isDriver ? RealisticKenyaSkins : MixedPassengerSkins;
-            Color skin = skinPool[Mathf.Abs(seed) % skinPool.Length];
-            Color shirt = RealisticKenyaOutfits[Mathf.Abs(seed * 3 + 1) % RealisticKenyaOutfits.Length];
-            Color pants = RealisticKenyaOutfits[Mathf.Abs(seed * 5 + 2) % 4]; // Navy/charcoal/denim/dark trousers
-
             foreach (var r in go.GetComponentsInChildren<Renderer>(true))
             {
                 r.shadowCastingMode = ShadowCastingMode.Off;
                 r.receiveShadows = false;
                 if (r is SkinnedMeshRenderer smr) { smr.quality = SkinQuality.Bone2; smr.updateWhenOffscreen = false; }
-
-                var mats = r.materials;
-                for (int i = 0; i < mats.Length; i++)
-                {
-                    var m = mats[i];
-                    if (m == null) continue;
-                    string mn = m.name.ToLowerInvariant();
-                    if (mn.Contains("skin"))
-                    {
-                        m.SetColor("_BaseColor", skin);
-                        m.SetFloat("_Smoothness", 0.16f);
-                    }
-                    else if (mn.Contains("hair") || mn.Contains("eyebrow"))
-                    {
-                        m.SetColor("_BaseColor", new Color(0.08f, 0.07f, 0.06f));
-                        m.SetFloat("_Smoothness", 0.14f);
-                    }
-                    else if (!keepUniform && (mn.Contains("purple") || mn.Contains("red") || mn.Contains("orange") || mn.Contains("yellow") || mn.Contains("pink") || mn.Contains("lightblue") || mn.Contains("green") || mn.Contains("blue") || mn.Contains("shirt") || mn.Contains("sweater") || mn.Contains("jacket")))
-                    {
-                        bool isLeg = r.name.ToLowerInvariant().Contains("leg") || r.name.ToLowerInvariant().Contains("pant");
-                        m.SetColor("_BaseColor", isLeg ? pants : shirt);
-                        m.SetFloat("_Smoothness", 0.10f); // Natural matte woven cloth — zero plastic shine!
-                    }
-                }
             }
+            // Apply authentic Kenyan mixed-ethnicity skins + patterned Kitenge, Mombasa Dera, denim jeans & khaki twill!
+            EnaKenyaHumanRealism.ApplyKenyanStyle(go, seed, isDriver: isDriver, keepUniform: keepUniform);
         }
 
         private Transform FindChildDeep(string targetName)
