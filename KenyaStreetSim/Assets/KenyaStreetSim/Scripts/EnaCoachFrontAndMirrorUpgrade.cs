@@ -423,7 +423,8 @@ namespace KenyaStreetSim
             if (cachedDestMat.HasProperty("_MainTex")) cachedDestMat.SetTexture("_MainTex", cachedDestTex);
             cachedDestMat.mainTexture = cachedDestTex;
             cachedDestMat.SetColor("_BaseColor", Color.white);
-            if (cachedDestMat.HasProperty("_Cull")) cachedDestMat.SetFloat("_Cull", 0f);
+            // Front-face only so inside the cockpit you NEVER see backwards glowing "ASABMOM" text through the glass!
+            if (cachedDestMat.HasProperty("_Cull")) cachedDestMat.SetFloat("_Cull", 2f);
 
             var placard = GameObject.CreatePrimitive(PrimitiveType.Quad);
             placard.name = "Front_Destination_Placard_V17";
@@ -437,6 +438,22 @@ namespace KenyaStreetSim
             cachedDestRend.sharedMaterial = cachedDestMat;
             cachedDestRend.shadowCastingMode = ShadowCastingMode.Off;
             cachedDestRend.receiveShadows = false;
+
+            // Solid matte-charcoal LED placard backing box seated cleanly behind the sign face (realistic finish from driver seat!)
+            var backShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard") ?? unlitShader;
+            var matBack = new Material(backShader) { name = "M_Front_DestPlacardBack_V17" };
+            if (matBack.HasProperty("_BaseColor")) matBack.SetColor("_BaseColor", new Color(0.045f, 0.048f, 0.056f, 1f));
+            if (matBack.HasProperty("_Smoothness")) matBack.SetFloat("_Smoothness", 0.22f);
+            var backBox = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            backBox.name = "Front_Destination_Placard_Housing_V17";
+            UnityEngine.Object.DestroyImmediate(backBox.GetComponent<Collider>());
+            backBox.transform.SetParent(placard.transform, false);
+            backBox.transform.localPosition = new Vector3(0f, 0f, 0.032f);
+            backBox.transform.localScale = new Vector3(1.03f, 1.07f, 0.045f);
+            var bMr = backBox.GetComponent<MeshRenderer>();
+            bMr.sharedMaterial = matBack;
+            bMr.shadowCastingMode = ShadowCastingMode.Off;
+            bMr.receiveShadows = false;
         }
 
         private static void ApplyExecutiveWindowTint(Transform busRoot)

@@ -61,7 +61,7 @@ namespace KenyaStreetSim
                 Vector3 dCam = playerTr.position - transform.position;
                 dCam.y = 0f;
                 float d2 = dCam.sqrMagnitude;
-                bool wantVis = d2 <= (rendsOn ? 195f * 195f : 165f * 165f);
+                bool wantVis = d2 <= (rendsOn ? 275f * 275f : 245f * 245f);
                 if (wantVis != rendsOn) SetRenderersVisible(wantVis);
                 if (!wantVis) return; // Zero GPU/CPU cost for distant livestock & wildlife across Kenya!
             }

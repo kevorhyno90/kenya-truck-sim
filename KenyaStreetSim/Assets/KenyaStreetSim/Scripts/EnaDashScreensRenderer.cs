@@ -514,10 +514,28 @@ namespace KenyaStreetSim
                 DrawText(gpsBuf, GpsW, GpsH, "PRESS [M] MAP OR [F9] JOBS TO SET TRIP", 56, GpsH - 40, 1, new Color32(170, 202, 232, 255));
             }
 
-            // Bottom ETS2 Remaining / ETA / Speed / Gear / Limit Strip
+            // Detect active Kenyan speed zone (50 in built-up towns, 80 PSV highway!) + coach damage check
+            int activeLimit = 80;
+            if (!inNairobiOsm && KenyaNetworkData.Hubs != null)
+            {
+                Vector2 bXZ = new(pPos.x, pPos.z);
+                for (int h = 0; h < KenyaNetworkData.Hubs.Length; h++)
+                {
+                    if (Vector2.Distance(bXZ, KenyaNetworkData.Hubs[h].xz) < 185f) { activeLimit = 50; break; }
+                }
+            }
+            bool lowCond = bus != null && bus.ConditionPercent < 75f;
+            if (lowCond)
+            {
+                FillRect(gpsBuf, GpsW, GpsH, GpsW - 96, botFtrH + 15, 92, 13, new Color32(180, 42, 24, 235));
+                DrawText(gpsBuf, GpsW, GpsH, "GARAGE [F12]", GpsW - 88, botFtrH + 18, 1, white);
+            }
+
+            // Bottom ETS2 Remaining / ETA / Speed / Gear / Dynamic Limit Strip
             FillRect(gpsBuf, GpsW, GpsH, 0, 0, GpsW, botFtrH, footerBg);
             FillRect(gpsBuf, GpsW, GpsH, 0, botFtrH, GpsW, 1, barLine);
-            DrawText(gpsBuf, GpsW, GpsH, $"{Mathf.RoundToInt(spdKmh):0} KM/H", 8, 9, 1, white);
+            bool speeding = spdKmh > activeLimit + 3f;
+            DrawText(gpsBuf, GpsW, GpsH, $"{Mathf.RoundToInt(spdKmh):0} KM/H", 8, 9, 1, speeding ? new Color32(255, 92, 72, 255) : white);
             string gear = bus != null ? (bus.EngineRunning ? bus.GearLabel : "OFF") : "P";
             DrawText(gpsBuf, GpsW, GpsH, gear, 68, 9, 1, bus != null && !bus.EngineRunning ? new Color32(255, 96, 68, 255) : new Color32(255, 214, 72, 255));
             if (nav.hasRoute)
@@ -529,7 +547,7 @@ namespace KenyaStreetSim
             DrawText(gpsBuf, GpsW, GpsH, clk, GpsW - 76, 9, 1, new Color32(196, 216, 236, 255));
             DrawDisc(gpsBuf, GpsW, GpsH, GpsW - 20, 13, 10, new Color32(226, 38, 38, 255));
             DrawDisc(gpsBuf, GpsW, GpsH, GpsW - 20, 13, 7, new Color32(248, 248, 248, 255));
-            DrawText(gpsBuf, GpsW, GpsH, "80", GpsW - 26, 10, 1, new Color32(14, 16, 20, 255));
+            DrawText(gpsBuf, GpsW, GpsH, activeLimit.ToString(), GpsW - 26, 10, 1, new Color32(14, 16, 20, 255));
 
             texGps.SetPixels32(gpsBuf);
             texGps.Apply(false, false);
@@ -680,6 +698,54 @@ namespace KenyaStreetSim
                 DrawDisc(buf, w, h, rp.x, rp.y, 6, rbtC);
                 DrawDisc(buf, w, h, rp.x, rp.y, 3, bg);
             }
+
+            // Modern National Map POI Overlay (#15): Petrol Stations (F), Garages (G), Hotels (H) & River Crossings (~)!
+            var whiteC = new Color32(248, 252, 255, 255);
+            for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+            {
+                if (!KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 rc, out _, out _, out _)) continue;
+                var rp = W2P(new Vector2(rc.x, rc.z));
+                DrawDisc(buf, w, h, rp.x, rp.y, 7, new Color32(12, 48, 78, 255));
+                DrawText(buf, w, h, "~", rp.x - 2, rp.y - 3, 1, new Color32(72, 224, 255, 255));
+            }
+            for (int f = 0; f < KenyaFuelStationZone.All.Count; f++)
+            {
+                var fs = KenyaFuelStationZone.All[f];
+                if (fs == null) continue;
+                var fp = W2P(new Vector2(fs.transform.position.x, fs.transform.position.z));
+                FillRect(buf, w, h, fp.x - 6, fp.y - 6, 13, 13, new Color32(236, 78, 32, 255));
+                DrawText(buf, w, h, "F", fp.x - 2, fp.y - 3, 1, whiteC);
+            }
+            for (int g = 0; g < KenyaServiceGarageZone.All.Count; g++)
+            {
+                var gz = KenyaServiceGarageZone.All[g];
+                if (gz == null) continue;
+                var gp = W2P(new Vector2(gz.transform.position.x, gz.transform.position.z));
+                FillRect(buf, w, h, gp.x - 6, gp.y - 6, 13, 13, new Color32(18, 178, 92, 255));
+                DrawText(buf, w, h, "G", gp.x - 2, gp.y - 3, 1, whiteC);
+            }
+            for (int m = 0; m < KenyaMealStopZone.All.Count; m++)
+            {
+                var ms = KenyaMealStopZone.All[m];
+                if (ms == null) continue;
+                var mp = W2P(new Vector2(ms.transform.position.x, ms.transform.position.z));
+                FillRect(buf, w, h, mp.x - 6, mp.y - 6, 13, 13, new Color32(232, 168, 24, 255));
+                DrawText(buf, w, h, "H", mp.x - 2, mp.y - 3, 1, new Color32(12, 18, 28, 255));
+            }
+
+            // Crisp bottom legend strip explaining modern POI badges on the full-screen Kenya map
+            FillRect(buf, w, h, 0, 0, w, 24, new Color32(8, 14, 22, 238));
+            FillRect(buf, w, h, 0, 24, w, 1, new Color32(32, 146, 240, 255));
+            FillRect(buf, w, h, 16, 6, 12, 12, new Color32(236, 78, 32, 255)); DrawText(buf, w, h, "F", 20, 9, 1, whiteC);
+            DrawText(buf, w, h, "PETROL STATION", 34, 9, 1, whiteC);
+            FillRect(buf, w, h, 164, 6, 12, 12, new Color32(18, 178, 92, 255)); DrawText(buf, w, h, "G", 168, 9, 1, whiteC);
+            DrawText(buf, w, h, "GARAGE & SETTINGS [F12]", 182, 9, 1, whiteC);
+            FillRect(buf, w, h, 366, 6, 12, 12, new Color32(232, 168, 24, 255)); DrawText(buf, w, h, "H", 370, 9, 1, new Color32(12, 18, 28, 255));
+            DrawText(buf, w, h, "HOTEL / STOP", 384, 9, 1, whiteC);
+            DrawDisc(buf, w, h, 502, 12, 6, new Color32(12, 48, 78, 255)); DrawText(buf, w, h, "~", 500, 9, 1, new Color32(72, 224, 255, 255));
+            DrawText(buf, w, h, "RIVER BRIDGE", 514, 9, 1, whiteC);
+            DrawDisc(buf, w, h, 624, 12, 6, rbtC); DrawDisc(buf, w, h, 624, 12, 3, bg);
+            DrawText(buf, w, h, "ROUNDABOUT", 636, 9, 1, whiteC);
 
             target.SetPixels32(buf);
             target.Apply(false, false);

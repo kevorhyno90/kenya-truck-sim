@@ -509,15 +509,16 @@ namespace KenyaStreetSim
                 approachSideAnnounced = false;
                 return;
             }
-            // Opposite-side station entry warning (#13) so driver merges safely instead of making sudden turns!
-            if (IsCurrentActive && !IsCompleted && !PlayerInside && !approachSideAnnounced && distSq < 155f * 155f && distSq > 48f * 48f)
+            // Opposite-side station entry warning (#13) with distance so driver indicates & merges safely instead of making sudden turns!
+            if (IsCurrentActive && !IsCompleted && !PlayerInside && !approachSideAnnounced && distSq < 165f * 165f && distSq > 46f * 46f)
             {
                 approachSideAnnounced = true;
+                int distM = Mathf.RoundToInt(Mathf.Sqrt(distSq));
                 float sideDot = Vector3.Dot(playerTr.right, transform.position - playerTr.position);
                 string sideHint = sideDot >= 0f
-                    ? $"► {stageName.ToUpperInvariant()} ON RIGHT — INDICATE [E] & CROSS SAFELY!"
-                    : $"◄ {stageName.ToUpperInvariant()} ON LEFT — INDICATE [Q] INTO SERVICE LANE!";
-                ShowStagePrompt(sideHint, "Pull slowly into the glowing neon-green BAY 1 slot");
+                    ? $"► {stageName.ToUpperInvariant()} {distM}m ON RIGHT — INDICATE [E] & CROSS SAFELY!"
+                    : $"◄ {stageName.ToUpperInvariant()} {distM}m ON LEFT — INDICATE [Q] INTO SERVICE LANE!";
+                ShowStagePrompt(sideHint, "Merge slowly into your glowing neon-green BAY 1 slot (leave space to reverse out)");
             }
 
             Vector3 localDelta = transform.InverseTransformPoint(playerTr.position);
@@ -568,6 +569,20 @@ namespace KenyaStreetSim
                 return;
             }
 
+            // Park loaded EPH trolley visibly right by the Manager's office as soon as the coach enters!
+            if (IsCurrentActive && !IsCompleted && PlayerInside && luggageHelper != null && helperAnimT < 0.01f)
+            {
+                EnsureParcelTrolley();
+                if (parcelTrolleyRoot != null)
+                {
+                    var lr = StreetGameLoop.Instance;
+                    bool isFin = lr != null && lr.CurrentRouteStopStep >= lr.RouteTotalStops - 1;
+                    SetTrolleyVisible(true, isFin ? 0 : 4);
+                    parcelTrolleyRoot.localPosition = helperHomeLocal + helperHomeRot * new Vector3(0f, 0f, 0.92f);
+                    parcelTrolleyRoot.localRotation = helperHomeRot;
+                }
+            }
+
             // ETS2 Assigned Bay Enforcement: generous spacing & reverse-ready guide into your glowing NEON-GREEN Bay 1 slot!
             if (!IsAlignedInAssignedBay && !boardingStarted && !ReadyForDoorClose)
             {
@@ -601,7 +616,7 @@ namespace KenyaStreetSim
                     bool engOff = EnaCoachKenyaMapBridge.Instance?.bus != null && !EnaCoachKenyaMapBridge.Instance.bus.EngineRunning;
                     string closeHint = (doorOpen && luggageOpen) ? "CLOSE DOOR [O] & BAY [Y]" : (doorOpen ? "CLOSE DOOR [O]" : "CLOSE LUGGAGE BAY [Y]");
                     ShowStagePrompt("PASSENGERS & EPH PARCELS READY!",
-                        $"{paxCnt} PAX ONBOARD • {closeHint} TO DEPART{(engOff ? " • START ENGINE [U]" : "")}");
+                        $"{paxCnt} PAX ONBOARD • {closeHint} • CHECK MIRRORS & REVERSE/EXIT CLEARLY{(engOff ? " • START [U]" : "")}");
                 }
                 return;
             }
@@ -1043,18 +1058,20 @@ namespace KenyaStreetSim
 
             if (helperAnimT < 0.24f)
             {
-                MoveHelper(helperHomeLocal, bayStopLocal, helperAnimT / 0.24f, carrying: false);
+                // Push empty steel EPH trolley out from office to the open bus luggage bay
+                MoveHelper(helperHomeLocal, bayStopLocal, helperAnimT / 0.24f, carrying: false, trolleyItemsOverride: 0);
             }
             else if (helperAnimT < 0.50f)
             {
                 if (!unloadParcelTaken)
                 {
                     unloadParcelTaken = true;
+                    stowedStepCount = 2;
                     EnaCoachPassengerCrew.Instance?.PopOneStowedCargoVisual();
                     if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.42f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
                 }
-                MoveHelper(bayStopLocal, parcelDropLocal, (helperAnimT - 0.24f) / 0.26f, carrying: true);
+                MoveHelper(bayStopLocal, parcelDropLocal, (helperAnimT - 0.24f) / 0.26f, carrying: true, trolleyItemsOverride: 2);
                 if (parcelProp != null)
                 {
                     parcelProp.gameObject.SetActive(true);
@@ -1065,19 +1082,20 @@ namespace KenyaStreetSim
             {
                 if (parcelProp != null) parcelProp.localPosition = parcelHomeLocal;
                 if (regionalParcelPile != null) regionalParcelPile.gameObject.SetActive(true);
-                MoveHelper(parcelDropLocal, bayStopLocal, (helperAnimT - 0.50f) / 0.20f, carrying: false);
+                MoveHelper(parcelDropLocal, bayStopLocal, (helperAnimT - 0.50f) / 0.20f, carrying: false, trolleyItemsOverride: 2);
             }
             else if (helperAnimT < 0.94f)
             {
                 if (!unloadLuggageTaken)
                 {
                     unloadLuggageTaken = true;
+                    stowedStepCount = 4;
                     EnaCoachPassengerCrew.Instance?.ClearStowedCargoVisuals();
                     if (!EnaCoachKenyaMapBridge.IsActiveMapBridge) vehicle?.PulseBoardingSpring(0.48f);
                     KenyaStreetAudio.Instance?.PlayUiClick();
                     ShowStagePrompt("PARCELS UNLOADED!", "STATION MANAGER removing passenger suitcases from bay...");
                 }
-                MoveHelper(bayStopLocal, helperHomeLocal, (helperAnimT - 0.70f) / 0.24f, carrying: true);
+                MoveHelper(bayStopLocal, helperHomeLocal, (helperAnimT - 0.70f) / 0.24f, carrying: true, trolleyItemsOverride: 4);
                 if (luggageProp != null)
                 {
                     luggageProp.gameObject.SetActive(true);
@@ -1089,18 +1107,19 @@ namespace KenyaStreetSim
                 if (luggageProp != null) luggageProp.localPosition = luggageHomeLocal;
                 luggageHelper.localPosition = helperHomeLocal;
                 luggageHelper.localRotation = helperHomeRot;
+                SetTrolleyVisible(true, 4);
                 helperPedAi?.SetLoaderState(active: true, walking: false, carrying: false, raiseHandAllClear: true);
                 if (!parcelUnloaded)
                 {
                     parcelUnloaded = true;
                     EnaCoachUpgradeAndEconomy.Instance?.SettleLoadedManifestOnDelivery(stageName);
                     KenyaStreetAudio.Instance?.PlayPickupBlip();
-                    ShowStagePrompt("ALL PARCELS & LUGGAGE UNLOADED!", "Bay clear — settling trip payout to BUS & EPH A/C!");
+                    ShowStagePrompt("ALL PARCELS & LUGGAGE UNLOADED!", "Coach empty — take a new Job [F9] or close Door [O] & Bay [Y]!");
                 }
             }
         }
 
-        private void MoveHelper(Vector3 fromLocal, Vector3 toLocal, float frac, bool carrying)
+        private void MoveHelper(Vector3 fromLocal, Vector3 toLocal, float frac, bool carrying, int trolleyItemsOverride = -1)
         {
             Vector3 pos = Vector3.Lerp(fromLocal, toLocal, Mathf.Clamp01(frac));
             luggageHelper.localPosition = pos;
@@ -1116,8 +1135,8 @@ namespace KenyaStreetSim
             EnsureParcelTrolley();
             if (parcelTrolleyRoot != null)
             {
-                int remStack = Mathf.Clamp(4 - stowedStepCount, 0, 4);
-                SetTrolleyVisible(true, carrying ? remStack : Mathf.Max(0, remStack));
+                int remStack = trolleyItemsOverride >= 0 ? Mathf.Clamp(trolleyItemsOverride, 0, 4) : Mathf.Clamp(4 - stowedStepCount, 0, 4);
+                SetTrolleyVisible(true, remStack);
                 parcelTrolleyRoot.localPosition = pos + luggageHelper.localRotation * new Vector3(0f, 0f, 0.92f);
                 parcelTrolleyRoot.localRotation = luggageHelper.localRotation;
             }

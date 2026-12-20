@@ -82,13 +82,14 @@ namespace KenyaStreetSim
 
         public void PlayFineAlert()
         {
+            if (fineClip == null || fineSrc == null) BuildFineClip();
             if (fineSrc != null && fineClip != null)
                 fineSrc.PlayOneShot(fineClip, 0.78f);
         }
 
         private void BuildFineClip()
         {
-            fineSrc = gameObject.AddComponent<AudioSource>();
+            if (fineSrc == null) fineSrc = gameObject.AddComponent<AudioSource>();
             fineSrc.playOnAwake = false;
             fineSrc.spatialBlend = 0f;
             int sr = 22050;
@@ -103,6 +104,7 @@ namespace KenyaStreetSim
                 data[i] = (Mathf.Sin(2f * Mathf.PI * freq * t) * 0.6f + Mathf.Sin(2f * Mathf.PI * freq * 1.5f * t) * 0.22f) * env * 0.55f;
             }
             fineClip = AudioClip.Create("ETS2_FineAlert", len, 1, sr, false);
+            fineClip.hideFlags = HideFlags.DontSave;
             fineClip.SetData(data, 0);
         }
 

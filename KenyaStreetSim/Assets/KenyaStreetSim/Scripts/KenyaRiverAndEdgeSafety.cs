@@ -35,7 +35,8 @@ namespace KenyaStreetSim
         private Material matTarmacApron;
         private Material matDrainDark;
         private Material matSignPole;
-        private Material matSign80, matSign50, matSignEnd, matSignCurve, matSign30;
+        private Material matSign80, matSign50, matSignEnd, matSignCurve, matSign30, matSignRiver, matSignWildlife, matChevron;
+        private Material matSigHousing, matTreeTrunk, matTreeCanopy;
 
         // Pooled furniture slots
         private readonly List<GameObject> railPool = new(64);
@@ -43,11 +44,15 @@ namespace KenyaStreetSim
         private readonly List<GameObject> medianPool = new(28);
         private readonly List<GameObject> drainPool = new(32);
         private readonly List<GameObject> serviceApronPool = new(12);
+        private readonly List<GameObject> chevronPool = new(24);
+        private readonly List<GameObject> trafficLightPool = new(6);
+        private readonly List<GameObject> bankTreePool = new(24);
 
-        private int railUsed, signUsed, medianUsed, drainUsed, apronUsed;
+        private int railUsed, signUsed, medianUsed, drainUsed, apronUsed, chevronUsed, lightUsed, treeUsed;
         private Vector3 lastBuildPos = new(99999f, 0f, 99999f);
-
         private static readonly HashSet<int> MajorCityHubs = new() { 0, 23, 32, 35, 38 };
+        private static readonly HashSet<int> WildlifeHubs = new() { 3, 36, 37 }; // Narok/Mara, Voi/Tsavo, Mariakani corridor
+        private float signalCycleTimer;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Instance = null;
@@ -83,6 +88,22 @@ namespace KenyaStreetSim
         {
             if (bus == null) return;
             if (!roadSweepDone && Time.frameCount > 30) SweepObstructionsOffTarmacOnce();
+
+            // Animate modern major-city cantilever traffic light lenses (Red -> Green -> Amber)
+            if (lightUsed > 0)
+            {
+                signalCycleTimer = (signalCycleTimer + Time.deltaTime) % 24f;
+                int phase = signalCycleTimer < 11f ? 2 : (signalCycleTimer < 14f ? 1 : 0); // 2=Green, 1=Amber, 0=Red
+                for (int i = 0; i < lightUsed; i++)
+                {
+                    var g = trafficLightPool[i];
+                    if (g == null || !g.activeSelf) continue;
+                    SetLensColor(g.transform.Find("LensR"), phase == 0 ? new(1.0f, 0.14f, 0.10f) : new(0.18f, 0.04f, 0.04f), phase == 0);
+                    SetLensColor(g.transform.Find("LensY"), phase == 1 ? new(1.0f, 0.78f, 0.08f) : new(0.18f, 0.14f, 0.02f), phase == 1);
+                    SetLensColor(g.transform.Find("LensG"), phase == 2 ? new(0.12f, 0.96f, 0.34f) : new(0.03f, 0.16f, 0.06f), phase == 2);
+                }
+            }
+
             if (Time.unscaledTime < nextFurnitureUpdate) return;
             nextFurnitureUpdate = Time.unscaledTime + 0.65f;
 
@@ -90,6 +111,20 @@ namespace KenyaStreetSim
             if ((p - lastBuildPos).sqrMagnitude > 38f * 38f)
             {
                 RebuildNearPlayer(force: false);
+            }
+        }
+
+        private static void SetLensColor(Transform lensTr, Color c, bool lit)
+        {
+            if (lensTr == null) return;
+            var r = lensTr.GetComponent<MeshRenderer>();
+            if (r == null) return;
+            var m = r.material;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_EmissionColor"))
+            {
+                if (lit) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c * 1.8f); }
+                else m.SetColor("_EmissionColor", Color.black);
             }
         }
 
@@ -189,12 +224,23 @@ namespace KenyaStreetSim
         {
             Vector3 p = tr.position;
             if (!KenyaNetworkData.FindNearestRoadPoint(p, out Vector3 rp, out Vector3 rf, out float dist)) return;
-            float hw = 7.4f;
             Vector2 pXZ = new(p.x, p.z);
+            float hw = 7.4f;
+            float bestD2 = float.MaxValue;
             for (int hi = 0; hi < KenyaNetworkData.Highways.Length; hi++)
             {
-                float chw = KenyaNetworkData.GetRoadHalfWidthAt(KenyaNetworkData.Highways[hi], pXZ);
-                if (chw > hw) hw = chw;
+                var pts = KenyaNetworkData.GetSampledHighwayReadOnly(KenyaNetworkData.Highways[hi], 20f);
+                if (pts == null) continue;
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    float dx = pts[i].x - p.x, dz = pts[i].z - p.z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < bestD2)
+                    {
+                        bestD2 = d2;
+                        hw = Mathf.Max(6.5f, KenyaNetworkData.GetRoadHalfWidthAt(KenyaNetworkData.Highways[hi], pXZ));
+                    }
+                }
             }
             if (dist >= hw + 0.65f) return;
 
@@ -213,6 +259,7 @@ namespace KenyaStreetSim
             Vector2 pXZ = new(p.x, p.z);
 
             railUsed = 0; signUsed = 0; medianUsed = 0; drainUsed = 0; apronUsed = 0;
+            chevronUsed = 0; lightUsed = 0; treeUsed = 0;
 
             bool nearMajorCity = false;
             int nearHubIdx = -1;
@@ -283,9 +330,24 @@ namespace KenyaStreetSim
                     if (nearRiver || sharpCurve || steepR)
                         PlaceRail(mid + right * (hw + 1.05f), rot, segLen + 0.6f, roadY);
 
+                    // 1b. High-contrast yellow/black reflective chevron boards along outside of sharp bends (Narok/Mai Mahiu/Sondu!)
+                    if (sharpCurve && i % 2 == 0)
+                    {
+                        Vector3 outerSide = Vector3.Cross(Vector3.up, prevF.normalized).y >= 0f ? right : -right;
+                        Vector3 chPos = mid + outerSide * (hw + 1.85f);
+                        PlaceChevron(chPos, rot, KenyaNetworkData.GetElevationAt(chPos.x, chPos.z));
+                    }
+
                     // 2. Concrete Jersey median blocks dividing major 4-lane/6-lane cities (Nairobi, Nakuru, Kisumu, Eldoret, Mombasa)!
                     if (nearMajorCity && hw >= 8.5f && i % 2 == 0)
                         PlaceMedian(mid, rot, segLen * 1.15f, roadY);
+
+                    // 2b. Modern cantilever overhead LED traffic lights ONLY inside major cities, firmly outside left verge (#8, #11)!
+                    if (nearMajorCity && i % 10 == 0 && bestHubD < 210f)
+                    {
+                        Vector3 tlPos = mid - right * (hw + 2.55f);
+                        PlaceTrafficLightGantry(tlPos, rot, KenyaNetworkData.GetElevationAt(tlPos.x, tlPos.z));
+                    }
 
                     // 3. Roadside drainage trench strips right outside shoulder on rural/highland corridors!
                     if (!nearMajorCity && i % 2 == 0)
@@ -294,11 +356,14 @@ namespace KenyaStreetSim
                         PlaceDrain(mid + right * (hw + 2.4f), rot, segLen + 0.4f, rightGroundY);
                     }
 
-                    // 4. Authentic KeNHA Speed Limit, End-of-Limit & Sharp-Bend signage spaced cleanly on left shoulder!
+                    // 4. Authentic KeNHA Speed Limit, End-of-Limit, River, Wildlife & Sharp-Bend signage spaced cleanly on left shoulder!
                     if (i % 5 == 0)
                     {
                         Material signMat = null;
-                        if (sharpCurve) signMat = matSignCurve;
+                        bool nearWild = nearHubIdx >= 0 && WildlifeHubs.Contains(nearHubIdx) && bestHubD < 340f;
+                        if (nearRiver) signMat = matSignRiver;
+                        else if (sharpCurve) signMat = turnDeg > 11f ? matSign30 : matSignCurve;
+                        else if (nearWild && i % 10 == 5) signMat = matSignWildlife;
                         else if (nearHubIdx >= 0 && bestHubD < 170f) signMat = matSign50;
                         else if (nearHubIdx >= 0 && bestHubD >= 170f && bestHubD < 245f) signMat = matSignEnd;
                         else if (i % 10 == 0) signMat = matSign80;
@@ -307,6 +372,23 @@ namespace KenyaStreetSim
                             float sY = KenyaNetworkData.GetElevationAt(midXZ - new Vector2(right.x, right.z) * (hw + 2.35f));
                             PlaceSign(mid - right * (hw + 2.35f), rot, sY, signMat);
                         }
+                    }
+                }
+            }
+
+            // 4b. Lush pooled riverbank trees framing nearby Kenyan river crossings so rivers read vividly (#17)!
+            for (int r = 0; r < KenyaNetworkData.RiverCrossings.Length; r++)
+            {
+                if (!KenyaNetworkData.GetRiverCrossingPose(r, out Vector3 rc, out _, out Vector3 rDir, out float rhw)) continue;
+                if ((rc - p).sqrMagnitude > 260f * 260f) continue;
+                Vector3 bankCross = Vector3.Cross(Vector3.up, rDir).normalized;
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    for (int k = 1; k <= 3; k++)
+                    {
+                        Vector3 tp = rc + rDir * (s * (rhw + 18f + k * 15f)) + bankCross * ((k % 2 == 0 ? 1f : -1f) * 14f);
+                        float ty = KenyaNetworkData.GetElevationAt(tp.x, tp.z);
+                        PlaceBankTree(tp, ty, 0.85f + (k % 3) * 0.22f);
                     }
                 }
             }
@@ -332,6 +414,9 @@ namespace KenyaStreetSim
             HideUnused(medianPool, medianUsed);
             HideUnused(drainPool, drainUsed);
             HideUnused(serviceApronPool, apronUsed);
+            HideUnused(chevronPool, chevronUsed);
+            HideUnused(trafficLightPool, lightUsed);
+            HideUnused(bankTreePool, treeUsed);
         }
 
         private static bool IsNearAnyRiver(Vector2 xz, float pad)
@@ -428,13 +513,92 @@ namespace KenyaStreetSim
             {
                 var r = new GameObject("ServiceMergeLane");
                 r.transform.SetParent(poolRoot, false);
+                // Main parallel turnout bay + safe angled entry/exit deceleration & acceleration merge tapers (#7)
                 MakeVisualBox("Slab", r.transform, new(0f, 0.02f, 0f), new(1f, 0.08f, 1f), matTarmacApron);
+                MakeVisualBox("EntryTaper", r.transform, new(-0.18f, 0.02f, -0.62f), new(0.65f, 0.08f, 0.28f), matTarmacApron);
+                MakeVisualBox("ExitTaper",  r.transform, new(-0.18f, 0.02f,  0.62f), new(0.65f, 0.08f, 0.28f), matTarmacApron);
                 return r;
             });
             go.SetActive(true);
             float gy = KenyaNetworkData.GetElevationAt(pos.x, pos.z);
             go.transform.SetPositionAndRotation(new Vector3(pos.x, gy - 0.03f, pos.z), rot);
             go.transform.localScale = new Vector3(width, 1f, length);
+        }
+
+        private void PlaceChevron(Vector3 pos, Quaternion rot, float groundY)
+        {
+            if (chevronUsed >= 24) return;
+            var go = GetOrCreate(chevronPool, chevronUsed++, "Chevron_Pool", () =>
+            {
+                var r = new GameObject("CurveChevron");
+                r.transform.SetParent(poolRoot, false);
+                MakeVisualBox("Post", r.transform, new(0f, 0.65f, 0f), new(0.08f, 1.30f, 0.08f), matSignPole);
+                var board = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                board.name = "Face";
+                Destroy(board.GetComponent<Collider>());
+                board.transform.SetParent(r.transform, false);
+                board.transform.localPosition = new(0f, 1.15f, -0.05f);
+                board.transform.localScale = new(0.88f, 0.44f, 1f);
+                var mr = board.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = matChevron;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                return r;
+            });
+            go.SetActive(true);
+            go.transform.SetPositionAndRotation(new Vector3(pos.x, groundY, pos.z), rot);
+        }
+
+        private void PlaceTrafficLightGantry(Vector3 pos, Quaternion rot, float groundY)
+        {
+            if (lightUsed >= 6) return;
+            var go = GetOrCreate(trafficLightPool, lightUsed++, "CitySignal_Pool", () =>
+            {
+                var r = new GameObject("ModernCityTrafficLight");
+                r.transform.SetParent(poolRoot, false);
+                // Vertical mast seated firmly on verge + overhead cantilever arm reaching out over left lane (#11!)
+                MakeVisualBox("Mast", r.transform, new(0f, 3.1f, 0f), new(0.22f, 6.2f, 0.22f), matSignPole);
+                MakeVisualBox("Arm", r.transform, new(2.4f, 5.75f, 0f), new(4.8f, 0.16f, 0.16f), matSignPole);
+                MakeVisualBox("Head", r.transform, new(4.2f, 5.25f, -0.06f), new(0.46f, 1.24f, 0.26f), matSigHousing);
+                var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                MakeVisualBox("LensR", r.transform, new(4.2f, 5.62f, -0.20f), new(0.28f, 0.28f, 0.06f), MakeMat(sh, new(1f, 0.14f, 0.10f), 0.7f, 0f));
+                MakeVisualBox("LensY", r.transform, new(4.2f, 5.25f, -0.20f), new(0.28f, 0.28f, 0.06f), MakeMat(sh, new(1f, 0.78f, 0.08f), 0.7f, 0f));
+                MakeVisualBox("LensG", r.transform, new(4.2f, 4.88f, -0.20f), new(0.28f, 0.28f, 0.06f), MakeMat(sh, new(0.12f, 0.96f, 0.34f), 0.7f, 0f));
+                return r;
+            });
+            go.SetActive(true);
+            go.transform.SetPositionAndRotation(new Vector3(pos.x, groundY, pos.z), rot);
+        }
+
+        private void PlaceBankTree(Vector3 pos, float groundY, float scale)
+        {
+            if (treeUsed >= 24) return;
+            var go = GetOrCreate(bankTreePool, treeUsed++, "BankTree_Pool", () =>
+            {
+                var r = new GameObject("RiverAcaciaTree");
+                r.transform.SetParent(poolRoot, false);
+                var trunk = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                trunk.name = "Trunk";
+                Destroy(trunk.GetComponent<Collider>());
+                trunk.transform.SetParent(r.transform, false);
+                trunk.transform.localPosition = new(0f, 2.2f, 0f);
+                trunk.transform.localScale = new(0.42f, 2.2f, 0.42f);
+                var trMr = trunk.GetComponent<MeshRenderer>();
+                trMr.sharedMaterial = matTreeTrunk; trMr.shadowCastingMode = ShadowCastingMode.Off; trMr.receiveShadows = false;
+
+                var canopy = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                canopy.name = "Canopy";
+                Destroy(canopy.GetComponent<Collider>());
+                canopy.transform.SetParent(r.transform, false);
+                canopy.transform.localPosition = new(0f, 4.6f, 0f);
+                canopy.transform.localScale = new(5.8f, 1.85f, 5.2f);
+                var cMr = canopy.GetComponent<MeshRenderer>();
+                cMr.sharedMaterial = matTreeCanopy; cMr.shadowCastingMode = ShadowCastingMode.Off; cMr.receiveShadows = false;
+                return r;
+            });
+            go.SetActive(true);
+            go.transform.SetPositionAndRotation(new Vector3(pos.x, groundY - 0.15f, pos.z), Quaternion.Euler(0f, (pos.x + pos.z) * 1.7f, 0f));
+            go.transform.localScale = Vector3.one * scale;
         }
 
         private static GameObject GetOrCreate(List<GameObject> pool, int idx, string prefix, System.Func<GameObject> create)
@@ -480,6 +644,36 @@ namespace KenyaStreetSim
             matSign30 = MakeSignMat(unlit, "30", new(0.86f, 0.10f, 0.10f), Color.white, isEnd: false, isCurve: false);
             matSignEnd = MakeSignMat(unlit, "", new(0.12f, 0.14f, 0.18f), Color.white, isEnd: true, isCurve: false);
             matSignCurve = MakeSignMat(unlit, "!", new(0.86f, 0.10f, 0.10f), new(1.0f, 0.86f, 0.12f), isEnd: false, isCurve: true);
+            matSignRiver = MakeSignMat(unlit, "~", new(0.10f, 0.44f, 0.88f), Color.white, isEnd: false, isCurve: true);
+            matSignWildlife = MakeSignMat(unlit, "W", new(0.86f, 0.10f, 0.10f), new(1.0f, 0.86f, 0.12f), isEnd: false, isCurve: true);
+            matChevron = MakeChevronMat(unlit);
+            matSigHousing = MakeMat(lit, new(0.08f, 0.09f, 0.11f), 0.35f, 0.35f);
+            matTreeTrunk = MakeMat(lit, new(0.28f, 0.20f, 0.12f), 0.12f, 0f);
+            matTreeCanopy = MakeMat(lit, new(0.16f, 0.34f, 0.13f), 0.16f, 0f);
+        }
+
+        private static Material MakeChevronMat(Shader unlit)
+        {
+            const int w = 64, h = 32;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            Color yellow = new(1.0f, 0.84f, 0.08f, 1f);
+            Color black = new(0.06f, 0.07f, 0.09f, 1f);
+            for (int y = 0; y < h; y++)
+            {
+                float dy = Mathf.Abs(y - (h - 1) * 0.5f) * 0.9f;
+                for (int x = 0; x < w; x++)
+                {
+                    int stripe = Mathf.FloorToInt((x + dy) / 10f);
+                    tex.SetPixel(x, y, (stripe % 2 == 0) ? yellow : black);
+                }
+            }
+            tex.Apply();
+            var m = new Material(unlit);
+            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
+            m.mainTexture = tex;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+            if (m.HasProperty("_Cull")) m.SetFloat("_Cull", 0f);
+            return m;
         }
 
         private static Material MakeMat(Shader sh, Color c, float sm, float mt)
@@ -547,6 +741,8 @@ namespace KenyaStreetSim
                 '3' => new[] { "1110", "0001", "0001", "0110", "0001", "0001", "1110" },
                 '0' => new[] { "0110", "1001", "1001", "1001", "1001", "1001", "0110" },
                 '!' => new[] { "010",  "010",  "010",  "010",  "000",  "010",  "000"  },
+                '~' => new[] { "0000", "0100", "1010", "0001", "0100", "1010", "0001" },
+                'W' => new[] { "1001", "1001", "1001", "1011", "1101", "1001", "0000" },
                 _   => new[] { "0000" }
             };
             for (int r = 0; r < g.Length; r++)

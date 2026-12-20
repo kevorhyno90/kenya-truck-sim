@@ -141,13 +141,17 @@ namespace KenyaStreetSim
             matLed.EnableKeyword("_EMISSION");
             matLed.SetColor("_EmissionColor", new Color(1.0f, 0.66f, 0.16f) * 1.4f);
 
-            // 4 plush red-carpeted coach steps climbing cleanly from left entry door (-1.22, 0.56, 5.75) to main aisle carpet (Y=1.63, Z=4.85)!
+            // 4 plush red-carpeted coach steps with solid closed dark risers climbing cleanly from left entry door to main aisle carpet (Y=1.63)!
+            var matRiser = MakeLit(urpLit, "M_Stair_RiserDark", new Color(0.065f, 0.068f, 0.075f, 1f), 0.18f, 0.05f);
             int steps = 4;
             for (int i = 0; i < steps; i++)
             {
                 float t = i / (float)(steps - 1);
                 float sy = Mathf.Lerp(0.62f, 1.48f, t);
                 float sz = Mathf.Lerp(5.78f, 4.96f, t);
+                float prevY = i == 0 ? 0.34f : Mathf.Lerp(0.62f, 1.48f, (i - 1) / (float)(steps - 1));
+                float riserH = Mathf.Max(0.20f, sy - prevY);
+                MakeBox($"StairRiser_{i}",  grp, new(-0.92f, sy - riserH * 0.5f, sz + 0.130f), new(0.66f, riserH, 0.028f), matRiser);
                 MakeBox($"StairCarpet_{i}", grp, new(-0.92f, sy + 0.015f, sz), new(0.66f, 0.025f, 0.28f), matCarpet);
                 MakeBox($"StairNosing_{i}", grp, new(-0.92f, sy + 0.022f, sz + 0.135f), new(0.66f, 0.018f, 0.024f), matNosing);
                 MakeBox($"StairLed_{i}",    grp, new(-0.92f, sy - 0.02f,  sz + 0.145f), new(0.56f, 0.012f, 0.010f), matLed);

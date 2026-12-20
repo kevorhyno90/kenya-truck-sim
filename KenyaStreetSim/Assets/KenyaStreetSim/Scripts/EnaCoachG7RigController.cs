@@ -158,6 +158,7 @@ namespace KenyaStreetSim
         public void SetJobBoardOpen(bool open) { jobBoardOpen = open; IsJobBoardOpenStatic = open; cancelJobConfirm = false; }
 
         private int gpsSizeMode = 0; // 0 = BIG (420x298), 1 = XL (580x412), 2 = COMPACT (290x206), 3 = HIDDEN
+        private bool gpsDockRight = false; // Toggleable L/R corner dock so players can view the big modern map on either side!
         private bool jobBoardOpen;
         private bool cancelJobConfirm;
         private bool dashGpsScaled;
@@ -2149,8 +2150,11 @@ namespace KenyaStreetSim
                 float gw = gpsSizeMode == 0 ? Mathf.Clamp(Screen.width * 0.305f, 360f, 480f)
                          : gpsSizeMode == 1 ? Mathf.Clamp(Screen.width * 0.435f, 490f, 680f)
                          : Mathf.Clamp(Screen.width * 0.22f, 260f, 320f);
-                float gh = gw * (272f / 384f) + 26f + (showControlBar ? 38f : 12f);
-                if (mousePos.x <= gw + 18f && mousePos.y <= gh) return true;
+                float baseH = showControlBar ? 38f : 12f;
+                float gh = gw * (272f / 384f) + 26f;
+                float extraY = (gpsDockRight && showRouteAdvisor) ? 180f : 0f;
+                bool hitX = gpsDockRight ? (mousePos.x >= Screen.width - gw - 18f) : (mousePos.x <= gw + 18f);
+                if (hitX && mousePos.y >= extraY && mousePos.y <= baseH + gh + extraY) return true;
             }
             return false;
         }
@@ -2875,7 +2879,20 @@ namespace KenyaStreetSim
                     $"<size=10>{rankLine}</size>" +
                     speedRow +
                     $"<color=#42FF7A>BUS A/C: <b>KES {busAc:N0}</b></color> | <color=#42D8FF>EPH A/C: <b>KES {parcelAc:N0}</b></color></size>";
+                // Modern sleek telemetry border & cyan accent header bar
+                GUI.DrawTexture(new Rect(rx - 1f, ry - 1f, rw + 2f, rh + 2f), texBorder);
                 GUI.Box(new Rect(rx, ry, rw, rh), advisorTxt, panelStyle);
+                Color prevAcc = GUI.color;
+                GUI.color = bus.ConditionPercent < 75f ? new Color(0.96f, 0.34f, 0.14f, 0.95f) : new Color(0.14f, 0.64f, 0.98f, 0.95f);
+                GUI.DrawTexture(new Rect(rx, ry, rw, 2f), Texture2D.whiteTexture);
+                GUI.color = prevAcc;
+
+                // Direct Garage quick-repair alert button when coach damage needs attention (< 78%)
+                if (EnaCoachKenyaMapBridge.IsActiveMapBridge && bus.ConditionPercent < 78f)
+                {
+                    if (GUI.Button(new Rect(rx + rw - 112f, ry + 4f, 106f, 20f), $"REPAIR {bus.ConditionPercent:0}%", btnWarnStyle))
+                        EnaCoachUpgradeAndEconomy.Instance?.OpenGarage(KenyaServiceGarageZone.ActivePlayerGarage);
+                }
 
                 // Modern segmented digital RPM bar when bus is powered ON (cyan -> green ECO -> amber -> redline)
                 if (powerOn)
@@ -2897,14 +2914,19 @@ namespace KenyaStreetSim
                     GUI.color = prevGui;
                 }
 
-                // Clean fuel, air & passenger mood bars inside bottom of Route Advisor
-                float barY = ry + rh - 12f;
-                GUI.DrawTexture(new Rect(rx + 10f, barY, 96f, 6f), texOff);
-                if (powerOn) GUI.DrawTexture(new Rect(rx + 10f, barY, 96f * Mathf.Clamp01(bus.FuelPercent / 100f), 6f), texOn);
-                GUI.DrawTexture(new Rect(rx + 114f, barY, 96f, 6f), texOff);
-                if (powerOn) GUI.DrawTexture(new Rect(rx + 114f, barY, 96f * Mathf.Clamp01(bus.AirPressureBar / 10f), 6f), texAmber);
-                GUI.DrawTexture(new Rect(rx + 218f, barY, 98f, 6f), texOff);
-                if (powerOn) GUI.DrawTexture(new Rect(rx + 218f, barY, 98f * Mathf.Clamp01(mood / 100f), 6f), mood >= 45f ? texOn : texWarn);
+                // Labeled modern FUEL / AIR / COND / MOOD micro-gauges inside bottom of Route Advisor
+                float barY = ry + rh - 10f;
+                float gwBar = 72f;
+                void MicroBar(float bx, float pct01, Texture2D fillTex, string lbl)
+                {
+                    GUI.DrawTexture(new Rect(bx, barY, gwBar, 5f), texOff);
+                    if (powerOn) GUI.DrawTexture(new Rect(bx, barY, gwBar * Mathf.Clamp01(pct01), 5f), fillTex);
+                    GUI.Label(new Rect(bx, barY - 12f, gwBar, 12f), $"<size=8><color=#9AB4CC>{lbl}</color></size>");
+                }
+                MicroBar(rx + 10f, bus.FuelPercent / 100f, bus.FuelPercent < 20f ? texWarn : texOn, "FUEL");
+                MicroBar(rx + 88f, bus.AirPressureBar / 10f, bus.AirPressureBar < 5.5f ? texWarn : texAmber, "AIR");
+                MicroBar(rx + 166f, bus.ConditionPercent / 100f, bus.ConditionPercent < 75f ? texWarn : texOn, "COND");
+                MicroBar(rx + 244f, mood / 100f, mood >= 45f ? texOn : texWarn, "MOOD");
             }
 
             if (jobBoardOpen && EnaCoachKenyaMapBridge.IsActiveMapBridge)
@@ -3047,10 +3069,16 @@ namespace KenyaStreetSim
                      : Mathf.Clamp(Screen.width * 0.22f, 260f, 320f);
             float gh = gw * (272f / 384f);
             const float toolH = 22f;
-            float gx = 12f;
-            float gy = Screen.height - botMargin - gh - toolH - 4f;
+            float gx = gpsDockRight ? (Screen.width - gw - 12f) : 12f;
+            float advisorOffset = (gpsDockRight && showRouteAdvisor) ? 176f : 0f;
+            float gy = Screen.height - botMargin - advisorOffset - gh - toolH - 4f;
 
             GUI.DrawTexture(new Rect(gx - 2f, gy - 2f, gw + 4f, gh + toolH + 4f), texBorder);
+            // Sleek cyan top accent line matching the modern Route Advisor
+            Color prevGpsAcc = GUI.color;
+            GUI.color = new Color(0.14f, 0.64f, 0.98f, 0.95f);
+            GUI.DrawTexture(new Rect(gx - 2f, gy - 3f, gw + 4f, 2f), Texture2D.whiteTexture);
+            GUI.color = prevGpsAcc;
             // Compact clickable toolbar strip across top of the GPS frame
             float tx = gx + 2f;
             float bwSmall = 26f;
@@ -3061,6 +3089,9 @@ namespace KenyaStreetSim
             string szLbl = gpsSizeMode == 0 ? "XL[F7]" : (gpsSizeMode == 1 ? "SM[F7]" : "LG[F7]");
             if (GUI.Button(new Rect(tx, gy + 1f, 52f, toolH - 2f), szLbl, btnOffStyle)) gpsSizeMode = (gpsSizeMode + 1) % 3;
             tx += 54f;
+            if (GUI.Button(new Rect(tx, gy + 1f, 34f, toolH - 2f), gpsDockRight ? "◄L" : "R►", btnOffStyle))
+                gpsDockRight = !gpsDockRight;
+            tx += 36f;
             var guide = KenyaGpsRouteGuide.Instance;
             if (guide != null)
             {
